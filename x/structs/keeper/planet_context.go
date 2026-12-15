@@ -52,6 +52,7 @@ func (cc *CurrentContext) GenesisImportPlanet(planet types.Planet) {
 		planet.Sector = planetSector(cc.ctx, planet.Id)
 	}
 	planet.LocationListStart = ""
+	planet.RaidOpening = nil
 	planet.LocationListLast = ""
 	// Fleets are all sent home on import (GenesisImportFleet), so the visitor
 	// queue is empty; the count must match or the planet is permanently

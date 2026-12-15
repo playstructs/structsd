@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"context"
+	"strconv"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"structs/x/structs/types"
@@ -23,7 +24,16 @@ func (k msgServer) StructActivate(goCtx context.Context, msg *types.MsgStructAct
     }
 
     // load struct
+    if !types.IsCanonicalObjectID(msg.StructId, types.ObjectType_struct) {
+        return emptyResponse, types.NewObjectNotFoundError("struct", msg.StructId)
+    }
     structure := cc.GetStruct(msg.StructId)
+    if err := structure.CheckStruct(); err != nil {
+        return emptyResponse, err
+    }
+    if _, ok := cc.GetStructType(structure.GetTypeId()); !ok {
+        return emptyResponse, types.NewObjectNotFoundError("struct_type", strconv.FormatUint(structure.GetTypeId(), 10))
+    }
 
     // Check to see if the caller has permissions to proceed
     permissionError := structure.CanBePlayedBy(callingPlayer)
@@ -45,6 +55,17 @@ func (k msgServer) StructActivate(goCtx context.Context, msg *types.MsgStructAct
         return emptyResponse, types.NewInsufficientChargeError(structure.GetOwnerId(), structure.GetStructType().ActivateCharge, structure.GetOwner().GetCharge(), "activate").WithStructType(structure.GetTypeId()).WithStructId(msg.StructId)
     }
 
+    // An extractor or refinery comes online only as a production job, which
+    // books its draw for the current window and issues a fresh challenge.
+    // GoOnline deliberately refuses producers, so this is the one way in.
+    if kind := types.ProductionKind(structure.GetStructType()); kind != 0 {
+        if err := structure.startProduction(kind); err != nil {
+            return emptyResponse, err
+        }
+    } else {
+        structure.GoOnline()
+    }
+
     // MsgStructActivate is registered in app/ante/maps.go::ChargeMessages, which
     // means the ante chain reserves the player's per-block charge slot for this
     // transaction. The handler must therefore Discharge() to actually consume
@@ -53,8 +74,9 @@ func (k msgServer) StructActivate(goCtx context.Context, msg *types.MsgStructAct
     // per-tx dedup (ThrottleDecorator) about whether the slot was used.
     structure.GetOwner().Discharge()
 
-    structure.GoOnline()
-
+    if cc.productionErr != nil {
+        return emptyResponse, cc.productionErr
+    }
 	cc.CommitAll()
 	return &types.MsgStructStatusResponse{Struct: structure.GetStruct()}, nil
 }

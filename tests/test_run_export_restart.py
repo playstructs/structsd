@@ -80,6 +80,20 @@ class ExportRestartGuardTests(unittest.TestCase):
 
     @patch("run_export_restart.socket.socket")
     @patch("run_export_restart.subprocess.run")
+    def test_lifecycle_checks_only_its_dedicated_ports(self, run, socket):
+        from run_full_lifecycle import P2P_PORT, RPC_PORT, GRPC_PORT
+        run.return_value = subprocess.CompletedProcess([], 0, stdout="")
+        ports = (P2P_PORT, RPC_PORT, GRPC_PORT)
+        assert_no_nodes(ports)
+        listener = socket.return_value.__enter__.return_value
+        self.assertEqual([call.args[0] for call in listener.bind.call_args_list],
+                         [("127.0.0.1", port) for port in ports])
+        listener.bind.side_effect = [None, OSError("occupied")]
+        with self.assertRaisesRegex(ValueError, f"port {RPC_PORT} is occupied"):
+            assert_no_nodes(ports)
+
+    @patch("run_export_restart.socket.socket")
+    @patch("run_export_restart.subprocess.run")
     def test_occupied_port_refuses_without_stopping_processes(self, run, socket):
         run.return_value = subprocess.CompletedProcess([], 0, stdout="")
         socket.return_value.__enter__.return_value.bind.side_effect = OSError("occupied")

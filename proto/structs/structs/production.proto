@@ -1,0 +1,104 @@
+syntax = "proto3";
+package structs.structs;
+import "gogoproto/gogo.proto";
+option go_package = "structs/x/structs/types";
+
+// Set at genesis or by a coordinated upgrade. All validators use the same
+// snapshot from ProductionClock.
+message ProductionRules {
+  option (gogoproto.equal) = true;
+  uint64 work = 1;
+  uint32 windowSeconds = 2;
+  uint32 mineSteps = 3;
+  uint32 refineSteps = 4;
+}
+message ProductionJob {
+  uint64 day = 1;
+  uint64 startHeight = 2;
+  int64 startSeconds = 3;
+  int32 startNanos = 4;
+  uint64 draw = 5;
+  uint32 step = 6;
+  uint64 work = 7;
+  bytes header = 8;
+  bytes challenge = 9;
+  uint32 version = 10;
+}
+message ProductionSlot {
+  string structId = 1;
+  string planetId = 2;
+  uint64 attempt = 3;
+  uint64 solvedDay = 4;
+  bool hasSolved = 5;
+  uint32 progress = 6;
+  ProductionJob job = 7;
+}
+message ProductionOwner {
+  string playerId = 1;
+  ProductionSlot mine = 2;
+  ProductionSlot refine = 3;
+}
+message ProductionClock {
+  uint32 version = 1;
+  string chainId = 2;
+  uint64 day = 3;
+  ProductionRules rules = 4;
+}
+message QueryProductionRequest { string structId = 1; }
+message QueryProductionByPlayerRequest { string playerId = 1; }
+message QueryProductionWindowRequest {}
+message ProductionView {
+  string playerId = 1;
+  string structId = 2;
+  string planetId = 3;
+  uint32 kind = 4;
+  uint32 required = 5;
+  uint32 progress = 6;
+  bool solvedToday = 7;
+  bool online = 8;
+  uint64 solvedDay = 9;
+  bool hasSolved = 10;
+  uint64 attempt = 11;
+  ProductionJob job = 12;
+  uint32 nextStep = 13;
+  string activationBlocker = 14;
+  string submissionBlocker = 15;
+  bool underRaid = 16;
+  bool hasOre = 17;
+  bool powerChecked = 18;
+  uint64 firstLegalHeight = 19;
+}
+message ProductionWindow {
+  string chainId = 1;
+  uint32 version = 2;
+  uint64 height = 3;
+  uint64 day = 4;
+  uint64 deadline = 5;
+  uint64 work = 6;
+  uint64 limit = 7;
+  ProductionRules rules = 8;
+  uint32 requiredBits = 9;
+}
+message QueryProductionResponse {
+  ProductionWindow window = 1;
+  ProductionView production = 2;
+}
+message QueryProductionByPlayerResponse {
+  ProductionWindow window = 1;
+  ProductionView mine = 2;
+  ProductionView refine = 3;
+}
+message QueryProductionWindowResponse {
+  ProductionWindow window = 1;
+}
+message ProductionResult {
+  ProductionWindow window = 1;
+  ProductionView production = 2;
+  uint32 creditedStep = 3;
+  bool payout = 4;
+  string action = 5;
+}
+message ProductionSnapshot {
+  ProductionOwner owner = 1;
+  uint64 structsLoad = 2;
+}

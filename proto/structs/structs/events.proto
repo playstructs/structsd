@@ -2,7 +2,9 @@ syntax = "proto3";
 
 
 package structs.structs;
+import "structs/structs/work.proto";
 
+import "structs/structs/production.proto";
 import "amino/amino.proto";
 import "gogoproto/gogo.proto";
 import "google/api/annotations.proto";
@@ -353,11 +355,32 @@ message EventGuildRankPurchase {
     uint64 difficulty       = 3;
     string objectId         = 4;
     string planetId         = 5;
+    uint32 proofVersion     = 6;
+    uint32 requiredBits     = 7;
+    uint64 work             = 8;
+    uint64 limit            = 9;
   }
+
+message EventWork {
+  string action = 1;
+  WorkView job = 2;
+}
 
 // Current cap activation/configuration, replayed at genesis and upgrade.
 message EventReactorStakeCap {
   bool active = 1;
   uint64 capBps = 2;
   uint64 minValidators = 3;
+}
+
+message EventProduction { ProductionResult production = 1; }
+message EventProductionOwner { ProductionSnapshot snapshot = 1; }
+message EventProductionDay { ProductionClock clock = 1; }
+
+// A deterministic repair during settlement. No step or payout is granted.
+message EventProductionRepair {
+  string playerId = 1;
+  string structId = 2;
+  uint32 kind = 3;
+  string reason = 4;
 }

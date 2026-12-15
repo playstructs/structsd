@@ -3,6 +3,7 @@ syntax = "proto3";
 
 package structs.structs;
 
+import "structs/structs/production.proto";
 import "amino/amino.proto";
 import "gogoproto/gogo.proto";
 import "structs/structs/params.proto";
@@ -92,6 +93,9 @@ message GenesisState {
   uint64 stakingUnbondingId = 45;
   // Once enabled, falling validator counts never disable the inflow cap.
   bool reactorStakeCapActive = 46;
+  ProductionClock productionClock = 47;
+  repeated ProductionOwner productionOwners = 48;
+  uint32 productionVersion = 49;
   repeated  GridRecord                 gridList               = 21;
   repeated  string              gridCascadeQueue = 30;
 

@@ -80,6 +80,9 @@ func (k msgServer) PlanetExplore(goCtx context.Context, msg *types.MsgPlanetExpl
 		emitUGCModerationEventIfActorIsNotOwner(ctx, newPlanet, callingPlayer, types.UGCFieldName, oldName, msg.Name)
 	}
 
+	if cc.productionErr != nil {
+		return emptyResponse, cc.productionErr
+	}
 	cc.CommitAll()
 	return &types.MsgPlanetExploreResponse{Planet: player.GetPlanet().GetPlanet()}, nil
 }

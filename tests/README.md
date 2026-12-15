@@ -85,12 +85,20 @@ These bounded queries share one committed height; failed, malformed or partial
 responses refuse startup rather than counting as empty state.
 
 `make test-integration` runs this with no flags, which includes the proof-of-work phases and
-takes hours. Invoke it directly when you want flags:
+spans **nine on-chain UTC dates**. Phase 7 completes extraction twice
+on days 1–6 and refinement once on days 3–8. It waits for the ninth window
+before the raid scenarios. Each transition polls committed chain time with
+a 25-hour timeout. A skipped window fails the run. Leave enough time before
+the first midnight for construction, activation and a proof. For a shorter
+run choose one of the following flags.
 
 ```bash
 bash tests/test_chain.sh --skip-mining
 ```
 
+- `--production-smoke` — build both rigs, check the empty refinery rejection,
+  restart the extractor with a fresh challenge, verify one credited step
+  and its lock, then exit before the first overnight wait. Use a fresh chain.
 - `--skip-mining` — skip ore mining, refinery build/refine and mining-dependent checks.
   Raid command-state scenarios still run. This avoids the slowest ore proof-of-work operations.
 - `--extended-battle` — build all 13 fleet struct types and exercise every combat mechanic.
@@ -100,21 +108,23 @@ bash tests/test_chain.sh --skip-mining
 Phase 10 requires a live Ore Extractor and Ore Refinery when mining is enabled.
 It restores both Command Ships and the required fleet locations, restores the
 ore roles, and verifies the expected planet, owner, raider and active
-ore clocks, then requires each compute command's specific raid-pause error.
+ore clocks, then checks both local compute refusals and on-chain proof rejection.
 Command recovery follows the fleet's command association and preserves its
 current land/water/air/space ambit. A missing command is rebuilt on land; a live
 command in another ambit must not be mistaken for a missing ship.
 Unavailable fixtures, failed queries and unrelated errors fail coverage. After
-the raid, both ore clocks must advance and the raider-arrival marker must clear.
+the raid, both production starts must stay unchanged and the raider-arrival marker must clear.
 Only `--skip-mining` opts out of these checks. Offline controls in
 `test_chain_raid_pause.py` execute the actual shell blocks and transaction-result
-helpers; they do not replace native phase execution.
+helpers. `test_chain_production.py` exercises the day schedule, activation
+checks, committed receipts, locks and asset deltas with offline fixtures.
+Neither suite broadcasts transactions.
 
 Shield refusals must match `shields_active` or the CLI's absent-window error.
 The successful raid uses a common-height baseline and post-state at its delivered
 receipt height. `raid_result.py` requires exactly one matching theft, successful
 raid and proof event; verifies all stolen ore reached the raider; preserves buried
-planet ore; and checks fleet recall, cleared queue links and exact clock shifts.
+planet ore; and checks fleet recall, cleared queue links and unchanged production starts.
 Zero-loot raids remain checked with `--skip-mining`; the mining-enabled fixture
 must have ore to steal. A valid-looking response from a failed query is rejected.
 
@@ -324,7 +334,45 @@ one first-block reset before replayed summaries. Pending native backing remains
 a separate check; an old checkpoint whose unbondings mature during replay cannot
 satisfy the exact pending-entry migration comparison.
 
-For full fresh gameplay acceptance, run both modes separately:
+### Accelerated production
+
+The isolated runner can set shorter windows and lower work in a new local
+genesis. It launches a node and broadcasts local transactions. Use a separate
+existing output directory and stop other native Structs nodes first.
+
+```bash
+python3 -B tests/run_full_lifecycle.py --binary build/v024/structsd \
+  --output-root "$PWD/build/v024" --fast-production
+```
+
+The fast preset sets `work` to 4,096, `windowSeconds` to 120,
+`mineSteps` to 2 and `refineSteps` to 3.
+Phase 7 takes four productive windows followed by the next unlock.
+Allow 8–10 minutes for those boundaries, plus construction and other phases.
+The test re-arms both rigs in a fresh short window for the raid.
+The runner saves the selected settings in its frozen manifest.
+To keep the standard 3/6 payout cadence while shortening the wait,
+append these arguments to the fast command.
+
+```bash
+--production-work 4096 --production-window-seconds 60 \
+  --production-mine-steps 3 --production-refine-steps 6
+```
+
+The duration is in seconds. Use 86,400 for days, 3,600 for hours, 60 for
+minutes or a smaller integer for in-process tests. Allow for charge,
+inclusion in separate blocks and CLI latency on a real chain. A window
+shorter than two blocks may allow no successful proof. Work stays fixed across windows.
+
+`test_chain.sh` reads the active settings from `production-window`.
+Existing chains keep their rules. Governance proposals cannot modify
+production parameters. See the [release notes](../docs/upgrades/v0.24.0.md#production-parameters-and-governance)
+for the validation ranges. Use `--production-smoke` directly on the shell
+script for a single step. Neither test mode changes build or raid difficulty.
+
+### Full fresh gameplay acceptance
+
+For release checks, run both modes separately:
 
 ```bash
 python3 -B tests/run_full_lifecycle.py --binary /path/to/candidate/structsd \
@@ -337,11 +385,12 @@ Each invocation freezes the current source and binary, creates fresh local
 `alice`/`bob` keys, validates genesis, runs extended battles and battle logging,
 exports the result, then reopens the database for three more blocks. Source,
 configuration and binary hashes are retained beside logs and process status.
-It refuses other native nodes and occupied rehearsal ports; stop local Docker
-nodes separately and restore them afterward. It never stops unrelated processes.
+It refuses other native nodes and uses dedicated loopback ports 36656 (P2P),
+36657 (RPC) and 39090 (gRPC). Leave these ports free. A Docker node on the
+default ports can stay running. The runner never stops unrelated processes.
 The wrapper pins home, chain ID and RPC for every network command. Local gRPC
 must remain enabled because SDK startup otherwise omits simulation query routing.
-Fast block/test timings affect only fixture timing, not economic or PoW defaults.
+Both commands above retain the release production settings.
 A script failure preserves the failed fixture and does not count as acceptance.
 
 For a nonzero-bonus native lifecycle after a successful isolated upgrade, run:

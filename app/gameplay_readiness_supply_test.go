@@ -3,6 +3,7 @@ package app_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -20,7 +21,7 @@ func TestGameplayHandlersRespectLiveSupplyAndPermitRecovery(t *testing.T) {
 		for _, mode := range []string{"healthy", "jailed", "backup", "recovered"} {
 			t.Run(action+"/"+mode, func(t *testing.T) {
 				bApp, ctx := setupJailGateAppWithValidators(t, 2)
-				ctx = ctx.WithBlockHeight(100)
+				ctx = ctx.WithBlockHeight(100).WithHeaderHash(make([]byte, 32))
 				address, _, playerID := newTransferPlayer(t, bApp, ctx)
 				k := bApp.StructsKeeper
 				server := keeperlib.NewMsgServerImpl(k)
@@ -35,6 +36,12 @@ func TestGameplayHandlersRespectLiveSupplyAndPermitRecovery(t *testing.T) {
 					operator, err := sdk.ValAddressFromBech32(validator.OperatorAddress)
 					require.NoError(t, err)
 					delegate(t, bApp, ctx, stakingkeeper.NewMsgServerImpl(bApp.StakingKeeper), denom, address, operator, math.NewInt(10000000))
+				}
+				production := action == "mine" || action == "refine"
+				if production {
+					ctx = ctx.WithBlockTime(time.Unix(20000*86400, 0)).WithHeaderHash(make([]byte, 32)).WithChainID("daily-test")
+					k.SetPlanetCount(ctx, 901)
+					k.SetStructCount(ctx, 901)
 				}
 				cc := k.NewCurrentContext(ctx)
 				owner := cc.GetPlayer(playerID)
@@ -57,7 +64,9 @@ func TestGameplayHandlersRespectLiveSupplyAndPermitRecovery(t *testing.T) {
 				if action != "cancel" && action != "build-complete" {
 					owner.StructsLoadDecrement(kind.GetStructType().BuildDraw)
 					unit.StatusAddBuilt()
-					unit.GoOnline()
+					if !production {
+						unit.GoOnline()
+					}
 				}
 				if action == "activate" {
 					unit.GoOffline()
@@ -93,6 +102,21 @@ func TestGameplayHandlersRespectLiveSupplyAndPermitRecovery(t *testing.T) {
 					otherCC.CommitAll()
 				}
 
+				if production {
+					// Yesterday's streak and deterministic headers allow real release-work vectors.
+					require.Equal(t, "1-4", playerID)
+					row := &types.ProductionOwner{PlayerId: playerID, Mine: &types.ProductionSlot{}, Refine: &types.ProductionSlot{}}
+					slot := row.Slot(types.ProductionKind(kind.GetStructType()))
+					slot.StructId, slot.PlanetId = unitID, planetID
+					slot.Progress = 2
+					if action == "refine" {
+						slot.Progress = 5
+					}
+					slot.Attempt, slot.HasSolved, slot.SolvedDay = uint64(slot.Progress), true, 19999
+					require.NoError(t, k.InitProduction(ctx, types.GenesisState{ProductionVersion: 1, ProductionClock: &types.ProductionClock{Version: 1, ChainId: ctx.ChainID(), Day: 20000}, ProductionOwners: []*types.ProductionOwner{row}}))
+					_, err = server.StructActivate(ctx, &types.MsgStructActivate{Creator: address.String(), StructId: unitID})
+					require.NoError(t, err)
+				}
 				ctx = ctx.WithBlockHeight(1000000).WithEventManager(sdk.NewEventManager())
 				owner = k.NewCurrentContext(ctx).GetPlayer(playerID)
 				rawCapacity := owner.GetCapacity()
@@ -113,24 +137,21 @@ func TestGameplayHandlersRespectLiveSupplyAndPermitRecovery(t *testing.T) {
 				vaultBefore := bApp.BankKeeper.GetBalance(ctx, vaults[0], "ualpha").Amount
 				supplyBefore := bApp.BankKeeper.GetSupply(ctx, "ualpha").Amount
 				proof, nonce := "", ""
-				if action == "build-complete" || action == "mine" || action == "refine" {
-					category, start, difficulty := "BUILD", unit.GetBlockStartBuild(), kind.GetStructType().BuildDifficulty
-					if action == "mine" {
-						category, start, difficulty = "MINE", unit.GetPlanet().GetBlockStartOreMine(), kind.GetStructType().OreMiningDifficulty
-					}
-					if action == "refine" {
-						category, start, difficulty = "REFINE", unit.GetPlanet().GetBlockStartOreRefine(), kind.GetStructType().OreRefiningDifficulty
-					}
-					age := uint64(ctx.BlockHeight()) - start
-					require.Equal(t, 1, types.CalculateDifficulty(age, difficulty), "age the work; do not alter production difficulty")
-					for i := 0; i < 10000; i++ {
-						nonce = fmt.Sprint(i)
-						input := fmt.Sprintf("%s%s%dNONCE%s", unitID, category, start, nonce)
-						proof = types.HashBuild(input)
-						if valid, _ := types.HashBuildAndCheckDifficulty(input, proof, age, difficulty); valid {
+				if action == "mine" {
+					nonce, proof = "2850650854", "0000000096388df0ac4f781dd5672594b67378cd8e63279060de39f7002276af"
+				}
+				if action == "refine" {
+					nonce, proof = "475860686", "000000035390a9e832a189193c1106d688e103730e7711b28dba9487fdefd5db"
+				}
+				if action == "build-complete" {
+					var buf [40]byte
+					copy(buf[:], unit.GetStruct().BuildChallenge(ctx.ChainID()))
+					for i := uint64(0); i < 10000; i++ {
+						sum := types.WorkDigest(&buf, i)
+						if sum[0] < 16 {
+							proof, nonce = fmt.Sprintf("%x", sum), fmt.Sprint(i)
 							break
 						}
-						proof = ""
 					}
 					require.NotEmpty(t, proof)
 				}

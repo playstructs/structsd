@@ -12,7 +12,7 @@ import (
 
 func TestMsgStructActivate(t *testing.T) {
 	k, ms, ctx := setupMsgServer(t)
-	wctx := sdk.UnwrapSDKContext(ctx)
+	wctx := sdk.UnwrapSDKContext(ctx).WithBlockHeight(200)
 
 	// Create a player first
 	player := types.Player{
@@ -27,7 +27,7 @@ func TestMsgStructActivate(t *testing.T) {
 
 	// Set up player charge (lastAction) so player has charge available
 	lastActionAttrId := keeperlib.GetGridAttributeIDByObjectId(types.GridAttributeType_lastAction, player.Id)
-	uctx := sdk.UnwrapSDKContext(ctx)
+	uctx := wctx
 	// Set lastAction to a block in the past so player has charge
 	k.SetGridAttribute(ctx, lastActionAttrId, uint64(uctx.BlockHeight())-100)
 

@@ -166,6 +166,7 @@ func simulateMsgStructBuildInitiateWithAccount(
 
 func TestSimulateMsgStructBuildInitiate(t *testing.T) {
 	k, ctx := testkeeper.StructsKeeper(t)
+	ctx = ctx.WithChainID("sim").WithBlockHeight(1).WithHeaderHash(make([]byte, 32))
 	simAccount, _ := simtypes.RandomAcc(rand.New(rand.NewSource(1)), simtypes.RandomAccounts(rand.New(rand.NewSource(1)), 1))
 	mockApp := newTestBaseApp()
 
@@ -209,6 +210,7 @@ func TestSimulateMsgStructBuildInitiate(t *testing.T) {
 
 func TestSimulateMsgStructMove(t *testing.T) {
 	k, ctx := testkeeper.StructsKeeper(t)
+	ctx = ctx.WithChainID("sim").WithBlockHeight(1).WithHeaderHash(make([]byte, 32))
 	simAccount, _ := simtypes.RandomAcc(rand.New(rand.NewSource(1)), simtypes.RandomAccounts(rand.New(rand.NewSource(1)), 1))
 	mockApp := newTestBaseApp()
 

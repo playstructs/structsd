@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package structs.structs;
 
+import "structs/structs/production.proto";
 import "amino/amino.proto";
 import "cosmos/msg/v1/msg.proto";
 import "cosmos_proto/cosmos.proto";
@@ -1083,6 +1084,7 @@ message MsgStructOreMinerComplete {
 }
 
 message MsgStructOreMinerStatusResponse {
+  ProductionResult production = 2;
   Struct struct = 1 [(gogoproto.nullable) = false];
 }
 
@@ -1098,6 +1100,7 @@ message MsgStructOreRefineryComplete {
 
 
 message MsgStructOreRefineryStatusResponse {
+  ProductionResult production = 2;
   Struct struct = 1 [(gogoproto.nullable) = false];
 }
 

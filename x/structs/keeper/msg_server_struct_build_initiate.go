@@ -77,6 +77,9 @@ func (k msgServer) StructBuildInitiate(goCtx context.Context, msg *types.MsgStru
 
     owner.Discharge()
 
+	if cc.productionErr != nil {
+		return emptyResponse, cc.productionErr
+	}
 	cc.CommitAll()
 	return &types.MsgStructStatusResponse{Struct: structure.GetStruct()}, nil
 }

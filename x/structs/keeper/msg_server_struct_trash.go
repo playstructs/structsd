@@ -49,6 +49,9 @@ func (k msgServer) StructTrash(goCtx context.Context, msg *types.MsgStructTrash)
     structure.DestroyAndCommit()
     owner.Discharge()
 
+	if cc.productionErr != nil {
+		return emptyResponse, cc.productionErr
+	}
 	cc.CommitAll()
 	return &types.MsgStructStatusResponse{Struct: structure.GetStruct()}, nil
 }

@@ -1,10 +1,10 @@
 # AGENTS.md
 
-## v0.23.0 development branch
+## v0.24.0 development branch
 
-All v0.23.0 development stays on the existing `119b` branch in this checkout.
+All v0.24.0 development stays on the existing `120b` branch in this checkout.
 Do not create other branches in the structsd workspace and do not merge this
-work to master. See `docs/upgrades/v0.23.0.md` for the release setup and baseline.
+work to master. See `docs/upgrades/v0.24.0.md` for the release setup and baseline.
 
 Cosmos SDK chain for Structs. Game logic lives in `x/structs/{keeper,types,module,client}`;
 `app/` wires the chain together and `app/ante/` holds the custom fee, charge, permission and
@@ -574,11 +574,95 @@ uses it is authorized there and not here — skipping the reservation costs one 
 rejecting would break the transaction. Any future ante-time reservation keyed by a caller-supplied
 id inherits all of this.
 
+**Production expires lazily, so its raw state lies until someone reads it through the
+projection.** An extractor or refinery is online only while it holds a job for the current window,
+and nothing turns it off at midnight: a rollover that walked every owner's jobs would be a block
+hook sized by the player count. `AdvanceProduction` touches only the clock.
+An expired job is released by `settleProduction`, which every change to that owner's load calls
+first. Until then three stored values still describe a job that has ended — the owner's raw
+`structsLoad`, the rig's online bit, and planet attributes 12–15 — and reading any of them raw
+reports power nobody is drawing and rigs that are not running. Read through
+`PlayerCache.GetStructsLoad` / `productionLoad`, `StructCache.GetStatus` and the `PlanetCache`
+ore getters, which project; queries call the `project*` helpers in `query_production.go`.
+`TestArch_ProductionMirrorsReadThroughProjection` confines raw reads to the production files and
+the load setters. Indexers see raw events and must apply the same projection from
+`EventProductionDay` and `EventProductionOwner`, so a change to what the projection hides is a
+change to the event API too.
+
+Settlement validates both bookings before writing. A verified job can restore planet mirrors.
+A damaged challenge can be cancelled when its booking is independently confirmed. Both emit
+`EventProductionRepair`. An ambiguous draw makes the owner read as offline. It is reached from combat,
+teardown and planet release, which cannot return errors, so the failure goes to
+`cc.productionErr`. A handler returns it before `CommitAll`
+(`TestArch_HandlersReturnProductionErrorsBeforeCommit`). `CommitAll` drops the context's writes
+rather than commit half-settled power: in a transaction it panics, which fails the transaction
+with an untyped error, and in a block hook, which BeginBlocker and EndBlocker mark with
+`blockHookKey`, it logs instead of halting. `AdvanceProduction` errors are logged by BeginBlock
+for the same reason — `productionTime` refuses activation and proofs while the clock is
+unusable, so the feature pauses and the chain does not. The v0.24.0 migration recomputes owner
+load from the structs, as v0.21.0's `MigrateStructPhantomAggregates` did, and corrects drift it
+finds when the source records are complete. Missing types or owners abort conversion.
+`StructSweepDestroyed` isolates the online backstop in a child SDK cache. On accounting failure
+it keeps the struct, retries once and retains persistent failures for reconciliation. Never
+delete the struct after dropping its reversal or repeat an unresolved sweep every block.
+
+**A build or raid opening and its start height are one value stored in two places.** The challenge
+hashes the opening (start height plus that block's header hash), while the curve prices age from the
+public start attribute: `blockStartBuild` for a struct, `blockStartRaid` for a planet. A row with one
+and not the other can never accept a proof, and `GenesisState.Validate` rejects an export that has
+an opening without its matching start. Change them only through `openBuild` / `closeBuild` and
+`ResetBlockStartRaid` / `ClearBlockStartRaid`, which also emit the `EventWork` that clients reconcile
+from. `openBuild` writes the attribute through the `CurrentContext`, so code that commits only the
+struct, as the v0.24.0 migration does, must store a changed start itself. `opening()` returns nil for
+a start of zero or above the current height. Live v0.23.0 state holds such builds, so a migration
+restarts them at the upgrade height: returning that error would halt the chain. Handlers judge a
+proof with `checkWork` on the same `WorkView` the query returns, which keeps what a client was told
+and what the chain enforces from drifting apart. `OpeningBits` and `RaidBonusPercent` are consensus
+constants, so changing either needs a coordinated upgrade.
+
 **State-breaking changes need an upgrade handler** in a new `app/upgrades/vX_Y_Z/`, added to `upgradesList` in `app/app.go`. Never change field numbers or the meaning of
 a stored proto field without a migration.
 
 **Events are a public API.** Keeper events flow to `GRASS` and `structs-pg`, then every client.
 Add fields; don't rename, remove, or repurpose them.
+
+**The reactor stake cap belongs at the staking hook boundary.**
+`BeforeDelegationCreated` and `BeforeDelegationSharesModified` snapshot validator
+tokens per delegator/validator in the SDK transient store. `AfterDelegationModified`
+consumes that snapshot and checks increasing tokens before any deferrable infusion
+repair. Measure the post-operation bonded-pool balance, adding the target's tokens
+when it is unbonded, and compare exact integer products. This covers native staking,
+authz, ICA and Structs messages through the same rule. Reductions and unchanged-token
+hooks must remain valid above the cap: a cap error during slash repair can halt a
+block. Snapshot consumption, transaction rollback and native SDK hook timing need
+real-app tests. Activate at the validator-set boundary after ten bonded validators;
+the persisted flag remains set when the count falls. Never scan validators on every
+delegation. `reactor_stake_cap*.go` and the corresponding app tests define this
+contract, including separate external-deposit and bonded-redelegation headroom.
+
+**Infusion base power and owner diversity are one accounting mutation.**
+Every ordinary infusion owner-share change goes through
+`InfusionCache.applyPlayerCapacityDelta`, which calls
+`CurrentContext.ApplyOwnerInfusionCapacityDelta` after reconstruction is ready.
+That helper removes the applied bonus before changing base capacity, updates the
+owner/reactor aggregate and exact S1/S2 totals, then refreshes the bonus and
+propagates the final capacity change. Aggregate addresses on a reactor before
+squaring. Generator power changes base capacity but does not enter diversity;
+bonus capacity never feeds back into reactor contributions. Owner transfers debit
+one portfolio and credit the other. `RebuildReactorDiversity` is the explicit
+full-reconstruction exception for genesis/upgrade. Dirty summaries refresh before
+dependent reads and before sorted cache commits; the applied bonus is clipped to
+remaining uint64 capacity. `arch_diversity_test.go` guards the call/commit boundary,
+and behavioral tests check arithmetic, re-home, saturation and same-context reads.
+Finish nested staking work before loading dependent outer caches, because a nested
+commit cannot refresh another CurrentContext's already-loaded state.
+
+The diversity maximum and target change only through genesis or a coordinated
+upgrade that rebuilds owner portfolios. Normal parameter updates may change cap
+settings but must reject diversity changes. A deposit can lower an owner's total
+power by concentrating its portfolio; apply that decrease and ordinary GridCascade.
+Do not add a monotonic-power exception. Live readiness discounts stale base power
+and excess bonus during bounded repair; a read does not mint newly available power.
 
 ## Tests
 
@@ -596,7 +680,7 @@ chain and cannot run concurrently. Ask before starting one.
 
 - `test_chain.sh` — full lifecycle, the big one, and the only script worth running for general
   verification. `make test-integration` runs it *without* flags, so proof-of-work makes it take
-  hours; invoke it directly with `--skip-mining` instead. Needs `alice` and `bob` in the keyring.
+  nine UTC dates. Use `--production-smoke` for one window or `--skip-mining` to skip production. Needs `alice` and `bob` in the keyring.
 - `ante_regression.sh` — `make test-ante-regression`, but needs four env vars (`PLAYER_KEY`,
   `DEFENDER_STRUCT_ID`, `PROTECTED_STRUCT_ID_1`, `PROTECTED_STRUCT_ID_2`) *and* existing state
   from `test_chain.sh`.

@@ -24,7 +24,7 @@ from verify_export_restart import verify_restart
 from verify_reactor_diversity import verify_diversity
 
 
-def assert_no_nodes():
+def assert_no_nodes(ports=(26656, 26657, 27656, 27657, 29656, 29657)):
     # macOS truncates the separate comm column even when args is complete.
     # Match the executable in args so custom-port nodes are still detected.
     processes = subprocess.run(["ps", "-axww", "-o", "pid=,args="], text=True, capture_output=True, check=True).stdout
@@ -32,7 +32,7 @@ def assert_no_nodes():
         parts = row.split(None, 1)
         if len(parts) == 2 and re.search(r"(?:^|/)structsd[^\s/]*\s+start(?:\s|$)", parts[1]):
             raise ValueError(f"native Structs node PID {parts[0]} is still active; serial rehearsal required")
-    for port in (26656, 26657, 27656, 27657, 29656, 29657):
+    for port in ports:
         with socket.socket() as connection:
             connection.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:

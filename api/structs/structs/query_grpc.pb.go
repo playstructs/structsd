@@ -22,6 +22,11 @@ const (
 	Query_OwnerReactorDiversity_FullMethodName               = "/structs.structs.Query/OwnerReactorDiversity"
 	Query_ReactorStakeShare_FullMethodName                   = "/structs.structs.Query/ReactorStakeShare"
 	Query_Vault_FullMethodName                               = "/structs.structs.Query/Vault"
+	Query_BuildWork_FullMethodName                           = "/structs.structs.Query/BuildWork"
+	Query_RaidWork_FullMethodName                            = "/structs.structs.Query/RaidWork"
+	Query_Production_FullMethodName                          = "/structs.structs.Query/Production"
+	Query_ProductionByPlayer_FullMethodName                  = "/structs.structs.Query/ProductionByPlayer"
+	Query_ProductionWindow_FullMethodName                    = "/structs.structs.Query/ProductionWindow"
 	Query_GetBlockHeight_FullMethodName                      = "/structs.structs.Query/GetBlockHeight"
 	Query_GuildCharter_FullMethodName                        = "/structs.structs.Query/GuildCharter"
 	Query_Params_FullMethodName                              = "/structs.structs.Query/Params"
@@ -90,6 +95,11 @@ type QueryClient interface {
 	OwnerReactorDiversity(ctx context.Context, in *QueryOwnerReactorDiversityRequest, opts ...grpc.CallOption) (*QueryOwnerReactorDiversityResponse, error)
 	ReactorStakeShare(ctx context.Context, in *QueryReactorStakeShareRequest, opts ...grpc.CallOption) (*QueryReactorStakeShareResponse, error)
 	Vault(ctx context.Context, in *QueryVaultRequest, opts ...grpc.CallOption) (*QueryVaultResponse, error)
+	BuildWork(ctx context.Context, in *QueryBuildWorkRequest, opts ...grpc.CallOption) (*WorkView, error)
+	RaidWork(ctx context.Context, in *QueryRaidWorkRequest, opts ...grpc.CallOption) (*WorkView, error)
+	Production(ctx context.Context, in *QueryProductionRequest, opts ...grpc.CallOption) (*QueryProductionResponse, error)
+	ProductionByPlayer(ctx context.Context, in *QueryProductionByPlayerRequest, opts ...grpc.CallOption) (*QueryProductionByPlayerResponse, error)
+	ProductionWindow(ctx context.Context, in *QueryProductionWindowRequest, opts ...grpc.CallOption) (*QueryProductionWindowResponse, error)
 	GetBlockHeight(ctx context.Context, in *QueryBlockHeight, opts ...grpc.CallOption) (*QueryBlockHeightResponse, error)
 	// State of the global guild charter puzzle.
 	GuildCharter(ctx context.Context, in *QueryGuildCharter, opts ...grpc.CallOption) (*QueryGuildCharterResponse, error)
@@ -210,6 +220,56 @@ func (c *queryClient) Vault(ctx context.Context, in *QueryVaultRequest, opts ...
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(QueryVaultResponse)
 	err := c.cc.Invoke(ctx, Query_Vault_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) BuildWork(ctx context.Context, in *QueryBuildWorkRequest, opts ...grpc.CallOption) (*WorkView, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkView)
+	err := c.cc.Invoke(ctx, Query_BuildWork_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) RaidWork(ctx context.Context, in *QueryRaidWorkRequest, opts ...grpc.CallOption) (*WorkView, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkView)
+	err := c.cc.Invoke(ctx, Query_RaidWork_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) Production(ctx context.Context, in *QueryProductionRequest, opts ...grpc.CallOption) (*QueryProductionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryProductionResponse)
+	err := c.cc.Invoke(ctx, Query_Production_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) ProductionByPlayer(ctx context.Context, in *QueryProductionByPlayerRequest, opts ...grpc.CallOption) (*QueryProductionByPlayerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryProductionByPlayerResponse)
+	err := c.cc.Invoke(ctx, Query_ProductionByPlayer_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) ProductionWindow(ctx context.Context, in *QueryProductionWindowRequest, opts ...grpc.CallOption) (*QueryProductionWindowResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryProductionWindowResponse)
+	err := c.cc.Invoke(ctx, Query_ProductionWindow_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -795,6 +855,11 @@ type QueryServer interface {
 	OwnerReactorDiversity(context.Context, *QueryOwnerReactorDiversityRequest) (*QueryOwnerReactorDiversityResponse, error)
 	ReactorStakeShare(context.Context, *QueryReactorStakeShareRequest) (*QueryReactorStakeShareResponse, error)
 	Vault(context.Context, *QueryVaultRequest) (*QueryVaultResponse, error)
+	BuildWork(context.Context, *QueryBuildWorkRequest) (*WorkView, error)
+	RaidWork(context.Context, *QueryRaidWorkRequest) (*WorkView, error)
+	Production(context.Context, *QueryProductionRequest) (*QueryProductionResponse, error)
+	ProductionByPlayer(context.Context, *QueryProductionByPlayerRequest) (*QueryProductionByPlayerResponse, error)
+	ProductionWindow(context.Context, *QueryProductionWindowRequest) (*QueryProductionWindowResponse, error)
 	GetBlockHeight(context.Context, *QueryBlockHeight) (*QueryBlockHeightResponse, error)
 	// State of the global guild charter puzzle.
 	GuildCharter(context.Context, *QueryGuildCharter) (*QueryGuildCharterResponse, error)
@@ -899,6 +964,21 @@ func (UnimplementedQueryServer) ReactorStakeShare(context.Context, *QueryReactor
 }
 func (UnimplementedQueryServer) Vault(context.Context, *QueryVaultRequest) (*QueryVaultResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Vault not implemented")
+}
+func (UnimplementedQueryServer) BuildWork(context.Context, *QueryBuildWorkRequest) (*WorkView, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method BuildWork not implemented")
+}
+func (UnimplementedQueryServer) RaidWork(context.Context, *QueryRaidWorkRequest) (*WorkView, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RaidWork not implemented")
+}
+func (UnimplementedQueryServer) Production(context.Context, *QueryProductionRequest) (*QueryProductionResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Production not implemented")
+}
+func (UnimplementedQueryServer) ProductionByPlayer(context.Context, *QueryProductionByPlayerRequest) (*QueryProductionByPlayerResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ProductionByPlayer not implemented")
+}
+func (UnimplementedQueryServer) ProductionWindow(context.Context, *QueryProductionWindowRequest) (*QueryProductionWindowResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ProductionWindow not implemented")
 }
 func (UnimplementedQueryServer) GetBlockHeight(context.Context, *QueryBlockHeight) (*QueryBlockHeightResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetBlockHeight not implemented")
@@ -1142,6 +1222,96 @@ func _Query_Vault_Handler(srv interface{}, ctx context.Context, dec func(interfa
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(QueryServer).Vault(ctx, req.(*QueryVaultRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_BuildWork_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryBuildWorkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).BuildWork(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_BuildWork_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).BuildWork(ctx, req.(*QueryBuildWorkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_RaidWork_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryRaidWorkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).RaidWork(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_RaidWork_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).RaidWork(ctx, req.(*QueryRaidWorkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_Production_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryProductionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).Production(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_Production_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).Production(ctx, req.(*QueryProductionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_ProductionByPlayer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryProductionByPlayerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).ProductionByPlayer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_ProductionByPlayer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).ProductionByPlayer(ctx, req.(*QueryProductionByPlayerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_ProductionWindow_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryProductionWindowRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).ProductionWindow(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_ProductionWindow_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).ProductionWindow(ctx, req.(*QueryProductionWindowRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -2190,6 +2360,26 @@ var Query_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Vault",
 			Handler:    _Query_Vault_Handler,
+		},
+		{
+			MethodName: "BuildWork",
+			Handler:    _Query_BuildWork_Handler,
+		},
+		{
+			MethodName: "RaidWork",
+			Handler:    _Query_RaidWork_Handler,
+		},
+		{
+			MethodName: "Production",
+			Handler:    _Query_Production_Handler,
+		},
+		{
+			MethodName: "ProductionByPlayer",
+			Handler:    _Query_ProductionByPlayer_Handler,
+		},
+		{
+			MethodName: "ProductionWindow",
+			Handler:    _Query_ProductionWindow_Handler,
 		},
 		{
 			MethodName: "GetBlockHeight",

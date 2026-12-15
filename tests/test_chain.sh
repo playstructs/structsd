@@ -17,7 +17,8 @@
 #   - 'bob' key in keyring (faucet / bank sender)
 #
 # Flags:
-#   --skip-mining      Skip ore mining, refinery build/refine, and planet raid.
+#   --production-smoke Stop after one committed daily step and lock check.
+#   --skip-mining      Skip production and production-dependent raid checks.
 #                      Dramatically reduces runtime by avoiding the slowest
 #                      proof-of-work compute operations.
 #   --extended-battle  Run comprehensive combat tests after the standard phases.
@@ -42,11 +43,13 @@ set -euo pipefail
 # ─── Flag Parsing ─────────────────────────────────────────────────────────────
 
 SKIP_MINING=false
+PRODUCTION_SMOKE=false
 EXTENDED_BATTLE=false
 LOG_BATTLE=false
 RESUME_FROM=""
 while [ $# -gt 0 ]; do
     case "$1" in
+        --production-smoke) PRODUCTION_SMOKE=true ;;
         --skip-mining)      SKIP_MINING=true ;;
         --extended-battle)  EXTENDED_BATTLE=true ;;
         --log-battle)       LOG_BATTLE=true ;;
@@ -55,6 +58,10 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+if [ "$PRODUCTION_SMOKE" = true ] && { [ "$SKIP_MINING" = true ] || [ -n "$RESUME_FROM" ]; }; then
+    echo "--production-smoke requires a fresh mining run" >&2
+    exit 1
+fi
 
 # ─── Configuration ────────────────────────────────────────────────────────────
 
@@ -1084,6 +1091,103 @@ wait_for_charge() {
     sleep $((deficit + 2))
     charge=$(get_player_charge "${player_id}")
     echo -e "  ${GREEN}Charge ready${NC}: ${player_id} charge=${charge}"
+}
+
+# Production time comes from committed blocks. Waiting for local midnight or
+# estimating a number of blocks cannot establish the next eligible window.
+production_config() {
+    local config
+    config=$(query query structs production-window | jq -er '
+        def valid($max): type=="number" and .>=1 and .<=$max and floor==.;
+        .window | select(.version==1 and .work==.rules.work and (.work|tonumber)>0) | .rules |
+        select((.windowSeconds|valid(4294967295)) and (.mineSteps|valid(255)) and (.refineSteps|valid(255))) |
+        [.windowSeconds,.mineSteps,.refineSteps] | @tsv') || return 1
+    read -r PRODUCTION_WINDOW MINE_STEPS REFINE_STEPS <<< "$config"
+    info "Production windows ${PRODUCTION_WINDOW}s, extraction $MINE_STEPS steps, refinement $REFINE_STEPS steps"
+}
+
+production_day() {
+    query query structs production-window | jq -er '
+        .window | select(.version == 1 and (.work | tonumber) > 0)
+        | .day | select(type == "string" and test("^[1-9][0-9]*$"))'
+}
+
+production_wait_day() {
+    local wanted="$1" current window="${PRODUCTION_WINDOW:-86400}" pause=30
+    local timeout=$((SECONDS + window + window / 24 + 60))
+    if [ "$window" -lt 600 ]; then pause=1; fi
+    if [ "$window" -lt 10 ]; then pause=0.1; fi
+    current=$(production_day) || return 1
+    if [ "$current" -lt "$wanted" ]; then info "Waiting for on-chain production window $wanted"; fi
+    while [ "$current" -lt "$wanted" ]; do
+        [ "$SECONDS" -lt "$timeout" ] || return 1
+        sleep "$pause"
+        current=$(production_day) || return 1
+    done
+    [ "$current" = "$wanted" ] || { echo "Missed production window $wanted" >&2; return 1; }
+}
+
+production_activate() {
+    local id="$1" expected="$2" snapshot
+    wait_for_charge "$PLAYER_2_ID" "$CHARGE_ACTIVATE"
+    run_tx "Start step $expected on $id" tx structs struct-activate "$id" --from player_2
+    snapshot=$(query query structs production "$id")
+    jq -e --arg id "$id" --arg day "$PRODUCTION_DAY" --argjson step "$expected" '
+        .window.day == $day and .production.structId == $id and .production.online and
+        .production.job.step == $step and .production.job.day == $day and
+        .production.job.work == .window.work and (.production.job.startHeight|tonumber) > 0 and
+        (.production.firstLegalHeight|tonumber) == ((.production.job.startHeight|tonumber)+1) and
+        (.production.job.challenge | length) > 0' <<< "$snapshot" >/dev/null
+}
+
+production_credit() {
+    local kind="$1" id="$2" step="$3" length="$4" ore buried alpha delta=0 minted=0 hash receipt payout=false
+    local failures=$FAIL_COUNT
+    ore=$(query query structs player "$PLAYER_2_ID" | jq -er '.gridAttributes.ore // "0"')
+    buried=$(query query structs planet "$PLAYER_2_PLANET_ID" | jq -er '.gridAttributes.ore // "0"')
+    alpha=$(get_balance "$PLAYER_2_VAULT" ualpha)
+    if [ "$step" = "$length" ]; then
+        payout=true
+        if [ "$kind" = mine ]; then delta=1; else delta=-1; minted=1000000; fi
+    fi
+    run_compute "$kind $step/$length" tx structs "struct-ore-${kind}-compute" "$id" --from player_2
+    hash=$(_tx_json "$LAST_TX_OUTPUT" | jq -er '.txhash | select(length == 64)')
+    receipt=$(query query tx "$hash")
+    jq -e --arg id "$id" --arg kind "$kind" --arg day "$PRODUCTION_DAY" --argjson step "$step" --argjson paid "$payout" '
+        def event($name): [.events[] | select(.type == ("structs.structs.Event" + $name))];
+        (.code|tonumber) == 0 and (.height|tonumber) > 0 and (event("HashSuccess")|length) == 1 and
+        (event("Production")|length) == 1 and
+        (event("OreMine")|length) == (if $paid and $kind=="mine" then 1 else 0 end) and
+        (event("AlphaRefine")|length) == (if $paid and $kind=="refine" then 1 else 0 end) and
+        ([event("Production")[].attributes[] | select(.key=="production") | .value | fromjson |
+          select(.action=="credited" and .production.structId==$id and .window.day==$day and .creditedStep==$step and
+          (.payout // false)==$paid)] | length)==1' <<< "$receipt" >/dev/null
+    query query structs production-by-player "$PLAYER_2_ID" | jq -e --arg kind "$kind" --arg day "$PRODUCTION_DAY" \
+        --argjson step "$step" --argjson length "$length" '
+        .window.day==$day and (.[$kind] | .solvedToday and (.online|not) and .job==null and
+        (.progress // 0)==($step % $length) and .activationBlocker=="solved_today")' >/dev/null
+    assert_eq "$kind stored ore" "$((ore + delta))" "$(query query structs player "$PLAYER_2_ID" | jq -er '.gridAttributes.ore // "0"')"
+    assert_eq "$kind buried ore" "$((buried - (delta > 0)))" "$(query query structs planet "$PLAYER_2_PLANET_ID" | jq -er '.gridAttributes.ore // "0"')"
+    assert_eq "$kind vault delta" "$((alpha + minted))" "$(get_balance "$PLAYER_2_VAULT" ualpha)"
+    [ "$FAIL_COUNT" -eq "$failures" ] || return 1
+}
+
+# Compare the exact jobs on each side of a successful raid. Inventory and
+# blockers change. Losing ore does not cancel or replace the refinery puzzle.
+production_raid_jobs() {
+    local height="$1" phase="$2"
+    query query structs production-by-player "$PLAYER_2_ID" --height "$height" |
+        jq -ceS --arg height "$height" --arg phase "$phase" --arg mine "$MINER_STRUCT_ID" --arg refine "$REFINERY_STRUCT_ID" '
+        select(.window.height==$height and .mine.structId==$mine and .refine.structId==$refine and
+            .mine.online and .refine.online and (.mine.job.challenge|length)>0 and
+            (.refine.job.challenge|length)>0) |
+        select(if $phase=="before" then
+            .mine.underRaid and .refine.underRaid and .refine.hasOre and
+            .mine.submissionBlocker=="under_raid" and .refine.submissionBlocker=="under_raid"
+        else
+            (.mine.underRaid|not) and (.refine.underRaid|not) and (.refine.hasOre|not) and
+            .refine.submissionBlocker=="no_ore"
+        end) | [.mine.job, .refine.job]'
 }
 
 # Charge constants (from genesis_struct_type.go)
@@ -5428,23 +5532,8 @@ else
     MINER_ONLINE=$(jqr "${MINER_JSON}" '.structAttributes.isOnline' 'false')
     MINER_TYPE=$(jqr "${MINER_JSON}" '.Struct.type')
     assert_eq "Mine Shaft built" "true" "${MINER_BUILT}"
-    assert_eq "Mine Shaft online" "true" "${MINER_ONLINE}"
+    assert_eq "Mine Shaft starts offline" "false" "${MINER_ONLINE}"
     assert_eq "Mine Shaft type" "14" "${MINER_TYPE}"
-    # ─── Mine some ore (3 rounds) ───
-    # NOTE: old command was struct-mine-compute, now struct-ore-mine-compute
-    for ROUND in 1 2 3; do
-        run_compute "Mining ore round ${ROUND}" \
-            tx structs struct-ore-mine-compute "${MINER_STRUCT_ID}" --from player_2
-    done
-
-    # Check player 2 ore inventory. Stored ore is a grid attribute
-    # (GridAttributeType_ore) keyed by the player, surfaced at
-    # .gridAttributes.ore; PlayerInventory only carries spendable rocks.
-    P2_JSON=$(query query structs player "${PLAYER_2_ID}")
-    P2_ORE=$(jqr "${P2_JSON}" '.gridAttributes.ore' '0')
-    info "Player 2 ore after mining: ${P2_ORE}"
-    assert_gt "Player 2 ore after mining" 0 "${P2_ORE}"
-
     # ─── Build Refinery (struct type 15 = Ore Refinery, land, slot 2) ───
     wait_for_charge "${PLAYER_2_ID}" "${CHARGE_BUILD}"
     run_tx "Initiating Refinery build (type=15, ambit=land, slot=2)" \
@@ -5465,22 +5554,63 @@ else
     assert_eq "Refinery built" "true" "${REFINERY_BUILT}"
     assert_eq "Refinery type" "15" "${REFINERY_TYPE}"
 
-    # ─── Refine ore ───
-    # NOTE: old command was struct-refine-compute, now struct-ore-refine-compute
-    # Resolve here as well as in banking phases so --resume does not depend on
-    # an earlier phase having populated PLAYER_2_VAULT.
-    PLAYER_2_VAULT=$(get_vault_address "${PLAYER_2_ID}")
-    REFINE_VAULT_BEFORE=$(get_balance "${PLAYER_2_VAULT}" ualpha)
-    REFINE_ORE_BEFORE=$(query query structs player "${PLAYER_2_ID}" | jq -er '.gridAttributes.ore')
-    run_compute "Refining ore" \
-        tx structs struct-ore-refine-compute "${REFINERY_STRUCT_ID}" --from player_2
-    assert_eq "Refinement credits exactly one Alpha to player vault" \
-        "$((REFINE_VAULT_BEFORE + 1000000))" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
-    assert_eq "Refinement consumes exactly one stored ore" \
-        "$((REFINE_ORE_BEFORE - 1))" "$(query query structs player "${PLAYER_2_ID}" | jq -er '.gridAttributes.ore')"
+    assert_eq "Refinery starts offline" false "$(jqr "$REFINERY_JSON" '.structAttributes.isOnline' false)"
+    PLAYER_2_VAULT=$(get_vault_address "$PLAYER_2_ID")
+    wait_for_charge "$PLAYER_2_ID" "$CHARGE_ACTIVATE"
+    run_tx_expect_reject_matching "Refinery needs ore to activate" "requires ore" \
+        tx structs struct-activate "$REFINERY_STRUCT_ID" --from player_2
+    [ "$FAIL_COUNT" -eq 0 ] || exit 1
+    production_config
+    FIRST_DAY=$(production_day)
+    # Start short schedules at the next boundary to give round one a full window.
+    if [ "$PRODUCTION_WINDOW" -lt 3600 ]; then FIRST_DAY=$((FIRST_DAY + 1)); fi
+    # Two extraction payouts leave one ore for theft. Refining begins on
+    # the first payout and may finish before or after the second extraction.
+    MINE_END=$((2 * MINE_STEPS))
+    REFINE_END=$((MINE_STEPS + REFINE_STEPS - 1))
+    LAST_ROUND=$MINE_END
+    if [ "$REFINE_END" -gt "$LAST_ROUND" ]; then LAST_ROUND=$REFINE_END; fi
+    for ((ROUND=1; ROUND<=LAST_ROUND; ROUND++)); do
+        [ "$FAIL_COUNT" -eq 0 ] || exit 1
+        PRODUCTION_DAY=$((FIRST_DAY + ROUND - 1))
+        production_wait_day "$PRODUCTION_DAY"
+        MINE_STEP=$(((ROUND - 1) % MINE_STEPS + 1))
+        REFINE_STEP=$((ROUND - MINE_STEPS + 1))
+        if [ "$ROUND" -le "$MINE_END" ]; then production_activate "$MINER_STRUCT_ID" "$MINE_STEP"; fi
+        if [ "$ROUND" -eq 1 ]; then
+            OLD_CHALLENGE=$(query query structs production "$MINER_STRUCT_ID" | jq -er '.production.job.challenge')
+            run_tx "Cancel extractor puzzle" tx structs struct-deactivate "$MINER_STRUCT_ID" --from player_2
+            production_activate "$MINER_STRUCT_ID" 1
+            query query structs production "$MINER_STRUCT_ID" | jq -e --arg old "$OLD_CHALLENGE" '.production.job.challenge != $old' >/dev/null
+        fi
+        if (( REFINE_STEP > 1 && ROUND <= REFINE_END )); then
+            production_activate "$REFINERY_STRUCT_ID" "$REFINE_STEP"
+        fi
+        if (( REFINE_STEP > 1 && ROUND <= REFINE_END && ROUND <= MINE_END )); then
+            query query structs production-by-player "$PLAYER_2_ID" | jq -e '
+                .mine.online and .refine.online and .mine.job.work==.refine.job.work and
+                .mine.job.challenge != .refine.job.challenge' >/dev/null
+        fi
+        if [ "$ROUND" -le "$MINE_END" ]; then production_credit mine "$MINER_STRUCT_ID" "$MINE_STEP" "$MINE_STEPS"; fi
+        if [ "$ROUND" -eq 1 ]; then
+            wait_for_charge "$PLAYER_2_ID" "$CHARGE_ACTIVATE"
+            run_tx_expect_reject_matching "Same-window activation locked" "solved_today" tx structs struct-activate "$MINER_STRUCT_ID" --from player_2
+            if [ "$PRODUCTION_SMOKE" = true ]; then
+                info "Production smoke complete. Passed $PASS_COUNT, failed $FAIL_COUNT"
+                [ "$FAIL_COUNT" -eq 0 ] || exit 1
+                exit 0
+            fi
+        fi
+        if [ "$REFINE_STEP" -eq 1 ]; then production_activate "$REFINERY_STRUCT_ID" 1; fi
+        if (( REFINE_STEP > 0 && ROUND <= REFINE_END )); then
+            production_credit refine "$REFINERY_STRUCT_ID" "$REFINE_STEP" "$REFINE_STEPS"
+            if [ "$ROUND" -eq "$REFINE_END" ]; then
+                REFINE_TX_HASH=$(_tx_json "$LAST_TX_OUTPUT" | jq -er '.txhash | select(length == 64)')
+            fi
+        fi
+    done
     # The event's legacy primaryAddress remains signing identity metadata.
     # Indexers must use vaultAddress as the credited account; amount is Alpha.
-    REFINE_TX_HASH=$(_tx_json "${LAST_TX_OUTPUT}" | jq -r '.txhash // empty')
     REFINE_EVENT_MATCH=false
     if [ -n "${REFINE_TX_HASH}" ]; then
         REFINE_EVENT_MATCH=$(query query tx "${REFINE_TX_HASH}" | jq -r \
@@ -5495,6 +5625,8 @@ else
                .primaryAddress == $primary and (.amount | tostring) == "1")')
     fi
     assert_eq "Refinement event identifies the vault credit and player" "true" "${REFINE_EVENT_MATCH}"
+    [ "$FAIL_COUNT" -eq 0 ] || exit 1
+    production_wait_day "$((FIRST_DAY + LAST_ROUND))"
 fi
 
 fi # phase 7
@@ -5775,6 +5907,9 @@ if run_phase 1000; then
 # when it comes back online (or when the raid ends).
 
 section "PHASE 10: Planet Raid (SHIELDS_VULNERABLE)"
+if [ "$SKIP_MINING" != true ] && [ -z "${PRODUCTION_WINDOW:-}" ]; then
+    production_config
+fi
 
 # ─── Required raid command and fleet preparation ───
 combat_require_command PLAYER_2_CMD_SHIP_ID 2 "raid defender Command Ship" || exit 1
@@ -5801,6 +5936,15 @@ if [ "${SKIP_MINING}" = true ]; then
 else
     combat_require_struct MINER_STRUCT_ID 2 14 planet "${PLAYER_2_PLANET_ID}" land "raid-pause Ore Extractor" || exit 1
     combat_require_struct REFINERY_STRUCT_ID 2 15 planet "${PLAYER_2_PLANET_ID}" land "raid-pause Ore Refinery" || exit 1
+    # Combat recovery can span windows. Re-arm both in a fresh short window
+    # before testing shield changes, the raid proof and the retry path.
+    if [ "${PRODUCTION_WINDOW:-86400}" -lt 3600 ]; then
+        RAID_WINDOW=$(production_day)
+        PRODUCTION_DAY=$((RAID_WINDOW + 1))
+        production_wait_day "$PRODUCTION_DAY"
+        production_activate "$MINER_STRUCT_ID" 1
+        production_activate "$REFINERY_STRUCT_ID" 1
+    fi
     P2_PLANET_JSON=$(query query structs planet "${PLAYER_2_PLANET_ID}") || exit 1
     printf '%s' "${P2_PLANET_JSON}" | jq -e -s --arg planet "${PLAYER_2_PLANET_ID}" --arg owner "${PLAYER_2_ID}" --arg raider "${PLAYER_3_FLEET_ID}" '
         def positive: type == "string" and test("^[1-9][0-9]*$")
@@ -5819,12 +5963,24 @@ else
     P2_MINE_CLOCK_BEFORE=$(jqr "${P2_PLANET_JSON}" '.planetAttributes.blockStartOreMine')
     P2_REFINE_CLOCK_BEFORE=$(jqr "${P2_PLANET_JSON}" '.planetAttributes.blockStartOreRefine')
     info "Raid pause: required mining/refining systems online; arrival=${P2_RAIDER_ARRIVED}, mine=${P2_MINE_CLOCK_BEFORE}, refine=${P2_REFINE_CLOCK_BEFORE}"
-    run_tx_expect_reject_matching "Ore mine compute refuses because of the raid" "is under raid: mining is paused until the raid ends" \
+    run_tx_expect_reject_matching "Ore mine compute refuses because of the raid" "under_raid: mine submission blocked" \
         tx structs struct-ore-mine-compute "${MINER_STRUCT_ID}" --from player_2
-    run_tx_expect_reject_matching "Ore refine compute refuses because of the raid" "is under raid: refining is paused until the raid ends" \
+    run_tx_expect_reject_matching "Ore refine compute refuses because of the raid" "under_raid: refine submission blocked" \
         tx structs struct-ore-refine-compute "${REFINERY_STRUCT_ID}" --from player_2
 fi
 # ─── Required mining/refining pause coverage complete ───
+
+# Exercise the chain gates too. These are well-shaped, deliberately incorrect
+# proofs. Blockade must be reported before proof verification on both paths.
+if [ "$SKIP_MINING" != true ]; then
+    RAID_PROOF=$(printf '%064d' 0)
+    for KIND in mine refine; do
+        RIG="$MINER_STRUCT_ID"
+        if [ "$KIND" = refine ]; then RIG="$REFINERY_STRUCT_ID"; fi
+        run_tx_expect_reject_matching "Blockade prevents $KIND credit" "cannot submit production proof while under_raid" \
+            tx structs "struct-ore-${KIND}-complete" "$RIG" "$RAID_PROOF" 0 --from player_2
+    done
+fi
 
 # ─── Scenario A (expected bad): raid cannot be won while defender CMD online ───
 
@@ -5867,6 +6023,10 @@ P2_PLANET_JSON=$(query query structs planet "${PLAYER_2_PLANET_ID}")
 P2_RAID_CLOCK=$(jqr "${P2_PLANET_JSON}" '.planetAttributes.blockStartRaid' '0')
 assert_gt "blockStartRaid re-anchored for the raid attempt" "0" "${P2_RAID_CLOCK}"
 
+if [ "$SKIP_MINING" != true ]; then
+    RAID_JOBS_BEFORE=$(production_raid_jobs "$(get_block_height)" before)
+fi
+
 # ─── Confirmed raid outcome and exact ore accounting ───
 RAID_BEFORE=$(raid_state_at_height "$(get_block_height)") || exit 1
 printf '%s' "${RAID_BEFORE}" | python3 "${GENERATOR_TEST_DIR}/raid_result.py" before >/dev/null || exit 1
@@ -5879,12 +6039,18 @@ RAID_HEIGHT=$(printf '%s' "${RAID_RECEIPT}" | python3 "${GENERATOR_TEST_DIR}/rai
 RAID_AFTER=$(raid_state_at_height "${RAID_HEIGHT}") || exit 1
 RAID_VERIFIED=$(printf '%s' "${RAID_AFTER}" | python3 "${GENERATOR_TEST_DIR}/raid_result.py" after \
     --before <(printf '%s' "${RAID_BEFORE}") --receipt <(printf '%s' "${RAID_RECEIPT}") --txhash "${RAID_TX_HASH}") || exit 1
-assert_eq "Raid events, exact ore transfer, fleet recall and pause clocks verified" "${RAID_HEIGHT}" "$(jqr "${RAID_VERIFIED}" '.height')"
+assert_eq "Raid events, exact ore transfer, fleet recall and stable production starts verified" "${RAID_HEIGHT}" "$(jqr "${RAID_VERIFIED}" '.height')"
 info "Raid seized $(jqr "${RAID_VERIFIED}" '.seized_ore') ore at height ${RAID_HEIGHT}"
 P2_PLANET_JSON=$(jqr "${RAID_AFTER}" '.planet')
 # ─── Confirmed raid outcome and exact ore accounting complete ───
+if [ "$SKIP_MINING" != true ]; then
+    RAID_JOBS_AFTER=$(production_raid_jobs "$RAID_HEIGHT" after)
+    assert_eq "Theft preserves both production challenges" "$RAID_JOBS_BEFORE" "$RAID_JOBS_AFTER"
+    run_tx_expect_reject_matching "Refinery requires replacement ore after theft" "requires ore" \
+        tx structs struct-ore-refine-complete "$REFINERY_STRUCT_ID" "$RAID_PROOF" 0 --from player_2
+fi
 
-# ─── Post-raid: ore clocks shifted, raider-arrived cleared, mining works again ───
+# ─── Post-raid: ore clocks unchanged, raider-arrived cleared, mining works again ───
 if [ "${SKIP_MINING}" = true ]; then
     info "Skipping post-raid ore-clock assertions (--skip-mining)"
 else
@@ -5892,9 +6058,9 @@ else
     P2_MINE_CLOCK_AFTER=$(jqr "${P2_PLANET_JSON}" '.planetAttributes.blockStartOreMine' '0')
     P2_REFINE_CLOCK_AFTER=$(jqr "${P2_PLANET_JSON}" '.planetAttributes.blockStartOreRefine' '0')
     assert_eq "blockRaiderArrived cleared after raid ended" "0" "${P2_RAIDER_ARRIVED_AFTER}"
-    assert_gt "mine clock shifted forward by raid pause" "${P2_MINE_CLOCK_BEFORE}" "${P2_MINE_CLOCK_AFTER}"
-    assert_gt "refine clock shifted forward by raid pause" "${P2_REFINE_CLOCK_BEFORE}" "${P2_REFINE_CLOCK_AFTER}"
-    info "Ore clocks after raid pause: mine ${P2_MINE_CLOCK_BEFORE} -> ${P2_MINE_CLOCK_AFTER}, refine ${P2_REFINE_CLOCK_BEFORE} -> ${P2_REFINE_CLOCK_AFTER}"
+    assert_eq "mine start survives blockade" "${P2_MINE_CLOCK_BEFORE}" "${P2_MINE_CLOCK_AFTER}"
+    assert_eq "refine start survives blockade" "${P2_REFINE_CLOCK_BEFORE}" "${P2_REFINE_CLOCK_AFTER}"
+    info "Ore clocks after blockade: mine ${P2_MINE_CLOCK_BEFORE} -> ${P2_MINE_CLOCK_AFTER}, refine ${P2_REFINE_CLOCK_BEFORE} -> ${P2_REFINE_CLOCK_AFTER}"
 
     run_compute "Mining ore after raid ends (planet productive again)" \
         tx structs struct-ore-mine-compute "${MINER_STRUCT_ID}" --from player_2

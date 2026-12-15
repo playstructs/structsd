@@ -163,11 +163,47 @@ func (k Keeper) StructSweepDestroyed(ctx context.Context) {
                 "blockHeight", unwrapCtx.BlockHeight(),
             )
 
-            cc := k.NewCurrentContext(unwrapCtx)
-            if structure := cc.GetStruct(structId); structure.LoadStruct() {
-                structure.GoOffline()
-                cc.CommitAll()
+            // GoOffline can touch stores and emit events outside CurrentContext.
+            // Keep the whole reversal isolated until accounting succeeds.
+            cached, commit := unwrapCtx.CacheContext()
+            cc := k.NewCurrentContext(cached)
+            structure := cc.GetStruct(structId)
+            if !structure.LoadStruct() {
+                k.logger.Error("Cannot settle missing online struct", "structId", structId)
+                continue
             }
+            if _, ok := cc.GetStructType(structure.GetTypeId()); !ok {
+                k.logger.Error("Cannot settle unknown struct type", "structId", structId)
+                continue
+            }
+            if types.ProductionKind(structure.GetStructType()) != 0 {
+                structure.stopProduction(true)
+            } else {
+                structure.GoOffline()
+            }
+            // A clamped subtraction must never consume another job's draw.
+            settlementErr := cc.productionErr
+            if settlementErr == nil && cc.clock() != nil {
+                var load uint64
+                load, settlementErr = structure.GetOwner().productionLoad()
+                if settlementErr == nil && load < types.PlayerPassiveDraw {
+                    settlementErr = types.ErrProductionAccountingInconsistent
+                }
+            }
+            if settlementErr != nil {
+                // One delayed retry. Persistent failures retain their original
+                // evidence for reconciliation without a perpetual block loop.
+                retry := len(store.Get(key)) == 0
+                if retry {
+                    later := prefix.NewStore(runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx)), StructDestructionQueueAddKeyPrefix(unwrapCtx.BlockHeight()))
+                    later.Set(key, []byte{1})
+                    store.Delete(key)
+                }
+                k.logger.Error("Struct sweep deferred", "structId", structId, "retryScheduled", retry, "error", settlementErr)
+                continue
+            }
+            cc.CommitAll()
+            commit()
         }
 
         // Attributes
@@ -182,7 +218,7 @@ func (k Keeper) StructSweepDestroyed(ctx context.Context) {
             switch structure.LocationType {
                 case types.ObjectType_planet:
                     planet, planetFound := k.GetPlanet(ctx, structure.LocationId)
-                    if planetFound {
+                    if planetFound && planetSlotMatches(planet, structure) {
                         switch structure.OperatingAmbit {
                             case types.Ambit_water:
                                 planet.Water[structure.Slot] = ""

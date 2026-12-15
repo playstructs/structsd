@@ -24,6 +24,7 @@ func DefaultGenesis() *GenesisState {
 // Validate performs basic genesis state validation returning an error upon any
 // failure.
 func (gs GenesisState) Validate() error {
+	if err := gs.ValidateProduction(); err != nil { return err }
 	if err := gs.ValidateGeneratorPowerQueue(); err != nil { return err }
 	if err := gs.ValidatePermissionCleanupQueue(); err != nil { return err }
 	if err := gs.ValidateVaultOwners(); err != nil { return err }
@@ -31,6 +32,7 @@ func (gs GenesisState) Validate() error {
 		return err
 	}
 
+	if err := gs.validateWorkOpenings(); err != nil { return err }
 	for _, planet := range gs.PlanetList {
 		if planet.Sector != 0 && !IsPlanetSector(planet.Sector) {
 			return NewParameterValidationError("planet.sector", planet.Sector, "invalid_sector")

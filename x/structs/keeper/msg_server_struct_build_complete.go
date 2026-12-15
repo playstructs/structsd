@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"structs/x/structs/types"
 
-	sdkerrors "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
 
@@ -25,6 +24,13 @@ func (k msgServer) StructBuildComplete(goCtx context.Context, msg *types.MsgStru
 
 	// load struct
 	structure := cc.GetStruct(msg.StructId)
+	if err := structure.CheckStruct(); err != nil {
+		return emptyResponse, err
+	}
+	if _, ok := cc.GetStructType(structure.GetTypeId()); !ok {
+		return emptyResponse, types.NewObjectNotFoundError("struct_type", strconv.FormatUint(structure.GetTypeId(), 10))
+	}
+	producer := types.ProductionKind(structure.GetStructType()) != 0
 
 	// Check to see if the caller has permissions to proceed
     permissionError := structure.GetOwner().CanBuildHashedBy(callingPlayer)
@@ -32,10 +38,6 @@ func (k msgServer) StructBuildComplete(goCtx context.Context, msg *types.MsgStru
        return emptyResponse, permissionError
     }
 
-
-	if !structure.LoadStruct() {
-		return emptyResponse, types.NewObjectNotFoundError("struct", msg.StructId)
-	}
 
 	// A cancelled build stays unbuilt and slot-resident until the sweep, so
 	// without this it would satisfy the check below and could be completed —
@@ -53,27 +55,16 @@ func (k msgServer) StructBuildComplete(goCtx context.Context, msg *types.MsgStru
 		return emptyResponse, types.NewPlayerPowerError(structure.GetOwnerId(), "offline")
 	}
 
-	// Remove the BuildDraw load
+    job := structure.buildWork()
+    if err := checkWork(job, msg.Proof, msg.Nonce); err != nil {
+        return emptyResponse, err
+    }
+
+    // Remove the BuildDraw load
 	structure.GetOwner().StructsLoadDecrement(structure.GetStructType().BuildDraw)
 
-	if !structure.GetOwner().CanSupportLoadAddition(structure.GetStructType().PassiveDraw) {
+	if !producer && !structure.GetOwner().CanSupportLoadAddition(structure.GetStructType().PassiveDraw) {
 		return emptyResponse, types.NewPlayerPowerError(structure.GetOwnerId(), "capacity_exceeded").WithCapacity(structure.GetStructType().PassiveDraw, structure.GetOwner().GetAvailableCapacity())
-	}
-
-	// Check the Proof
-	buildStartBlockString := strconv.FormatUint(structure.GetBlockStartBuild(), 10)
-	hashInput := structure.GetStructId() + "BUILD" + buildStartBlockString + "NONCE" + msg.Nonce
-
-	blockHeight := uint64(ctx.BlockHeight())
-	blockStart := structure.GetBlockStartBuild()
-	if blockHeight < blockStart {
-		return emptyResponse, sdkerrors.Wrapf(types.ErrInvalidParameters, "block height %d precedes start block %d", blockHeight, blockStart)
-	}
-	currentAge := blockHeight - blockStart
-
-    valid, achievedDifficulty := types.HashBuildAndCheckDifficulty(hashInput, msg.Proof, currentAge, structure.GetStructType().BuildDifficulty)
-	if !valid {
-		return emptyResponse, types.NewWorkFailureError("build", structure.GetStructId(), hashInput)
 	}
 
 	/* A finished build starts at the type's full health.
@@ -95,11 +86,17 @@ func (k msgServer) StructBuildComplete(goCtx context.Context, msg *types.MsgStru
 	 */
 	cc.SetStructAttribute(structure.HealthAttributeId, structure.GetStructType().MaxHealth)
 
+	structure.closeBuild("completed")
 	structure.StatusAddBuilt()
-	structure.GoOnline()
+	if !producer {
+		structure.GoOnline()
+	}
 
-    _ = ctx.EventManager().EmitTypedEvent(&types.EventHashSuccess{&types.EventHashSuccessDetail{CallerAddress: msg.Creator, Category: "build", Difficulty: achievedDifficulty, ObjectId: msg.StructId }})
+	emitHashSuccess(ctx, msg.Creator, "build", msg.StructId, "", job.Work)
 
+	if cc.productionErr != nil {
+		return emptyResponse, cc.productionErr
+	}
 	cc.CommitAll()
 	return &types.MsgStructStatusResponse{Struct: structure.GetStruct()}, nil
 }

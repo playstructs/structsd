@@ -11,6 +11,20 @@ import (
 
 // RegisterInvariants registers the module's invariants with the crisis module.
 func RegisterInvariants(ir sdk.InvariantRegistry, k Keeper) {
+	ir.RegisterRoute(types.ModuleName, "production-accounting", func(ctx sdk.Context) (string, bool) {
+		cc := k.NewCurrentContext(ctx)
+		if cc.clock() == nil {
+			return "", false
+		}
+		err := k.auditProductionLoad(ctx, false)
+		if err == nil && (!cc.clock().Valid() || !cc.clock().Rules.Equal(k.GetParams(ctx).Production.WithDefaults())) {
+			err = fmt.Errorf("invalid production configuration")
+		}
+		if err != nil {
+			return sdk.FormatInvariant(types.ModuleName, "production-accounting", err.Error()), true
+		}
+		return "", false
+	})
 	ir.RegisterRoute(types.ModuleName, "reactor-diversity-consistency", ReactorDiversityConsistencyInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "provider-collateral-solvency", ProviderCollateralSolvencyInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "agreement-expiry-liveness", AgreementExpiryLivenessInvariant(k))

@@ -51,6 +51,12 @@ type Committable interface {
 // Hook entry points that own their context may defer CommitAll when every return
 // should flush the work accumulated so far.
 type CurrentContext struct {
+	production                          map[string]*ProductionCache
+	productionClock                     *types.ProductionClock
+	clockLoaded, clockDirty, installClock bool
+	// Nested combat and teardown helpers cannot return an accounting error.
+	// Their handlers check this before committing any cached changes.
+	productionErr error
 	ctx context.Context
 	k   *Keeper
 
@@ -117,6 +123,7 @@ type CurrentContext struct {
 // NewCurrentContext creates a fresh context for an operation.
 func (k *Keeper) NewCurrentContext(ctx context.Context) *CurrentContext {
 	return &CurrentContext{
+		production: make(map[string]*ProductionCache),
 		ctx: ctx,
 		k:   k,
 
@@ -206,8 +213,31 @@ func (cc *CurrentContext) setSigner(address string) error {
 // Commit and Lifecycle
 // =============================================================================
 
+// blockHookKey marks a context created by BeginBlocker or EndBlocker. Nested
+// CurrentContexts inherit it through the SDK context.
+type blockHookKey struct{}
+
 // CommitAll persists all changes from all accessed caches.
+//
+// A production settlement failure recorded during the operation means the
+// caches hold power that was only partly settled, so none of it is written.
+// Handlers return cc.productionErr before getting here (see
+// TestArch_HandlersReturnProductionErrorsBeforeCommit); the panic is the
+// backstop for one that does not, and baseapp turns it into a failed
+// transaction. A block hook has nothing to recover it, so there the writes are
+// dropped and the failure is logged instead of halting the chain.
 func (cc *CurrentContext) CommitAll() {
+	if cc.productionErr != nil {
+		if hook, _ := cc.ctx.Value(blockHookKey{}).(bool); hook {
+			cc.k.logger.Error("Dropping block hook writes after a production accounting failure",
+				"error", cc.productionErr,
+				"blockHeight", sdk.UnwrapSDKContext(cc.ctx).BlockHeight(),
+			)
+			cc.committed = true
+			return
+		}
+		panic(cc.productionErr)
+	}
 	if cc.committed {
 		cc.k.logger.Warn("CurrentContext.CommitAll called multiple times")
 		return
@@ -233,6 +263,8 @@ func (cc *CurrentContext) CommitAll() {
 	commitCaches(cc.gridAttributes)
 	commitCaches(cc.planetAttributes)
 	commitCaches(cc.structAttributes)
+	commitCaches(cc.production)
+	cc.commitProduction()
 	commitCaches(cc.permissions)
 	commitCaches(cc.guildRankRegisters)
 

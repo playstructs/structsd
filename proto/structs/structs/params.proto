@@ -3,6 +3,7 @@ syntax = "proto3";
 package structs.structs;
 
 import "amino/amino.proto";
+import "structs/structs/production.proto";
 import "gogoproto/gogo.proto";
 
 option go_package = "structs/x/structs/types";
@@ -28,4 +29,7 @@ message Params {
   // Diversity pricing changes require an upgrade rebuilding derived power.
   uint64 diversityMaxBonusBps = 5;
   uint64 diversityTargetExtraReactors = 6;
+
+  // Production timing and economics are immutable through MsgUpdateParams.
+  ProductionRules production = 7;
 }

@@ -26,7 +26,9 @@ func TestReactorParameterValidation(t *testing.T) {
 	defaults := types.DefaultParams()
 	require.NoError(t, defaults.Validate())
 	legacy := types.Params{GuildCharterDifficultyRange: defaults.GuildCharterDifficultyRange, GuildCharterReactorAge: defaults.GuildCharterReactorAge}
-	require.Equal(t, defaults, legacy.WithReactorDefaults())
+	legacy = legacy.WithReactorDefaults()
+	legacy.Production = legacy.Production.WithDefaults()
+	require.Equal(t, defaults, legacy)
 	for _, edit := range []func(*types.Params){
 		func(p *types.Params) { p.ReactorStakeCapBps = 0 },
 		func(p *types.Params) { p.ReactorStakeCapBps = 10001 },

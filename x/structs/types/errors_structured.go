@@ -1353,6 +1353,8 @@ type WorkFailureError struct {
 	StructId  string
 	PlanetId  string // Optional
 	HashInput string
+	Reason    string // Optional: "not_open", "no_open_job", "proof_rejected"
+	OpensAt   uint64 // First legal height when Reason is "not_open"
 }
 
 func NewWorkFailureError(operation, structId, hashInput string) *WorkFailureError {
@@ -1368,8 +1370,20 @@ func (e *WorkFailureError) WithPlanet(planetId string) *WorkFailureError {
 	return e
 }
 
+func (e *WorkFailureError) WithReason(reason string) *WorkFailureError {
+	e.Reason = reason
+	return e
+}
+
 func (e *WorkFailureError) Error() string {
-	return fmt.Sprintf("work failure for input (%s) when trying to %s on struct %s", e.HashInput, e.Operation, e.StructId)
+	msg := fmt.Sprintf("work failure for input (%s) when trying to %s on struct %s", e.HashInput, e.Operation, e.StructId)
+	if e.Reason != "" {
+		msg += ": " + e.Reason
+	}
+	if e.OpensAt != 0 {
+		msg += fmt.Sprintf(" until height %d", e.OpensAt)
+	}
+	return msg
 }
 
 func (e *WorkFailureError) Code() uint32 { return 1800 }
@@ -1381,6 +1395,8 @@ func (e *WorkFailureError) LogFields() []interface{} {
 		"struct_id", e.StructId,
 		"planet_id", e.PlanetId,
 		"hash_input", e.HashInput,
+		"reason", e.Reason,
+		"opens_at", e.OpensAt,
 	}
 }
 

@@ -281,3 +281,16 @@ func testSupplySubstation(t *testing.T, k keeperlib.Keeper, ctx context.Context,
     require.NoError(t, err)
     cc.CommitAll()
 }
+
+func testTimedProof(t testing.TB, challenge []byte) (string, string) {
+ t.Helper()
+ require.Len(t,challenge,32)
+ var buf [40]byte
+ copy(buf[:],challenge)
+ for n:=uint64(0);n<10000;n++{
+  sum:=types.WorkDigest(&buf,n)
+  if sum[0]<16{return strconv.FormatUint(n,10),fmt.Sprintf("%x",sum)}
+ }
+ t.Fatal("no four-bit proof")
+ return "",""
+}

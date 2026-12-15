@@ -824,3 +824,19 @@ func WriteRawGuild(t testing.TB, ctx sdk.Context, guildID string, bz []byte) {
 	rawStore := ctx.KVStore(storeKey)
 	rawStore.Set(append([]byte(types.GuildKey), []byte(guildID)...), bz)
 }
+
+// WriteRawProduction injects invalid records for recovery tests. A nil value
+// simulates a missing singleton without changing the other production rows.
+func WriteRawProduction(t testing.TB, ctx sdk.Context, key string, bz []byte) {
+	t.Helper()
+	storeKey, ok := ctx.Value(testStoreKeyCtx{}).(*storetypes.KVStoreKey)
+	require.True(t, ok)
+	require.True(t, key == types.ProductionClockKey ||
+		len(key) > len(types.ProductionOwnerKeyPrefix) && key[:len(types.ProductionOwnerKeyPrefix)] == types.ProductionOwnerKeyPrefix)
+	store := ctx.KVStore(storeKey)
+	if bz == nil {
+		store.Delete([]byte(key))
+		return
+	}
+	store.Set([]byte(key), bz)
+}

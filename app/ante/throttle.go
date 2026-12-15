@@ -47,6 +47,15 @@ func (d ThrottleDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool,
 				return ctx, observeReject(ctx, "ThrottleDecorator",
 					errorsmod.Wrapf(ErrMissingCreator, "type assertion failed for %s (proof extractor returned empty)", typeURL))
 			}
+			// The proof slot is keyed by this string, so "5-01" and "5-1" would
+			// be two slots for one struct. Refuse anything but the canonical id.
+			switch msg.(type) {
+			case *types.MsgStructBuildComplete, *types.MsgStructOreMinerComplete, *types.MsgStructOreRefineryComplete:
+				if !types.IsCanonicalObjectID(objectId, types.ObjectType_struct) {
+					return ctx, observeReject(ctx, "ThrottleDecorator",
+						errorsmod.Wrapf(ErrMalformedProofTarget, "%s names %q", typeURL, objectId))
+				}
+			}
 			throttleKey := "proof/" + objectId
 			if _, dup := seen[throttleKey]; dup {
 				return ctx, observeReject(ctx, "ThrottleDecorator",

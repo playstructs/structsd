@@ -13,7 +13,7 @@ import (
 
 func setupMsgServer(t testing.TB) (keeper.Keeper, types.MsgServer, context.Context) {
 	k, ctx := keepertest.StructsKeeper(t)
-	return k, keeper.NewMsgServerImpl(k), ctx
+	return k, keeper.NewMsgServerImpl(k), ctx.WithChainID("test").WithHeaderHash(make([]byte, 32))
 }
 
 func TestMsgServer(t *testing.T) {

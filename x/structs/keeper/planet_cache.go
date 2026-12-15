@@ -27,6 +27,7 @@ type PlanetCache struct {
     PlanetLoaded  bool
     Planet  types.Planet
     storedOwner string
+    raidCompleted bool
 
 
     BlockStartRaidAttributeId string
@@ -147,19 +148,19 @@ func (cache *PlanetCache) GetBlockRaiderArrived() (uint64) {
 }
 
 func (cache *PlanetCache) GetBlockStartOreMine() (uint64) {
-    return cache.CC.GetPlanetAttribute(cache.BlockStartOreMineAttributeId)
+    return cache.CC.projectPlanetKey(cache.BlockStartOreMineAttributeId, cache.CC.GetPlanetAttribute(cache.BlockStartOreMineAttributeId))
 }
 
 func (cache *PlanetCache) GetBlockStartOreRefine() (uint64) {
-    return cache.CC.GetPlanetAttribute(cache.BlockStartOreRefineAttributeId)
+    return cache.CC.projectPlanetKey(cache.BlockStartOreRefineAttributeId, cache.CC.GetPlanetAttribute(cache.BlockStartOreRefineAttributeId))
 }
 
 func (cache *PlanetCache) GetOreMiningActiveQuantity() (uint64) {
-    return cache.CC.GetPlanetAttribute(cache.OreMiningActiveQuantityAttributeId)
+    return cache.CC.projectPlanetKey(cache.OreMiningActiveQuantityAttributeId, cache.CC.GetPlanetAttribute(cache.OreMiningActiveQuantityAttributeId))
 }
 
 func (cache *PlanetCache) GetOreRefiningActiveQuantity() (uint64) {
-    return cache.CC.GetPlanetAttribute(cache.OreRefiningActiveQuantityAttributeId)
+    return cache.CC.projectPlanetKey(cache.OreRefiningActiveQuantityAttributeId, cache.CC.GetPlanetAttribute(cache.OreRefiningActiveQuantityAttributeId))
 }
 
 func (cache *PlanetCache) GetPlanetId() string {
@@ -232,7 +233,7 @@ func (cache *PlanetCache) RefreshRaidVulnerability() {
     if (cache.IsDefenderCommandStructVulnerable()) {
         // Transition into vulnerable: start the clock and announce it
         if (cache.GetBlockStartRaid() == 0) {
-            cache.ResetBlockStartRaid()
+            if !cache.ResetBlockStartRaid() { return }
             _ = uctx.EventManager().EmitTypedEvent(&types.EventRaid{&types.EventRaidDetail{FleetId: raidFleetId, PlanetId: cache.GetPlanetId(), Status: types.RaidStatus_shieldsVulnerable}})
         }
     } else {
@@ -279,19 +280,24 @@ func (cache *PlanetCache) SetLocationListStart(fleetId string) {
 
     previousStart := cache.Planet.LocationListStart
 
+    if previousStart != "" && previousStart != fleetId && cache.Planet.RaidOpening != nil {
+        action := "closed"
+        if cache.raidCompleted {
+            action = "completed"
+            cache.raidCompleted = false
+        }
+        announceWork(cache.CC.ctx, action, workView(sdk.UnwrapSDKContext(cache.CC.ctx), "raid", previousStart, cache.ID()))
+    }
     cache.Planet.LocationListStart = fleetId
     cache.Changed = true
 
     if (fleetId == "") {
-        // Raid is over: shift ore clocks by the paused duration, then clear
-        // both the raider-arrived marker and the vulnerability clock.
-        cache.PauseOreClocksForRaid()
         cache.ClearBlockRaiderArrived()
         cache.ClearBlockStartRaid()
         return
     }
 
-    // First raider to arrive anchors the mining/refining pause window.
+    // Record the first arrival independently of production.
     // A promotion (front fleet replaced mid-raid) leaves the marker alone.
     if (previousStart == "") {
         cache.ResetBlockRaiderArrived()
@@ -315,7 +321,9 @@ func (cache *PlanetCache) SetLocationListStart(fleetId string) {
         // defending Command Ship going down. A promotion (front fleet
         // replaced mid-raid) inherits the already-running clock.
         if (previousStart == "" || cache.GetBlockStartRaid() == 0) {
-            cache.ResetBlockStartRaid()
+            if !cache.ResetBlockStartRaid() { return }
+        } else if previousStart != fleetId {
+            cache.announceRaid("promoted")
         }
         _ = uctx.EventManager().EmitTypedEvent(&types.EventRaid{&types.EventRaidDetail{FleetId: fleetId, PlanetId: cache.GetPlanetId(), Status: types.RaidStatus_shieldsVulnerable}})
     } else {
@@ -362,12 +370,28 @@ func (cache *PlanetCache) DecrementLocationListCount() {
     }
 }
 
-func (cache *PlanetCache) ResetBlockStartRaid() {
+func (cache *PlanetCache) ResetBlockStartRaid() bool {
     uctx := sdk.UnwrapSDKContext(cache.CC.ctx)
+    anchor := opening(uctx, uint64(uctx.BlockHeight()))
+    if anchor == nil {
+        cache.ClearBlockStartRaid()
+        return false
+    }
+    cache.Planet.RaidOpening = anchor
+    cache.Changed = true
     cache.CC.SetPlanetAttribute(cache.BlockStartRaidAttributeId, uint64(uctx.BlockHeight()))
+    cache.announceRaid("opened")
+    return true
 }
 
 func (cache *PlanetCache) ClearBlockStartRaid() {
+    if cache.Planet.RaidOpening != nil {
+        if id := cache.GetLocationListStart(); id != "" {
+            announceWork(cache.CC.ctx, "closed", workView(sdk.UnwrapSDKContext(cache.CC.ctx), "raid", id, cache.ID()))
+        }
+        cache.Planet.RaidOpening = nil
+        cache.Changed = true
+    }
     cache.CC.ClearPlanetAttribute(cache.BlockStartRaidAttributeId)
 }
 
@@ -380,104 +404,18 @@ func (cache *PlanetCache) ClearBlockRaiderArrived() {
     cache.CC.ClearPlanetAttribute(cache.BlockRaiderArrivedAttributeId)
 }
 
-func (cache *PlanetCache) ResetBlockStartOreMine() {
-    uctx := sdk.UnwrapSDKContext(cache.CC.ctx)
-    cache.CC.SetPlanetAttribute(cache.BlockStartOreMineAttributeId, uint64(uctx.BlockHeight()))
-}
-
-func (cache *PlanetCache) ClearBlockStartOreMine() {
-    cache.CC.ClearPlanetAttribute(cache.BlockStartOreMineAttributeId)
-}
-
-func (cache *PlanetCache) ResetBlockStartOreRefine() {
-    uctx := sdk.UnwrapSDKContext(cache.CC.ctx)
-    cache.CC.SetPlanetAttribute(cache.BlockStartOreRefineAttributeId, uint64(uctx.BlockHeight()))
-}
-
-func (cache *PlanetCache) ClearBlockStartOreRefine() {
-    cache.CC.ClearPlanetAttribute(cache.BlockStartOreRefineAttributeId)
-}
-
-// OreMiningActivate records that a mining rig came online. The shared
-// planet clock is only re-anchored when the first rig activates (0 -> 1);
-// additional online rigs leave the accrued age alone.
-func (cache *PlanetCache) OreMiningActivate() {
-    if cache.GetOreMiningActiveQuantity() == 0 {
-        cache.ResetBlockStartOreMine()
-    }
-    cache.CC.SetPlanetAttributeIncrement(cache.OreMiningActiveQuantityAttributeId, 1)
-}
-
-// OreMiningDeactivate records that a mining rig went offline. The clock
-// is left alone: oreMiningActiveQuantity is the authoritative on/off
-// signal, so a stale clock with a zero counter is harmless.
-func (cache *PlanetCache) OreMiningDeactivate() {
-    cache.CC.SetPlanetAttributeDecrement(cache.OreMiningActiveQuantityAttributeId, 1)
-}
-
-// OreRefiningActivate mirrors OreMiningActivate for refineries.
-func (cache *PlanetCache) OreRefiningActivate() {
-    if cache.GetOreRefiningActiveQuantity() == 0 {
-        cache.ResetBlockStartOreRefine()
-    }
-    cache.CC.SetPlanetAttributeIncrement(cache.OreRefiningActiveQuantityAttributeId, 1)
-}
-
-// OreRefiningDeactivate mirrors OreMiningDeactivate for refineries.
-func (cache *PlanetCache) OreRefiningDeactivate() {
-    cache.CC.SetPlanetAttributeDecrement(cache.OreRefiningActiveQuantityAttributeId, 1)
-}
-
-// shiftOreClockForRaid advances an ore clock past the window a raid held it
-// paused. The pause starts at whichever came later, the raid or the clock
-// itself, so a clock stamped before the raid keeps its pre-raid age while a
-// clock anchored mid-raid lands at age zero. A clock already at or beyond the
-// raid end is returned untouched, which keeps the subtraction underflow-free.
-func shiftOreClockForRaid(clock uint64, raiderArrived uint64, raidEnd uint64) uint64 {
-    pauseStart := clock
-    if raiderArrived > pauseStart {
-        pauseStart = raiderArrived
-    }
-    if pauseStart >= raidEnd {
-        return clock
-    }
-    return clock + (raidEnd - pauseStart)
-}
-
-// PauseOreClocksForRaid shifts the planet's ore mine/refine clocks forward
-// by the duration the raid paused them, so difficulty age is preserved
-// across the raid window. No-op when no raider-arrived marker is set
-// (e.g. migration miss or empty call).
-func (cache *PlanetCache) PauseOreClocksForRaid() {
-    raiderArrived := cache.GetBlockRaiderArrived()
-    if raiderArrived == 0 {
-        return
-    }
-
-    uctx := sdk.UnwrapSDKContext(cache.CC.ctx)
-    raidEnd := uint64(uctx.BlockHeight())
-
-    if cache.GetOreMiningActiveQuantity() != 0 {
-        shifted := shiftOreClockForRaid(cache.GetBlockStartOreMine(), raiderArrived, raidEnd)
-        cache.CC.SetPlanetAttribute(cache.BlockStartOreMineAttributeId, shifted)
-    }
-
-    if cache.GetOreRefiningActiveQuantity() != 0 {
-        shifted := shiftOreClockForRaid(cache.GetBlockStartOreRefine(), raiderArrived, raidEnd)
-        cache.CC.SetPlanetAttribute(cache.BlockStartOreRefineAttributeId, shifted)
-    }
-}
-
 func (cache *PlanetCache) BuriedOreDecrement(amount uint64) {
     cache.CC.SetGridAttributeDecrement(cache.BuriedOreAttributeId, amount)
 }
 
 func (cache *PlanetCache) PlanetaryShieldIncrement(amount uint64) {
     cache.CC.SetPlanetAttributeIncrement(cache.PlanetaryShieldAttributeId, amount)
+    cache.announceRaid("shield_changed")
 }
 
 func (cache *PlanetCache) PlanetaryShieldDecrement(amount uint64) {
     cache.CC.SetPlanetAttributeDecrement(cache.PlanetaryShieldAttributeId, amount)
+    cache.announceRaid("shield_changed")
 }
 
 func (cache *PlanetCache) DefensiveCannonQuantityIncrement(amount uint64) {

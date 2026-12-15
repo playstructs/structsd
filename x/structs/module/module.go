@@ -174,6 +174,12 @@ func (AppModule) ConsensusVersion() uint64 { return 1 }
 // The begin block implementation is optional.
 func (am AppModule) BeginBlock(ctx context.Context) error {
 	c := sdk.UnwrapSDKContext(ctx)
+	if err := am.keeper.RestartGenesisBuilds(c); err != nil { return err }
+	if err := am.keeper.AdvanceProduction(c); err != nil {
+		// Activations and proofs refuse an unusable clock on their own, so this
+		// pauses production rather than the chain.
+		am.keeper.Logger().Error("Production clock not advanced", "error", err, "blockHeight", c.BlockHeight())
+	}
 	am.keeper.BeginBlocker(c)
 	return nil
 }

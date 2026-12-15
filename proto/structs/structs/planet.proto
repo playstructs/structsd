@@ -1,6 +1,7 @@
 syntax = "proto3";
 
 package structs.structs;
+import "structs/structs/work.proto";
 
 import "structs/structs/keys.proto";
 import "amino/amino.proto";
@@ -41,6 +42,7 @@ message Planet {
 
   // Assigned at creation: 127, 999, or 44. Zero denotes legacy unassigned state.
   uint64 sector = 19;
+  WorkOpening raidOpening = 20;
 }
 
 message PlanetAttributeRecord {

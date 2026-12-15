@@ -1,5 +1,11 @@
 # AGENTS.md
 
+## v0.24.0 development branch
+
+All v0.24.0 development stays on the existing `120b` branch in this checkout.
+Do not create other branches in the structsd workspace and do not merge this
+work to master. See `docs/upgrades/v0.24.0.md` for the release setup and baseline.
+
 Cosmos SDK chain for Structs. Game logic lives in `x/structs/{keeper,types,module,client}`;
 `app/` wires the chain together and `app/ante/` holds the custom fee, charge, permission and
 throttle gating. `proto/` is the source of truth for wire types; `api/` and every `*.pb.go` are
@@ -368,6 +374,43 @@ provably cannot reach state. `norm.NFC` is the one allowed external dependency, 
 `golang.org/x/text` changes which names the chain accepts and needs an upgrade handler** — treat a
 Unicode-version review as part of writing one.
 
+**A results mismatch with a matching AppHash is a node-local read, not a handler bug — go to the
+store before the code.** `LastResultsHash` covers events and gas; `AppHash` covers the tree. When
+one node diverges on the first while agreeing on the second, the tree it wrote is right and the
+value it *read* was not, so the question is where a read can come from other than the tree. The
+answer on this chain was IAVL's fast-node index: before `cosmos/iavl` v1.2.7, `SaveVersion` evicted
+a deleted key from the in-memory fast-node LRU and queued the disk delete, then released its lock
+while writing tree nodes; a gRPC or LCD query for that key in the window — those bypass the ABCI
+mutex — read the not-yet-deleted node from disk and put it back. After commit the disk was right
+and the LRU held a deleted key for good. `SetStructDefender` later read a `protectedStructIndex`
+the tree no longer had, took the clear branch nobody else took, and `structs-public-rpc` wedged at
+2586840 with `CONSENSUS FAILURE`. Only a node serving queries at volume is exposed, which is why it
+presented as a recurring public-node stall and never a validator fork, and why a rollback always
+cleared it: the stale value lived in process memory. Read the gas delta before reading code — 1024
+here was a 1000-gas `Delete` plus 3 gas/byte on an 8-byte value that one node saw and the others
+did not, which names the key shape and the branch without touching the handler. `go.mod` requires
+`github.com/cosmos/iavl` v1.2.8 for cosmos/iavl#1142 and `app/arch_deps_test.go` holds the floor
+at v1.2.7; an SDK or store bump that resolves it lower reintroduces the incident. Not a state
+change, so no upgrade handler: it rode in v0.22.0 because that was the next binary.
+`docs/runbooks/consensus-failure-lastresultshash.md` is the operator side.
+
+**A security-driven dependency floor goes in `app/arch_deps_test.go`, and one that changes what the
+chain accepts needs a coordinated upgrade.** `TestArch_DependencyFloors` reads `go.mod` — test
+binaries carry no dependency list in their build info — and holds `iavl` ≥ v1.2.7, `ibc-go/v10`
+≥ v10.1.0 (ASA-2025-004, the acknowledgement round-trip check), `cosmos-sdk` ≥ v0.53.8 (tx-decode
+panics, the secp256k1 SEC1 tag check, distribution block-hook errors) and `cometbft` ≥ v0.38.25
+(mempool heap amplification, the `ErrRecheckFull` race). Each entry carries the reason in its
+failure message; add the next one there rather than in a comment on the require line, because the
+require line is what `go mod tidy` and a transitive bump rewrite. The floors are not all the same
+kind of fix, and the difference decides how a bump ships. The IAVL and CometBFT fixes are
+node-local — a node on either version agrees with the network wherever the old one was reading or
+gossiping correctly — so they can ride any binary. The IBC acknowledgement check and the pubkey tag
+check each **reject an input the old binary accepts**, and a network split across those two
+behaviours diverges on the first such transaction, so they ride a named upgrade or not at all.
+Read the changelog for that distinction before deciding a patch bump is safe to roll. Also note
+what an SDK bump does not do: v0.53.8 still pins `iavl` v1.2.2 indirectly, so the explicit require
+in `go.mod` is what holds the version, and the floor test is what notices if a tidy drops it.
+
 **A proto3 enum is an open int32, so a switch on one that decides authorization must end in a
 default that denies.** The generated decoder shifts bytes into an int32 and never consults the
 enum, so a field typed `guildJoinBypassLevel` holds any number a transaction or a genesis file
@@ -531,6 +574,52 @@ uses it is authorized there and not here — skipping the reservation costs one 
 rejecting would break the transaction. Any future ante-time reservation keyed by a caller-supplied
 id inherits all of this.
 
+**Production expires lazily, so its raw state lies until someone reads it through the
+projection.** An extractor or refinery is online only while it holds a job for the current window,
+and nothing turns it off at midnight: a rollover that walked every owner's jobs would be a block
+hook sized by the player count. `AdvanceProduction` touches only the clock.
+An expired job is released by `settleProduction`, which every change to that owner's load calls
+first. Until then three stored values still describe a job that has ended — the owner's raw
+`structsLoad`, the rig's online bit, and planet attributes 12–15 — and reading any of them raw
+reports power nobody is drawing and rigs that are not running. Read through
+`PlayerCache.GetStructsLoad` / `productionLoad`, `StructCache.GetStatus` and the `PlanetCache`
+ore getters, which project; queries call the `project*` helpers in `query_production.go`.
+`TestArch_ProductionMirrorsReadThroughProjection` confines raw reads to the production files and
+the load setters. Indexers see raw events and must apply the same projection from
+`EventProductionDay` and `EventProductionOwner`, so a change to what the projection hides is a
+change to the event API too.
+
+Settlement validates both bookings before writing. A verified job can restore planet mirrors.
+A damaged challenge can be cancelled when its booking is independently confirmed. Both emit
+`EventProductionRepair`. An ambiguous draw makes the owner read as offline. It is reached from combat,
+teardown and planet release, which cannot return errors, so the failure goes to
+`cc.productionErr`. A handler returns it before `CommitAll`
+(`TestArch_HandlersReturnProductionErrorsBeforeCommit`). `CommitAll` drops the context's writes
+rather than commit half-settled power: in a transaction it panics, which fails the transaction
+with an untyped error, and in a block hook, which BeginBlocker and EndBlocker mark with
+`blockHookKey`, it logs instead of halting. `AdvanceProduction` errors are logged by BeginBlock
+for the same reason — `productionTime` refuses activation and proofs while the clock is
+unusable, so the feature pauses and the chain does not. The v0.24.0 migration recomputes owner
+load from the structs, as v0.21.0's `MigrateStructPhantomAggregates` did, and corrects drift it
+finds when the source records are complete. Missing types or owners abort conversion.
+`StructSweepDestroyed` isolates the online backstop in a child SDK cache. On accounting failure
+it keeps the struct, retries once and retains persistent failures for reconciliation. Never
+delete the struct after dropping its reversal or repeat an unresolved sweep every block.
+
+**A build or raid opening and its start height are one value stored in two places.** The challenge
+hashes the opening (start height plus that block's header hash), while the curve prices age from the
+public start attribute: `blockStartBuild` for a struct, `blockStartRaid` for a planet. A row with one
+and not the other can never accept a proof, and `GenesisState.Validate` rejects an export that has
+an opening without its matching start. Change them only through `openBuild` / `closeBuild` and
+`ResetBlockStartRaid` / `ClearBlockStartRaid`, which also emit the `EventWork` that clients reconcile
+from. `openBuild` writes the attribute through the `CurrentContext`, so code that commits only the
+struct, as the v0.24.0 migration does, must store a changed start itself. `opening()` returns nil for
+a start of zero or above the current height. Live v0.23.0 state holds such builds, so a migration
+restarts them at the upgrade height: returning that error would halt the chain. Handlers judge a
+proof with `checkWork` on the same `WorkView` the query returns, which keeps what a client was told
+and what the chain enforces from drifting apart. `OpeningBits` and `RaidBonusPercent` are consensus
+constants, so changing either needs a coordinated upgrade.
+
 **State-breaking changes need an upgrade handler** in a new `app/upgrades/vX_Y_Z/`, added to `upgradesList` in `app/app.go`. Never change field numbers or the meaning of
 a stored proto field without a migration.
 
@@ -591,7 +680,7 @@ chain and cannot run concurrently. Ask before starting one.
 
 - `test_chain.sh` — full lifecycle, the big one, and the only script worth running for general
   verification. `make test-integration` runs it *without* flags, so proof-of-work makes it take
-  hours; invoke it directly with `--skip-mining` instead. Needs `alice` and `bob` in the keyring.
+  nine UTC dates. Use `--production-smoke` for one window or `--skip-mining` to skip production. Needs `alice` and `bob` in the keyring.
 - `ante_regression.sh` — `make test-ante-regression`, but needs four env vars (`PLAYER_KEY`,
   `DEFENDER_STRUCT_ID`, `PROTECTED_STRUCT_ID_1`, `PROTECTED_STRUCT_ID_2`) *and* existing state
   from `test_chain.sh`.

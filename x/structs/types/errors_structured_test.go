@@ -683,10 +683,14 @@ func TestWorkFailureError(t *testing.T) {
 
 	// Test LogFields()
 	fields := err.LogFields()
-	assertLogFieldsContain(t, fields, "error_type", "operation", "struct_id", "hash_input")
+	assertLogFieldsContain(t, fields, "error_type", "operation", "struct_id", "hash_input", "reason", "opens_at")
 
 	// Test Unwrap()
 	assertErrorIs(t, err, ErrWorkFailure)
+
+	// The reason separates a proof sent too early from one that is wrong.
+	err.OpensAt = 126
+	assertContains(t, err.WithReason("not_open").Error(), "not_open until height 126")
 }
 
 // =============================================================================

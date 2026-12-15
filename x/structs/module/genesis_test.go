@@ -486,7 +486,7 @@ func TestGenesis_WellFormedFleetIsImported(t *testing.T) {
  * the restart height or, after a zero-height export, unreachably ahead of it.
  */
 func TestGenesis_PendingStructSweepSurvivesImport(t *testing.T) {
-	const structId = "6-1"
+	const structId = "5-1"
 
 	genesisState := types.DefaultGenesis()
 	genesisState.StructDestructionQueue = []*types.StructDestructionQueueRecord{
@@ -568,7 +568,7 @@ func genesisWithStruct(t *testing.T, status uint64) (*types.GenesisState, types.
 	require.NotZero(t, commandShip.BuildDraw, "fixture sanity: the type under test must reserve load")
 
 	const playerId = "1-1"
-	const structId = "6-1"
+	const structId = "5-1"
 
 	genesisState := types.DefaultGenesis()
 	genesisState.PlayerList = []types.Player{{Id: playerId, Index: 1}}
@@ -663,7 +663,7 @@ func TestGenesis_PendingBuildClockRestartsAtGenesisHeight(t *testing.T) {
 	structs.InitGenesis(ctx, k, *genesisState)
 
 	start := k.GetStructAttribute(ctx,
-		keeperlib.GetStructAttributeIDByObjectId(types.StructAttributeType_blockStartBuild, "6-1"))
+		keeperlib.GetStructAttributeIDByObjectId(types.StructAttributeType_blockStartBuild, "5-1"))
 	require.Equal(t, uint64(genesisHeight), start,
 		"an unfinished build must restart its clock at the genesis height, not at block zero")
 }
@@ -682,18 +682,30 @@ func TestGenesis_PendingBuildProofIsNotPreSolved(t *testing.T) {
 	structs.InitGenesis(ctx, k, *genesisState)
 
 	start := k.GetStructAttribute(ctx,
-		keeperlib.GetStructAttributeIDByObjectId(types.StructAttributeType_blockStartBuild, "6-1"))
+		keeperlib.GetStructAttributeIDByObjectId(types.StructAttributeType_blockStartBuild, "5-1"))
 
-	// The age StructBuildComplete would compute in the genesis block itself.
-	age := uint64(genesisHeight) - start
-	difficulty := types.CalculateDifficulty(age, commandShip.BuildDifficulty)
-
-	// What the old behaviour produced, for contrast: a start of zero makes the
-	// build as old as the chain, and the puzzle collapses to its floor.
-	preFix := types.CalculateDifficulty(uint64(genesisHeight), commandShip.BuildDifficulty)
-	require.Equal(t, 1, preFix,
-		"fixture sanity: a zero start on a chain this tall really does clamp the puzzle to its minimum")
-
-	require.Greater(t, difficulty, preFix,
-		"an imported build must still owe real work; it arrived with its proof already cheap")
+    _, work := types.TimedTarget(start,genesisHeight,commandShip.BuildDifficulty)
+    require.Zero(t,work)
+    ctx = ctx.WithBlockHeight(genesisHeight+1).WithChainID("test").WithHeaderHash(make([]byte,32))
+    require.NoError(t,k.RestartGenesisBuilds(ctx))
+    request := &types.QueryBuildWorkRequest{StructId:"5-1"}
+    current, err := k.BuildWork(ctx,request)
+    require.NoError(t,err)
+    require.Len(t,current.Challenge,32)
+    require.Equal(t,uint64(genesisHeight+1),current.StartHeight)
+    require.Equal(t,"waiting",current.Status)
+    require.NoError(t,k.RestartGenesisBuilds(ctx.WithBlockHeight(genesisHeight+2)))
+    exported := structs.ExportGenesis(ctx,k)
+    require.NoError(t,exported.Validate())
+    require.NotNil(t,exported.StructList[0].BuildOpening)
+    k2,ctx2:=keepertest.StructsKeeper(t)
+    ctx2=ctx2.WithChainID("test").WithBlockHeight(genesisHeight+10)
+    structs.InitGenesis(ctx2,k2,*exported)
+    require.NoError(t,k2.RestartGenesisBuilds(ctx2.WithHeaderHash(make([]byte,32))))
+    restarted,err:=k2.BuildWork(ctx2,request)
+    require.NoError(t,err)
+    require.Len(t,restarted.Challenge,32)
+    require.NotEqual(t,current.Challenge,restarted.Challenge)
+    exported.StructList[0].BuildOpening.Header=[]byte{1}
+    require.Error(t,exported.Validate())
 }

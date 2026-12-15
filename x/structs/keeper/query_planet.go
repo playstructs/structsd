@@ -58,6 +58,13 @@ func (k Keeper) Planet(goCtx context.Context, req *types.QueryGetPlanetRequest) 
 
     gridAttributes := k.GetGridAttributesByObject(ctx, req.Id)
     planetAttributes := k.GetPlanetAttributesByObject(ctx, req.Id)
+    cc := k.NewCurrentContext(ctx)
+    pc := cc.GetPlanet(req.Id)
+    pc.Planet, pc.PlanetLoaded = planet, true
+    planetAttributes.BlockStartOreMine = cc.projectPlanetKey(pc.BlockStartOreMineAttributeId, planetAttributes.BlockStartOreMine)
+    planetAttributes.BlockStartOreRefine = cc.projectPlanetKey(pc.BlockStartOreRefineAttributeId, planetAttributes.BlockStartOreRefine)
+    planetAttributes.OreMiningActiveQuantity = cc.projectPlanetKey(pc.OreMiningActiveQuantityAttributeId, planetAttributes.OreMiningActiveQuantity)
+    planetAttributes.OreRefiningActiveQuantity = cc.projectPlanetKey(pc.OreRefiningActiveQuantityAttributeId, planetAttributes.OreRefiningActiveQuantity)
 
 	return &types.QueryGetPlanetResponse{Planet: planet, GridAttributes: &gridAttributes, PlanetAttributes: &planetAttributes}, nil
 }
@@ -99,7 +106,12 @@ func (k Keeper) PlanetAttribute(goCtx context.Context, req *types.QueryGetPlanet
 	}
 
 	ctx := sdk.UnwrapSDKContext(goCtx)
-	planetAttribute := k.GetPlanetAttribute(ctx, GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_enum[req.AttributeType], req.PlanetId))
+	attr, ok := types.PlanetAttributeType_enum[req.AttributeType]
+	if !ok {
+		return nil, status.Error(codes.InvalidArgument, "unknown attribute")
+	}
+	key := GetPlanetAttributeIDByObjectId(attr, req.PlanetId)
+	planetAttribute := k.NewCurrentContext(ctx).projectPlanetKey(key, k.GetPlanetAttribute(ctx, key))
 
 	return &types.QueryGetPlanetAttributeResponse{Attribute: planetAttribute}, nil
 }
@@ -116,13 +128,14 @@ func (k Keeper) PlanetAttributeAll(goCtx context.Context, req *types.QueryAllPla
  	store := runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx))
  	gridStore := prefix.NewStore(store, types.KeyPrefix(types.PlanetAttributeKey))
 
+	cc := k.NewCurrentContext(ctx)
 	pagination, err := boundedPagination(req.Pagination)
 	if err != nil {
 		return nil, err
 	}
 	pageRes, err := query.Paginate(gridStore, pagination, func(key []byte, value []byte) error {
 
-        planetAttributes = append(planetAttributes, &types.PlanetAttributeRecord{AttributeId: string(key), Value: binary.BigEndian.Uint64(value)})
+		planetAttributes = append(planetAttributes, &types.PlanetAttributeRecord{AttributeId: string(key), Value: cc.projectPlanetKey(string(key), binary.BigEndian.Uint64(value))})
 
          return nil
  	})

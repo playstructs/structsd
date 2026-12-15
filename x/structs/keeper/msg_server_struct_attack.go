@@ -107,6 +107,9 @@ func (k msgServer) StructAttack(goCtx context.Context, msg *types.MsgStructAttac
 	}
 	k.logger.Info("Attack Transaction Gas", "gasMeter", ctx.GasMeter().String(), "execMode", ctx.ExecMode())
 
+	if cc.productionErr != nil {
+		return emptyResponse, cc.productionErr
+	}
 	cc.CommitAll()
 	return &types.MsgStructAttackResponse{}, nil
 }

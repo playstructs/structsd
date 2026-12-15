@@ -33,6 +33,35 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "ownerId"}},
 				},
 				{
+                    RpcMethod: "BuildWork",
+                    Use: "build-work [struct-id]",
+                    Short: "Show the build challenge, target and first legal height",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
+                },
+                {
+                    RpcMethod: "RaidWork",
+                    Use: "raid-work [fleet-id]",
+                    Short: "Show the raid challenge, live shield, target and first legal height",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "fleetId"}},
+                },
+                {
+                    RpcMethod: "Production",
+                    Use: "production [struct-id]",
+                    Short: "Show a producer's current challenge, UTC deadline and step",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
+                },
+                {
+                    RpcMethod: "ProductionByPlayer",
+                    Use: "production-by-player [player-id]",
+                    Short: "Show both production streaks and window locks",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "playerId"}},
+                },
+                {
+                    RpcMethod: "ProductionWindow",
+                    Use: "production-window",
+                    Short: "Show fixed production work, inclusive limit and UTC deadline",
+                },
+                {
                     RpcMethod:      "GetBlockHeight",
                     Use:            "block-height",
                     Short:          "Get the current Block Height",
@@ -682,7 +711,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                  {
                     RpcMethod:      "PlanetRaidComplete",
                     Use:            "planet-raid-complete [fleet id] [proof] [nonce]",
-                    Short:          "Complete a Planet Raid",
+                    Short:          "Submit the current front fleet’s raid-work proof and decimal nonce",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "fleetId"},{ProtoField: "proof"},{ProtoField: "nonce"}},
                  },
                  {
@@ -806,19 +835,19 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                  {
                      RpcMethod:      "StructActivate",
                      Use:            "struct-activate [struct id]",
-                     Short:          "Bring a Struct online",
+                     Short:          "Activate a Struct or start a production puzzle with available ore",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
                  },
                  {
                      RpcMethod:      "StructDeactivate",
                      Use:            "struct-deactivate [struct id]",
-                     Short:          "Take a Struct offline",
+                     Short:          "Take a Struct offline, cancelling active work and retaining previous steps",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
                  },
                  {
                      RpcMethod:      "StructDeactivateBatch",
                      Use:            "struct-deactivate-batch [struct id,struct id2,...]",
-                     Short:          "Take multiple Structs offline in one transaction",
+                     Short:          "Deactivate multiple Structs, keeping prior credited steps",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
                  },
                  {
@@ -830,7 +859,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                  {
                      RpcMethod:      "StructBuildComplete",
                      Use:            "struct-build-complete [struct id] [proof] [nonce]",
-                     Short:          "Bring a Struct online",
+                     Short:          "Submit a build-work proof and decimal nonce (producers finish offline)",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"},{ProtoField: "proof"},{ProtoField: "nonce"}},
                  },
                  {
@@ -842,7 +871,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                  {
                      RpcMethod:      "StructTrash",
                      Use:            "struct-trash [struct id]",
-                     Short:          "Destroy (trash) a Struct, consuming the build charge",
+                     Short:          "Destroy a Struct, consuming build charge and losing its production streak",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
                  },
                  {
@@ -878,13 +907,13 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                  {
                      RpcMethod:      "StructOreMinerComplete",
                      Use:            "struct-ore-mine-complete [struct id] [proof] [nonce]",
-                     Short:          "Complete a Struct mining action",
+                     Short:          "Submit one extraction proof and earn ore on the final step",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"},{ProtoField: "proof"},{ProtoField: "nonce"}},
                  },
                  {
                      RpcMethod:      "StructOreRefineryComplete",
                      Use:            "struct-ore-refine-complete [struct id] [proof] [nonce]",
-                     Short:          "Complete a Struct refining action",
+                     Short:          "Submit one refinement proof and earn Alpha on the final step",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"},{ProtoField: "proof"},{ProtoField: "nonce"}},
                  },
                  {

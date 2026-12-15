@@ -140,6 +140,21 @@ func (k Keeper) ThrottleTargetAuthorized(ctx context.Context, creator string, ki
 		if !structure.LoadStruct() {
 			return false
 		}
+		if structure.IsDestroyed() {
+			return false
+		}
+		switch perm {
+		case types.PermHashBuild:
+			if structure.IsBuilt() {
+				return false
+			}
+		case types.PermHashMine, types.PermHashRefine:
+			t, ok := cc.GetStructType(structure.GetTypeId())
+			if !ok || !structure.IsBuilt() || !types.ValidProductionType(t.StructType) ||
+				(perm == types.PermHashMine) != t.StructType.HasOreMiningSystem() {
+				return false
+			}
+		}
 		owner = structure.GetOwner()
 
 	case types.ObjectType_fleet:

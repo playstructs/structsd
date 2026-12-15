@@ -15,6 +15,8 @@ import (
 func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) {
     k.SuspendReactorDiversity(ctx)
     genState.Params = genState.Params.WithReactorDefaults()
+    genState.Params.Production = genState.Params.Production.WithDefaults()
+    if err := genState.Params.Production.Validate(); err != nil { panic(err) }
     if err := genState.Params.ValidateReactorParams(); err != nil { panic(err) }
 	if err := genState.ValidatePermissionCleanupQueue(); err != nil { panic(err) }
 	if err := genState.ValidateGeneratorPowerQueue(); err != nil { panic(err) }
@@ -229,10 +231,15 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 	}
 
 	// Structs
+	var pendingBuilds []string
 	for _, s := range genState.StructList {
 		importedStatus := structStatusMap[s.Id]
-		cc.GenesisImportStruct(s, importedStatus)
-	}
+        cc.GenesisImportStruct(s, importedStatus)
+        if importedStatus&uint64(types.StructStateMaterialized|types.StructStateDestroyed|types.StructStateBuilt) == uint64(types.StructStateMaterialized) {
+            pendingBuilds = append(pendingBuilds, s.Id)
+        }
+    }
+    k.QueueGenesisBuilds(ctx, pendingBuilds)
 
 	/* Pending struct sweeps.
 	 *
@@ -382,6 +389,9 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 	// =========================================================================
 
 	cc.CommitAll()
+	if err := k.InitProduction(ctx, genState); err != nil {
+		panic(err)
+	}
 	// Owners and addresses must be committed before resolving provisioned vaults.
 	// Existing auth accounts keep their exported account numbers.
 	if _, err := k.NewCurrentContext(ctx).EnsureVaults(genState.VaultOwnerList...); err != nil {
@@ -505,6 +515,7 @@ func ExportGenesis(ctx sdk.Context, k keeper.Keeper) *types.GenesisState {
 
 	// this line is used by starport scaffolding # genesis/module/export
 
+	k.ExportProduction(ctx, genesis)
 	return genesis
 }
 

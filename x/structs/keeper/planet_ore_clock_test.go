@@ -1,355 +1,381 @@
 package keeper_test
 
 import (
+	"encoding/hex"
+	"strconv"
 	"testing"
+	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
-
-	keepertest "structs/testutil/keeper"
 	keeperlib "structs/x/structs/keeper"
 	"structs/x/structs/types"
 )
 
-func TestOreMiningActivateDeactivate(t *testing.T) {
-	k, ctx := keepertest.StructsKeeper(t)
-	sdkCtx := sdk.UnwrapSDKContext(ctx).WithBlockHeight(1000)
-
-	planet := testAppendPlanet(k, ctx, types.Planet{Creator: "addr1", Owner: "player1"})
-	mineClockId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_planetBlockStartOreMine, planet.Id)
-	mineQtyId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_oreMiningActiveQuantity, planet.Id)
-
-	cc := k.NewCurrentContext(sdkCtx)
-	cc.GetPlanet(planet.Id).OreMiningActivate()
-	cc.CommitAll()
-	require.Equal(t, uint64(1), k.GetPlanetAttribute(sdkCtx, mineQtyId))
-	require.Equal(t, uint64(1000), k.GetPlanetAttribute(sdkCtx, mineClockId))
-
-	cc2 := k.NewCurrentContext(sdkCtx.WithBlockHeight(1500))
-	cc2.GetPlanet(planet.Id).OreMiningActivate()
-	cc2.CommitAll()
-	require.Equal(t, uint64(2), k.GetPlanetAttribute(sdkCtx, mineQtyId))
-	require.Equal(t, uint64(1000), k.GetPlanetAttribute(sdkCtx, mineClockId), "second activate must not re-anchor")
-
-	cc3 := k.NewCurrentContext(sdkCtx.WithBlockHeight(1600))
-	cc3.GetPlanet(planet.Id).OreMiningDeactivate()
-	cc3.CommitAll()
-	require.Equal(t, uint64(1), k.GetPlanetAttribute(sdkCtx, mineQtyId))
-	require.Equal(t, uint64(1000), k.GetPlanetAttribute(sdkCtx, mineClockId), "clock stays while counter > 0")
-
-	cc4 := k.NewCurrentContext(sdkCtx.WithBlockHeight(1700))
-	cc4.GetPlanet(planet.Id).OreMiningDeactivate()
-	cc4.CommitAll()
-	require.Equal(t, uint64(0), k.GetPlanetAttribute(sdkCtx, mineQtyId))
-	require.Equal(t, uint64(1000), k.GetPlanetAttribute(sdkCtx, mineClockId), "clock is left alone; counter is the on/off signal")
-
-	cc5 := k.NewCurrentContext(sdkCtx.WithBlockHeight(2000))
-	cc5.GetPlanet(planet.Id).OreMiningActivate()
-	cc5.CommitAll()
-	require.Equal(t, uint64(1), k.GetPlanetAttribute(sdkCtx, mineQtyId))
-	require.Equal(t, uint64(2000), k.GetPlanetAttribute(sdkCtx, mineClockId))
+type dailyFixture struct {
+	t      *testing.T
+	k      keeperlib.Keeper
+	ms     types.MsgServer
+	ctx    sdk.Context
+	signer string
 }
 
-func TestOreRefiningActivateDeactivate(t *testing.T) {
-	k, ctx := keepertest.StructsKeeper(t)
-	sdkCtx := sdk.UnwrapSDKContext(ctx).WithBlockHeight(3000)
-
-	planet := testAppendPlanet(k, ctx, types.Planet{Creator: "addr1", Owner: "player1"})
-	refineClockId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_planetBlockStartOreRefine, planet.Id)
-	refineQtyId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_oreRefiningActiveQuantity, planet.Id)
-
-	cc := k.NewCurrentContext(sdkCtx)
-	cc.GetPlanet(planet.Id).OreRefiningActivate()
-	cc.CommitAll()
-	require.Equal(t, uint64(1), k.GetPlanetAttribute(sdkCtx, refineQtyId))
-	require.Equal(t, uint64(3000), k.GetPlanetAttribute(sdkCtx, refineClockId))
-
-	cc2 := k.NewCurrentContext(sdkCtx.WithBlockHeight(3500))
-	cc2.GetPlanet(planet.Id).OreRefiningActivate()
-	cc2.CommitAll()
-	require.Equal(t, uint64(2), k.GetPlanetAttribute(sdkCtx, refineQtyId))
-	require.Equal(t, uint64(3000), k.GetPlanetAttribute(sdkCtx, refineClockId))
-
-	cc3 := k.NewCurrentContext(sdkCtx.WithBlockHeight(3600))
-	cc3.GetPlanet(planet.Id).OreRefiningDeactivate()
-	cc3.GetPlanet(planet.Id).OreRefiningDeactivate()
-	cc3.CommitAll()
-	require.Equal(t, uint64(0), k.GetPlanetAttribute(sdkCtx, refineQtyId))
-	require.Equal(t, uint64(3000), k.GetPlanetAttribute(sdkCtx, refineClockId))
-}
-
-func TestPauseOreClocksForRaid(t *testing.T) {
-	k, ctx := keepertest.StructsKeeper(t)
-
-	planet := testAppendPlanet(k, ctx, types.Planet{Creator: "addr1", Owner: "player1"})
-
-	mineClockId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_planetBlockStartOreMine, planet.Id)
-	refineClockId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_planetBlockStartOreRefine, planet.Id)
-	mineQtyId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_oreMiningActiveQuantity, planet.Id)
-	refineQtyId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_oreRefiningActiveQuantity, planet.Id)
-	arrivedId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_blockRaiderArrived, planet.Id)
-
-	t.Run("pre-raid clock keeps its age", func(t *testing.T) {
-		// Clock at 100, raider arrived at 200, raid ends at 500.
-		// pauseStart = max(100, 200) = 200; newClock = 100 + (500-200) = 400.
-		k.SetPlanetAttribute(ctx, mineClockId, 100)
-		k.SetPlanetAttribute(ctx, mineQtyId, 1)
-		k.SetPlanetAttribute(ctx, arrivedId, 200)
-
-		sdkCtx := sdk.UnwrapSDKContext(ctx).WithBlockHeight(500)
-		cc := k.NewCurrentContext(sdkCtx)
-		cc.GetPlanet(planet.Id).PauseOreClocksForRaid()
-		cc.CommitAll()
-
-		require.Equal(t, uint64(400), k.GetPlanetAttribute(sdkCtx, mineClockId))
-	})
-
-	t.Run("mid-raid clock lands at age zero", func(t *testing.T) {
-		// Clock anchored mid-raid at 300, raider arrived at 200, raid ends at 500.
-		// pauseStart = max(300, 200) = 300; newClock = 300 + (500-300) = 500.
-		k.SetPlanetAttribute(ctx, refineClockId, 300)
-		k.SetPlanetAttribute(ctx, refineQtyId, 1)
-		k.SetPlanetAttribute(ctx, arrivedId, 200)
-
-		sdkCtx := sdk.UnwrapSDKContext(ctx).WithBlockHeight(500)
-		cc := k.NewCurrentContext(sdkCtx)
-		cc.GetPlanet(planet.Id).PauseOreClocksForRaid()
-		cc.CommitAll()
-
-		require.Equal(t, uint64(500), k.GetPlanetAttribute(sdkCtx, refineClockId))
-	})
-
-	t.Run("zero counter skips shift", func(t *testing.T) {
-		k.SetPlanetAttribute(ctx, mineClockId, 100)
-		k.SetPlanetAttribute(ctx, mineQtyId, 0)
-		k.SetPlanetAttribute(ctx, arrivedId, 200)
-
-		sdkCtx := sdk.UnwrapSDKContext(ctx).WithBlockHeight(500)
-		cc := k.NewCurrentContext(sdkCtx)
-		cc.GetPlanet(planet.Id).PauseOreClocksForRaid()
-		cc.CommitAll()
-
-		require.Equal(t, uint64(100), k.GetPlanetAttribute(sdkCtx, mineClockId), "inactive clock must not shift")
-	})
-
-	t.Run("no raider arrived is a no-op", func(t *testing.T) {
-		k.SetPlanetAttribute(ctx, mineClockId, 100)
-		k.SetPlanetAttribute(ctx, mineQtyId, 1)
-		k.ClearPlanetAttribute(ctx, arrivedId)
-
-		sdkCtx := sdk.UnwrapSDKContext(ctx).WithBlockHeight(500)
-		cc := k.NewCurrentContext(sdkCtx)
-		cc.GetPlanet(planet.Id).PauseOreClocksForRaid()
-		cc.CommitAll()
-
-		require.Equal(t, uint64(100), k.GetPlanetAttribute(sdkCtx, mineClockId))
-	})
-}
-
-func TestSetLocationListStartRaidOrePause(t *testing.T) {
-	k, ctx := keepertest.StructsKeeper(t)
-	sdkCtx := sdk.UnwrapSDKContext(ctx).WithBlockHeight(1000)
-	ctx = sdkCtx
-
-	player := testAppendPlayer(k, ctx, types.Player{
-		Creator:        "cosmos1raidore",
-		PrimaryAddress: "cosmos1raidore",
-	})
-	planet := testAppendPlanet(k, ctx, types.Planet{Creator: player.Creator, Owner: player.Id})
-	player.PlanetId = planet.Id
-	k.SetPlayer(ctx, player)
-
-	mineClockId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_planetBlockStartOreMine, planet.Id)
-	mineQtyId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_oreMiningActiveQuantity, planet.Id)
-	arrivedId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_blockRaiderArrived, planet.Id)
-	k.SetPlanetAttribute(ctx, mineClockId, 800)
-	k.SetPlanetAttribute(ctx, mineQtyId, 1)
-
-	t.Run("first arrival anchors blockRaiderArrived", func(t *testing.T) {
-		cc := k.NewCurrentContext(sdkCtx)
-		cc.GetPlanet(planet.Id).SetLocationListStart("5-1")
-		cc.CommitAll()
-
-		got, _ := k.GetPlanet(sdkCtx, planet.Id)
-		require.Equal(t, "5-1", got.LocationListStart)
-		require.Equal(t, uint64(1000), k.GetPlanetAttribute(sdkCtx, arrivedId))
-	})
-
-	t.Run("promotion leaves blockRaiderArrived untouched", func(t *testing.T) {
-		promoCtx := sdkCtx.WithBlockHeight(1200)
-		cc := k.NewCurrentContext(promoCtx)
-		planetState, _ := k.GetPlanet(promoCtx, planet.Id)
-		require.Equal(t, "5-1", planetState.LocationListStart)
-
-		cc.GetPlanet(planet.Id).SetLocationListStart("5-2")
-		cc.CommitAll()
-
-		got, _ := k.GetPlanet(promoCtx, planet.Id)
-		require.Equal(t, "5-2", got.LocationListStart)
-		require.Equal(t, uint64(1000), k.GetPlanetAttribute(promoCtx, arrivedId),
-			"promotion must not reset blockRaiderArrived")
-	})
-
-	t.Run("raid end shifts clocks and clears marker", func(t *testing.T) {
-		endCtx := sdkCtx.WithBlockHeight(1500)
-		cc := k.NewCurrentContext(endCtx)
-		cc.GetPlanet(planet.Id).SetLocationListStart("")
-		cc.CommitAll()
-
-		got, _ := k.GetPlanet(endCtx, planet.Id)
-		require.Equal(t, "", got.LocationListStart)
-		require.Equal(t, uint64(0), k.GetPlanetAttribute(endCtx, arrivedId))
-		// pauseStart = max(800, 1000) = 1000; newClock = 800 + (1500-1000) = 1300
-		require.Equal(t, uint64(1300), k.GetPlanetAttribute(endCtx, mineClockId))
-	})
-}
-
-// TestOreCounterThroughStructLifecycle drives the counters through the real
-// GoOnline/GoOffline path instead of the Activate/Deactivate helpers, covering
-// the drift cases: a second rig coming online must not re-anchor the shared
-// clock, and a rig that is already offline must not decrement a second time.
-// That second guard is what keeps DestroyAndCommit from double-decrementing
-// when it tears down an already-offline rig.
-func TestOreCounterThroughStructLifecycle(t *testing.T) {
-	k, ctx := keepertest.StructsKeeper(t)
-	sdkCtx := sdk.UnwrapSDKContext(ctx).WithBlockHeight(500)
-
-	player := types.Player{Creator: "cosmos1lifecycle", PrimaryAddress: "cosmos1lifecycle"}
-	player = testAppendPlayer(k, sdkCtx, player)
-
-	capacityAttrId := keeperlib.GetGridAttributeIDByObjectId(types.GridAttributeType_capacity, player.Id)
-	k.SetGridAttribute(sdkCtx, capacityAttrId, uint64(100000))
-
-	planet := testAppendPlanet(k, sdkCtx, types.Planet{Creator: player.Creator, Owner: player.Id})
-	player.PlanetId = planet.Id
-	k.SetPlayer(sdkCtx, player)
-
-	minerType := types.StructType{
-		Id:              14,
-		Type:            "Miner",
-		Category:        types.ObjectType_planet,
-		PlanetaryMining: types.TechPlanetaryMining_oreMiningRig,
-	}
-	k.SetStructType(sdkCtx, minerType)
-
-	var minerIds []string
-	for i := 0; i < 2; i++ {
-		miner := testAppendStruct(k, sdkCtx, types.Struct{
-			Creator: player.Creator, Owner: player.Id, Type: minerType.Id,
-			LocationId: planet.Id, LocationType: types.ObjectType_planet,
-		})
-		statusAttrId := keeperlib.GetStructAttributeIDByObjectId(types.StructAttributeType_status, miner.Id)
-		testSetStructAttributeFlagAdd(k, sdkCtx, statusAttrId, uint64(types.StructStateBuilt))
-		minerIds = append(minerIds, miner.Id)
-	}
-
-	mineClockId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_planetBlockStartOreMine, planet.Id)
-	mineQtyId := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_oreMiningActiveQuantity, planet.Id)
-
-	cc := k.NewCurrentContext(sdkCtx)
-	cc.GetStruct(minerIds[0]).GoOnline()
-	cc.CommitAll()
-	require.Equal(t, uint64(1), k.GetPlanetAttribute(sdkCtx, mineQtyId))
-	require.Equal(t, uint64(500), k.GetPlanetAttribute(sdkCtx, mineClockId), "first rig online anchors the clock")
-
-	secondCtx := sdkCtx.WithBlockHeight(600)
-	cc2 := k.NewCurrentContext(secondCtx)
-	cc2.GetStruct(minerIds[1]).GoOnline()
-	cc2.CommitAll()
-	require.Equal(t, uint64(2), k.GetPlanetAttribute(secondCtx, mineQtyId))
-	require.Equal(t, uint64(500), k.GetPlanetAttribute(secondCtx, mineClockId), "second rig must not discard accrued age")
-
-	offlineCtx := sdkCtx.WithBlockHeight(700)
-	cc3 := k.NewCurrentContext(offlineCtx)
-	cc3.GetStruct(minerIds[1]).GoOffline()
-	cc3.CommitAll()
-	require.Equal(t, uint64(1), k.GetPlanetAttribute(offlineCtx, mineQtyId))
-
-	repeatCtx := sdkCtx.WithBlockHeight(800)
-	cc4 := k.NewCurrentContext(repeatCtx)
-	cc4.GetStruct(minerIds[1]).GoOffline()
-	cc4.CommitAll()
-	require.Equal(t, uint64(1), k.GetPlanetAttribute(repeatCtx, mineQtyId), "offline rig must not decrement twice")
-
-	lastCtx := sdkCtx.WithBlockHeight(900)
-	cc5 := k.NewCurrentContext(lastCtx)
-	cc5.GetStruct(minerIds[0]).GoOffline()
-	cc5.CommitAll()
-	require.Equal(t, uint64(0), k.GetPlanetAttribute(lastCtx, mineQtyId))
-}
-
-func TestOreMineRefineBlockedDuringRaid(t *testing.T) {
+func newDaily(t *testing.T) *dailyFixture {
 	k, ms, ctx := setupMsgServer(t)
-	sdkCtx := sdk.UnwrapSDKContext(ctx)
-	sdkCtx = sdkCtx.WithBlockHeight(1_000_000_000)
-	wctx := sdk.WrapSDKContext(sdkCtx)
-
-	player := types.Player{
-		Creator:        "cosmos1raidblock",
-		PrimaryAddress: "cosmos1raidblock",
+	sdkCtx := sdk.UnwrapSDKContext(ctx).WithChainID("daily-test").WithBlockTime(time.Unix(20000*86400, 0)).WithBlockHeight(100).WithHeaderHash(make([]byte, 32))
+	signer := sdk.AccAddress("production-owner-001").String()
+	p := testAppendPlayer(k, sdkCtx, types.Player{Creator: signer, PrimaryAddress: signer})
+	planet := testAppendPlanet(k, sdkCtx, types.Planet{Creator: signer, Owner: p.Id, Land: []string{"5-1", "5-2"}, LandSlots: 2})
+	p.PlanetId = planet.Id
+	k.SetPlayer(sdkCtx, p)
+	k.SetGridAttribute(sdkCtx, "2-"+p.Id, 10_000_000)
+	k.SetGridAttribute(sdkCtx, "0-"+p.Id, 1)
+	k.SetGridAttribute(sdkCtx, "4-"+p.Id, types.PlayerPassiveDraw)
+	for _, st := range types.CreateStructTypeGenesis() {
+		if st.Id == 14 || st.Id == 15 {
+			k.SetStructType(sdkCtx, st)
+		}
 	}
-	player = testAppendPlayer(k, sdkCtx, player)
-
-	capacityAttrId := keeperlib.GetGridAttributeIDByObjectId(types.GridAttributeType_capacity, player.Id)
-	k.SetGridAttribute(sdkCtx, capacityAttrId, uint64(100000))
-
-	planet := testAppendPlanet(k, sdkCtx, types.Planet{Creator: player.Creator, Owner: player.Id})
-	player.PlanetId = planet.Id
-	k.SetPlayer(sdkCtx, player)
-
-	planet.LocationListStart = "5-99"
-	k.SetPlanet(sdkCtx, planet)
-
-	oreAttrId := keeperlib.GetGridAttributeIDByObjectId(types.GridAttributeType_ore, player.Id)
-	k.SetGridAttribute(sdkCtx, oreAttrId, uint64(100))
-
-	minerType := types.StructType{
-		Id:                  14,
-		Type:                "Miner",
-		Category:            types.ObjectType_planet,
-		PlanetaryMining:     types.TechPlanetaryMining_oreMiningRig,
-		OreMiningDifficulty: 2,
+	for i := uint64(0); i < 2; i++ {
+		u := testAppendStruct(k, sdkCtx, types.Struct{Creator: signer, Owner: p.Id, LocationType: types.ObjectType_planet, LocationId: planet.Id, Type: 14 + i, OperatingAmbit: types.Ambit_land, Slot: i})
+		require.Equal(t, planet.Land[i], u.Id)
+		k.SetStructAttribute(sdkCtx, "1-"+u.Id, uint64(types.StructStateBuilt|types.StructStateMaterialized))
 	}
-	k.SetStructType(sdkCtx, minerType)
-
-	refineryType := types.StructType{
-		Id:                    15,
-		Type:                  "Refinery",
-		Category:              types.ObjectType_planet,
-		PlanetaryRefinery:     types.TechPlanetaryRefineries_oreRefinery,
-		OreRefiningDifficulty: 2,
+	require.NoError(t, k.InitProduction(sdkCtx, types.GenesisState{}))
+	return &dailyFixture{t, k, ms, sdkCtx, signer}
+}
+func (d *dailyFixture) at(day, height int64) {
+	d.ctx = d.ctx.WithBlockTime(time.Unix((20000+day)*86400, 0)).WithBlockHeight(height)
+	require.NoError(d.t, d.k.AdvanceProduction(d.ctx))
+}
+func (d *dailyFixture) activate(id string) error {
+	_, err := d.ms.StructActivate(d.ctx, &types.MsgStructActivate{Creator: d.signer, StructId: id})
+	return err
+}
+func (d *dailyFixture) view(id string) *types.ProductionView {
+	r, err := d.k.Production(d.ctx, &types.QueryProductionRequest{StructId: id})
+	require.NoError(d.t, err)
+	return r.Production
+}
+func (d *dailyFixture) solve(id string, n uint64) (*types.ProductionResult, error) {
+	v := d.view(id)
+	require.NotNil(d.t, v.Job)
+	var buf [40]byte
+	copy(buf[:], v.Job.Challenge)
+	digest := types.WorkDigest(&buf, n)
+	proof, nonce := hex.EncodeToString(digest[:]), strconv.FormatUint(n, 10)
+	if id == "5-1" {
+		r, e := d.ms.StructOreMinerComplete(d.ctx, &types.MsgStructOreMinerComplete{Creator: d.signer, StructId: id, Proof: proof, Nonce: nonce})
+		return r.Production, e
 	}
-	k.SetStructType(sdkCtx, refineryType)
+	r, e := d.ms.StructOreRefineryComplete(d.ctx, &types.MsgStructOreRefineryComplete{Creator: d.signer, StructId: id, Proof: proof, Nonce: nonce})
+	return r.Production, e
+}
 
-	miner := testAppendStruct(k, sdkCtx, types.Struct{
-		Creator: player.Creator, Owner: player.Id, Type: minerType.Id,
-		LocationId: planet.Id, LocationType: types.ObjectType_planet,
-	})
-	refinery := testAppendStruct(k, sdkCtx, types.Struct{
-		Creator: player.Creator, Owner: player.Id, Type: refineryType.Id,
-		LocationId: planet.Id, LocationType: types.ObjectType_planet,
-	})
-
-	for _, id := range []string{miner.Id, refinery.Id} {
-		statusAttrId := keeperlib.GetStructAttributeIDByObjectId(types.StructAttributeType_status, id)
-		testSetStructAttributeFlagAdd(k, sdkCtx, statusAttrId, uint64(types.StructStateBuilt))
-		testSetStructAttributeFlagAdd(k, sdkCtx, statusAttrId, uint64(types.StructStateOnline))
+func TestDailyConcurrentExpiryAndQueries(t *testing.T) {
+	d := newDaily(t)
+	require.NoError(t, d.activate("5-1"))
+	require.Error(t, d.activate("5-2"))
+	d.at(0, 102)
+	require.NoError(t, d.activate("5-2"))
+	a, b := d.view("5-1"), d.view("5-2")
+	require.Equal(t, a.Job.Work, b.Job.Work)
+	require.NotEqual(t, a.Job.Challenge, b.Job.Challenge)
+	d.at(1, 110)
+	ctx := d.ctx
+	raw := d.k.GetGridAttribute(ctx, "4-1-1")
+	require.Equal(t, uint64(types.PlayerPassiveDraw+1000000), raw)
+	for _, id := range []string{"5-1", "5-2"} {
+		require.Nil(t, d.view(id).Job)
+		s, err := d.k.Struct(ctx, &types.QueryGetStructRequest{Id: id})
+		require.NoError(t, err)
+		require.False(t, s.StructAttributes.IsOnline)
+		a, err := d.k.StructAttribute(ctx, &types.QueryGetStructAttributeRequest{StructId: id, AttributeType: "status"})
+		require.NoError(t, err)
+		require.Equal(t, s.StructAttributes.Status, a.Attribute)
 	}
+	planet, err := d.k.Planet(ctx, &types.QueryGetPlanetRequest{Id: "2-1"})
+	require.NoError(t, err)
+	require.Zero(t, planet.PlanetAttributes.BlockStartOreMine)
+	require.Zero(t, planet.PlanetAttributes.OreRefiningActiveQuantity)
+	attrs, err := d.k.StructAttributeAll(ctx, &types.QueryAllStructAttributeRequest{})
+	require.NoError(t, err)
+	for _, a := range attrs.StructAttributeRecords {
+		if a.AttributeId == "1-5-1" || a.AttributeId == "1-5-2" {
+			require.Zero(t, a.Value&uint64(types.StructStateOnline))
+		}
+	}
+	mirrors, err := d.k.PlanetAttributeAll(ctx, &types.QueryAllPlanetAttributeRequest{})
+	require.NoError(t, err)
+	for _, a := range mirrors.PlanetAttributeRecords {
+		switch a.AttributeId {
+		case "12-2-1", "13-2-1", "14-2-1", "15-2-1":
+			require.Zero(t, a.Value)
+		}
+	}
+	player, err := d.k.Player(ctx, &types.QueryGetPlayerRequest{Id: "1-1"})
+	require.NoError(t, err)
+	require.Equal(t, uint64(types.PlayerPassiveDraw), player.GridAttributes.StructsLoad)
+	grid, err := d.k.Grid(ctx, &types.QueryGetGridRequest{AttributeId: "4-1-1"})
+	require.NoError(t, err)
+	require.Equal(t, uint64(types.PlayerPassiveDraw), grid.GridRecord.Value)
+	page, err := d.k.GridAll(ctx, &types.QueryAllGridRequest{})
+	require.NoError(t, err)
+	require.Contains(t, page.GridRecords, grid.GridRecord)
+	require.Equal(t, raw, d.k.GetGridAttribute(ctx, "4-1-1"))
+	require.NoError(t, d.activate("5-1"))
+	require.Equal(t, uint64(types.PlayerPassiveDraw+500000), d.k.GetGridAttribute(ctx, "4-1-1"))
+	require.Zero(t, d.k.GetPlanetAttribute(ctx, "13-2-1"))
+}
 
-	k.SetPlanetAttribute(sdkCtx, keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_planetBlockStartOreMine, planet.Id), 1)
-	k.SetPlanetAttribute(sdkCtx, keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_oreMiningActiveQuantity, planet.Id), 1)
-	k.SetPlanetAttribute(sdkCtx, keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_planetBlockStartOreRefine, planet.Id), 1)
-	k.SetPlanetAttribute(sdkCtx, keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_oreRefiningActiveQuantity, planet.Id), 1)
-
-	_, err := ms.StructOreMinerComplete(wctx, &types.MsgStructOreMinerComplete{
-		Creator: player.Creator, StructId: miner.Id, Nonce: "1", Proof: "deadbeef",
-	})
+func TestDailyRestartAndBlockade(t *testing.T) {
+	d := newDaily(t)
+	require.NoError(t, d.activate("5-1"))
+	_, err := d.solve("5-1", 234153180)
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "under_raid")
-
-	_, err = ms.StructOreRefineryComplete(wctx, &types.MsgStructOreRefineryComplete{
-		Creator: player.Creator, StructId: refinery.Id, Nonce: "1", Proof: "deadbeef",
-	})
+	d.at(0, 101)
+	_, err = d.solve("5-1", 234153180)
+	require.NoError(t, err)
+	d.at(1, 110)
+	require.NoError(t, d.activate("5-1"))
+	before := d.view("5-1")
+	_, err = d.ms.StructDeactivateBatch(d.ctx, &types.MsgStructDeactivateBatch{Creator: d.signer, StructId: []string{"5-1", "5-2"}})
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "under_raid")
+	require.True(t, d.view("5-1").Online)
+	_, err = d.ms.StructDeactivate(d.ctx, &types.MsgStructDeactivate{Creator: d.signer, StructId: "5-1"})
+	require.NoError(t, err)
+	d.at(1, 112)
+	require.NoError(t, d.activate("5-1"))
+	after := d.view("5-1")
+	require.NotEqual(t, before.Job.Challenge, after.Job.Challenge)
+	require.Equal(t, uint32(1), after.Progress)
+	require.Equal(t, uint64(112), after.Job.StartHeight)
+	d.at(1, 113)
+	_, err = d.ms.StructOreMinerComplete(d.ctx, &types.MsgStructOreMinerComplete{Creator: d.signer, StructId: "5-1", Nonce: "304543082", Proof: "0000000151137e8458579ac09b047427f61cb196f2c6f46a48555c7cd5d9eae2"})
+	require.Error(t, err)
+	for _, id := range []string{"9-2", "9-3", ""} {
+		cc := d.k.NewCurrentContext(d.ctx)
+		cc.GetPlanet("2-1").SetLocationListStart(id)
+		cc.CommitAll()
+		v := d.view("5-1")
+		require.Equal(t, after.Job, v.Job)
+		require.Equal(t, id != "", v.UnderRaid)
+		if id != "" {
+			_, err = d.solve("5-1", 1)
+			require.ErrorContains(t, err, "under_raid")
+		}
+	}
+	d.at(2, 120)
+	require.Zero(t, d.view("5-1").Progress)
+	require.Nil(t, d.view("5-1").Job)
+}
+
+func TestDailyParallelCredit(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		d := newDaily(t)
+		require.NoError(t, d.activate("5-1"))
+		d.at(0, 102)
+		require.NoError(t, d.activate("5-2"))
+		d.ctx = d.ctx.WithBlockHeight(103).WithBlockTime(d.ctx.BlockTime().Add(300 * time.Second))
+		ids := []string{"5-1", "5-2"}
+		if reverse {
+			ids[0], ids[1] = ids[1], ids[0]
+		}
+		for _, id := range ids {
+			n := map[string]uint64{"5-1": 234153180, "5-2": 8213968}[id]
+			result, err := d.solve(id, n)
+			require.NoError(t, err)
+			require.False(t, result.Payout)
+			require.True(t, result.Production.SolvedToday)
+		}
+		both, err := d.k.ProductionByPlayer(d.ctx, &types.QueryProductionByPlayerRequest{PlayerId: "1-1"})
+		require.NoError(t, err)
+		require.True(t, both.Mine.SolvedToday && both.Refine.SolvedToday)
+		require.Equal(t, uint64(types.PlayerPassiveDraw), d.k.GetGridAttribute(d.ctx, "4-1-1"))
+		window, err := d.k.ProductionWindow(d.ctx, &types.QueryProductionWindowRequest{})
+		require.NoError(t, err)
+		require.Equal(t, types.ProductionWork, window.Window.Work)
+	}
+}
+
+func TestProductionFixedAcrossSkippedWindows(t *testing.T) {
+	d := newDaily(t)
+	d.ctx = d.ctx.WithBlockTime(time.Unix(20001*86400-1, 999999999))
+	require.NoError(t, d.activate("5-2"))
+	d.at(1, 110)
+	read := func() *types.QueryProductionWindowResponse {
+		r, err := d.k.ProductionWindow(d.ctx, &types.QueryProductionWindowRequest{})
+		require.NoError(t, err)
+		return r
+	}
+	require.Nil(t, d.view("5-2").Job)
+	require.Equal(t, types.ProductionWork, read().Window.Work)
+	d.at(10, 150)
+	r := read()
+	require.Equal(t, types.ProductionWork, r.Window.Work)
+	require.Equal(t, uint64(20010), r.Window.Day)
+	d.at(10, 151)
+	require.Equal(t, r.Window.Day, read().Window.Day)
+	require.Error(t, d.k.AdvanceProduction(d.ctx.WithBlockTime(time.Unix(1, 0))))
+}
+
+func TestProductionBuildOffline(t *testing.T) {
+	for _, id := range []string{"5-1", "5-2"} {
+		d := newDaily(t)
+		d.at(0, 1000000000)
+		u := d.k.NewCurrentContext(d.ctx).GetStruct(id)
+		d.k.SetStructAttribute(d.ctx, u.StatusAttributeId, uint64(types.StructStateMaterialized))
+		d.k.SetStructAttribute(d.ctx, u.BlockStartBuildAttributeId, 1)
+		d.k.SetGridAttribute(d.ctx, "4-1-1", types.PlayerPassiveDraw+u.GetStructType().BuildDraw)
+		s := u.GetStruct()
+		s.BuildOpening = &types.WorkOpening{StartHeight: 1, Header: d.ctx.HeaderHash()}
+		d.k.SetStruct(d.ctx, s)
+		nonce, proof := testTimedProof(t, s.BuildChallenge(d.ctx.ChainID()))
+		_, err := d.ms.StructBuildComplete(d.ctx, &types.MsgStructBuildComplete{Creator: d.signer, StructId: id, Nonce: nonce, Proof: proof})
+		require.NoError(t, err)
+		require.Nil(t, d.view(id).Job)
+		require.False(t, d.view(id).Online)
+		require.Equal(t, uint64(types.PlayerPassiveDraw), d.k.GetGridAttribute(d.ctx, "4-1-1"))
+		require.NoError(t, d.activate(id))
+		require.True(t, d.view(id).Online)
+	}
+}
+
+func TestProductionTrashSweepAndRebuild(t *testing.T) {
+	d := newDaily(t)
+	require.NoError(t, d.activate("5-1"))
+	d.at(0, 101)
+	_, err := d.solve("5-1", 234153180)
+	require.NoError(t, err)
+	d.at(0, 104)
+	_, err = d.ms.StructTrash(d.ctx, &types.MsgStructTrash{Creator: d.signer, StructId: "5-1"})
+	require.NoError(t, err)
+	require.Zero(t, d.view("5-1").Progress)
+	require.Error(t, d.activate("5-1"))
+	d.at(0, 104+int64(types.StructSweepDelay))
+	d.k.StructSweepDestroyed(d.ctx)
+	_, found := d.k.GetStruct(d.ctx, "5-1")
+	require.False(t, found)
+	u := testAppendStruct(d.k, d.ctx, types.Struct{Creator: d.signer, Owner: "1-1", LocationType: types.ObjectType_planet, LocationId: "2-1", Type: 14, OperatingAmbit: types.Ambit_land})
+	p, _ := d.k.GetPlanet(d.ctx, "2-1")
+	p.Land[0] = u.Id
+	d.k.SetPlanet(d.ctx, p)
+	d.k.SetStructAttribute(d.ctx, "1-"+u.Id, uint64(types.StructStateBuilt|types.StructStateMaterialized))
+	require.ErrorContains(t, d.activate(u.Id), "solved_today")
+	d.at(1, d.ctx.BlockHeight()+1)
+	require.NoError(t, d.activate(u.Id))
+	require.Equal(t, uint32(1), d.view(u.Id).Job.Step)
+	require.Equal(t, uint64(2), d.view(u.Id).Attempt)
+}
+
+func TestProductionExportImport(t *testing.T) {
+	d := newDaily(t)
+	require.NoError(t, d.activate("5-1"))
+	export := func() types.GenesisState {
+		g := types.GenesisState{GridList: d.k.GetAllGridExport(d.ctx), StructAttributeList: d.k.GetAllStructAttributeExport(d.ctx), PlanetAttributeList: d.k.GetAllPlanetAttributeExport(d.ctx)}
+		d.k.ExportProduction(d.ctx, &g)
+		require.NoError(t, g.ValidateProduction())
+		return g
+	}
+	g := export()
+	clone := newDaily(t)
+	require.NoError(t, clone.k.InitProduction(clone.ctx, g))
+	require.Equal(t, d.view("5-1"), clone.view("5-1"))
+	require.Equal(t, uint64(types.PlayerPassiveDraw+500000), clone.k.GetGridAttribute(clone.ctx, "4-1-1"))
+	for _, chain := range []string{"daily-test", "fork"} {
+		fresh := newDaily(t)
+		fresh.ctx = fresh.ctx.WithChainID(chain).WithBlockHeight(1)
+		require.NoError(t, fresh.k.InitProduction(fresh.ctx, g))
+		require.Nil(t, fresh.view("5-1").Job)
+		require.Equal(t, uint64(types.PlayerPassiveDraw), fresh.k.GetGridAttribute(fresh.ctx, "4-1-1"))
+	}
+	g.ProductionOwners[0].Mine.Job.Challenge[1] ^= 1
+	require.Error(t, g.ValidateProduction())
+	d.at(1, 110)
+	g = export()
+	require.Nil(t, g.ProductionOwners[0].Mine.Job)
+	require.Equal(t, uint64(types.PlayerPassiveDraw+500000), d.k.GetGridAttribute(d.ctx, "4-1-1"))
+	for _, a := range g.GridList {
+		if a.AttributeId == "4-1-1" {
+			require.Equal(t, uint64(types.PlayerPassiveDraw), a.Value)
+		}
+	}
+	for _, a := range g.StructAttributeList {
+		if a.AttributeId == "1-5-1" {
+			require.Zero(t, a.Value&uint64(types.StructStateOnline))
+		}
+	}
+}
+
+func TestProductionPermissionAndResourceRecheck(t *testing.T) {
+	d := newDaily(t)
+	d.k.SetGridAttribute(d.ctx, "0-2-1", 0)
+	require.ErrorContains(t, d.activate("5-1"), "empty")
+	d.k.SetGridAttribute(d.ctx, "0-2-1", 1)
+	require.NoError(t, d.activate("5-1"))
+	d.at(0, 101)
+	job := d.view("5-1").Job
+	d.k.SetGridAttribute(d.ctx, "0-2-1", 0)
+	_, err := d.solve("5-1", 234153180)
+	require.ErrorContains(t, err, "empty")
+	require.Equal(t, job, d.view("5-1").Job)
+	d.k.SetGridAttribute(d.ctx, "0-2-1", 1)
+	delegate := testThrottleAuthPlayer(t, d.k, d.ctx, "delegate")
+	d.signer = delegate.PrimaryAddress
+	_, err = d.solve("5-1", 234153180)
+	require.Error(t, err)
+	key := keeperlib.GetObjectPermissionIDBytes("1-1", delegate.Id)
+	d.k.SetPermissionsByBytes(d.ctx, key, types.PermHashMine)
+	require.True(t, d.k.ThrottleTargetAuthorized(d.ctx, d.signer, types.ObjectType_struct, "5-1", types.PermHashMine))
+	require.False(t, d.k.ThrottleTargetAuthorized(d.ctx, d.signer, types.ObjectType_struct, "5-2", types.PermHashMine))
+	d.k.SetPermissionsByBytes(d.ctx, keeperlib.GetAddressPermissionIDBytes(d.signer), types.PermPlay)
+	_, err = d.solve("5-1", 234153180)
+	require.Error(t, err)
+	d.k.SetPermissionsByBytes(d.ctx, keeperlib.GetAddressPermissionIDBytes(d.signer), types.PermHashMine)
+	d.k.SetPermissionsByBytes(d.ctx, key, types.Permissionless)
+	_, err = d.solve("5-1", 234153180)
+	require.Error(t, err)
+	d.k.SetPermissionsByBytes(d.ctx, key, types.PermHashMine)
+	result, err := d.solve("5-1", 234153180)
+	require.NoError(t, err)
+	require.Equal(t, "1-1", result.Production.PlayerId)
+}
+
+func TestProductionPlanetCompletion(t *testing.T) {
+	d := newDaily(t)
+	require.NoError(t, d.activate("5-1"))
+	d.at(0, 102)
+	require.NoError(t, d.activate("5-2"))
+	d.at(0, 103)
+	_, err := d.solve("5-2", 8213968)
+	require.NoError(t, err)
+	d.k.SetGridAttribute(d.ctx, "0-2-1", 0)
+	p, _ := d.k.GetPlayer(d.ctx, "1-1")
+	p.FleetId = "9-1"
+	d.k.SetPlayer(d.ctx, p)
+	d.k.SetFleet(d.ctx, types.Fleet{Owner: p.Id, Id: p.FleetId, LocationId: "2-1", LocationType: types.ObjectType_planet})
+	_, err = d.ms.PlanetExplore(d.ctx, &types.MsgPlanetExplore{Creator: d.signer, PlayerId: p.Id})
+	require.NoError(t, err)
+	both, err := d.k.ProductionByPlayer(d.ctx, &types.QueryProductionByPlayerRequest{PlayerId: p.Id})
+	require.NoError(t, err)
+	require.Empty(t, both.Mine.StructId)
+	require.Empty(t, both.Refine.StructId)
+	require.True(t, both.Refine.SolvedToday)
+	require.Zero(t, both.Refine.Progress)
+	require.Equal(t, uint64(types.PlayerPassiveDraw), d.k.GetGridAttribute(d.ctx, "4-1-1"))
+}
+
+func TestProductionCorruptBookingFailsClosed(t *testing.T) {
+	d := newDaily(t)
+	require.NoError(t, d.activate("5-1"))
+	d.at(0, 102)
+	require.NoError(t, d.activate("5-2"))
+	d.k.SetGridAttribute(d.ctx, "4-1-1", 500000)
+	_, err := d.ms.StructDeactivateBatch(d.ctx, &types.MsgStructDeactivateBatch{Creator: d.signer, StructId: []string{"5-1", "5-2"}})
+	require.Error(t, err)
+	require.NotNil(t, d.view("5-1").Job)
+	require.NotNil(t, d.view("5-2").Job)
+	d.at(1, 110)
+	require.Error(t, d.activate("5-1"))
+	require.Equal(t, uint64(500000), d.k.GetGridAttribute(d.ctx, "4-1-1"))
 }

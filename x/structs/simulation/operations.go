@@ -1,7 +1,6 @@
 package simulation
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"math/rand"
@@ -960,7 +959,19 @@ func SimulateCommandShipBuildInitiate(
 	}
 }
 
-// SimulateCommandShipBuildComplete generates a MsgStructBuildComplete for command ships when difficulty <= 2
+func simulatedWork(v *types.WorkView, err error) (string, string) {
+    if err != nil || v == nil || v.Work == 0 || v.Work > 256 { return "", "" }
+    var buf [40]byte
+    copy(buf[:], v.Challenge)
+    for i := uint64(0); i < 10000; i++ {
+        hash := types.WorkDigest(&buf, i)
+        proof, nonce := hex.EncodeToString(hash[:]), strconv.FormatUint(i, 10)
+        if types.CheckWorkProof(v.Challenge, v.Work, proof, nonce) { return proof, nonce }
+    }
+    return "", ""
+}
+
+// SimulateCommandShipBuildComplete attempts a cheap, eligible build proof.
 func SimulateCommandShipBuildComplete(
 	k keeper.Keeper,
 	ak types.AccountKeeper,
@@ -999,15 +1010,6 @@ func SimulateCommandShipBuildComplete(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "struct not found"), nil, nil
 		}
 
-		// Check current difficulty
-		currentAge := uint64(ctx.BlockHeight()) - structCache.GetBlockStartBuild()
-		difficulty := types.CalculateDifficulty(currentAge, structCache.GetStructType().BuildDifficulty)
-
-		// Only complete if difficulty <= 2
-		if difficulty > 2 {
-			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), fmt.Sprintf("difficulty too high: %d", difficulty)), nil, nil
-		}
-
 		// Find a random account that can play this struct
 		simAccount, _ := simtypes.RandomAcc(r, accs)
 		activePlayer, err := cc.GetSigningPlayer(simAccount.Address.String())
@@ -1018,35 +1020,14 @@ func SimulateCommandShipBuildComplete(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "no permission"), nil, nil
 		}
 
-		// Calculate hash that meets difficulty requirements
-		buildStartBlockString := strconv.FormatUint(structCache.GetBlockStartBuild(), 10)
-		nonce := uint64(0)
-		var proof string
-		var hashInput string
-
-		// Try nonces until we find one that meets the difficulty
-		for nonce < 1000000 { // Limit search to prevent infinite loops
-			nonce++
-			hashInput = targetStruct.Id + "BUILD" + buildStartBlockString + "NONCE" + strconv.FormatUint(nonce, 10)
-			hash := sha256.New()
-			hash.Write([]byte(hashInput))
-			proof = hex.EncodeToString(hash.Sum(nil))
-
-			// Check if proof meets difficulty
-			if valid, _ := types.HashBuildAndCheckDifficulty(hashInput, proof, currentAge, structCache.GetStructType().BuildDifficulty); valid {
-				break
-			}
-		}
-
-		if nonce >= 1000000 {
-			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "could not find valid proof"), nil, nil
-		}
+        proof, nonce := simulatedWork(k.BuildWork(ctx,&types.QueryBuildWorkRequest{StructId:targetStruct.Id}))
+        if proof=="" {return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "no eligible build"), nil, nil}
 
 		msg := &types.MsgStructBuildComplete{
 			Creator:  simAccount.Address.String(),
 			StructId: targetStruct.Id,
 			Proof:    proof,
-			Nonce:    strconv.FormatUint(nonce, 10),
+			Nonce:    nonce,
 		}
 
 		// Execute the message using the message server
@@ -1936,28 +1917,8 @@ func SimulateMsgStructBuildComplete(
 		}
 
 		structure := validStructs[r.Intn(len(validStructs))]
-		structCache := cc.GetStruct(structure.Id)
-
-		// Calculate proof of work if difficulty is low enough
-		currentAge := uint64(ctx.BlockHeight()) - structCache.GetBlockStartBuild()
-		difficulty := types.CalculateDifficulty(currentAge, structCache.GetStructType().BuildDifficulty)
-
-		var proof string
-		var nonce string
-		if difficulty <= 2 {
-			// Generate proof of work
-			for i := 0; i < 10000; i++ {
-				nonce = fmt.Sprintf("%d", r.Int63())
-				hashInput := structure.Id + nonce
-				proof = types.HashBuild(hashInput)
-				if valid, _ := types.HashBuildAndCheckDifficulty(hashInput, proof, currentAge, structCache.GetStructType().BuildDifficulty); valid {
-					break
-				}
-			}
-		} else {
-			// Difficulty too high, skip
-			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "difficulty too high"), nil, nil
-		}
+        proof, nonce := simulatedWork(k.BuildWork(ctx,&types.QueryBuildWorkRequest{StructId:structure.Id}))
+        if proof=="" {return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "no eligible build"), nil, nil}
 
 		msg := &types.MsgStructBuildComplete{
 			Creator:  simAccount.Address.String(),
@@ -3055,9 +3016,8 @@ func SimulateMsgPlanetRaidComplete(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlanetRaidComplete{}), "player has no fleet"), nil, nil
 		}
 
-		// Generate proof and nonce (simplified for simulation)
-		nonce := fmt.Sprintf("%d", r.Int63())
-		proof := types.HashBuild(fleet.GetFleetId() + nonce)
+        proof, nonce := simulatedWork(k.RaidWork(ctx,&types.QueryRaidWorkRequest{FleetId:fleet.GetFleetId()}))
+        if proof=="" {return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlanetRaidComplete{}), "no eligible raid"), nil, nil}
 
 		msg := &types.MsgPlanetRaidComplete{
 			Creator: simAccount.Address.String(),

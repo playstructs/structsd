@@ -1,7 +1,9 @@
 syntax = "proto3";
 
 package structs.structs;
+import "structs/structs/work.proto";
 
+import "structs/structs/production.proto";
 import "amino/amino.proto";
 import "gogoproto/gogo.proto";
 import "google/api/annotations.proto";
@@ -40,6 +42,22 @@ service Query {
 
   rpc Vault (QueryVaultRequest) returns (QueryVaultResponse) {
     option (google.api.http).get = "/structs/vault/{ownerId}";
+  }
+
+  rpc BuildWork (QueryBuildWorkRequest) returns (WorkView) {
+    option (google.api.http).get = "/structs/work/build/{structId}";
+  }
+  rpc RaidWork (QueryRaidWorkRequest) returns (WorkView) {
+    option (google.api.http).get = "/structs/work/raid/{fleetId}";
+  }
+  rpc Production (QueryProductionRequest) returns (QueryProductionResponse) {
+    option (google.api.http).get = "/structs/production/struct/{structId}";
+  }
+  rpc ProductionByPlayer (QueryProductionByPlayerRequest) returns (QueryProductionByPlayerResponse) {
+    option (google.api.http).get = "/structs/production/player/{playerId}";
+  }
+  rpc ProductionWindow (QueryProductionWindowRequest) returns (QueryProductionWindowResponse) {
+    option (google.api.http).get = "/structs/production/window";
   }
 
   rpc GetBlockHeight (QueryBlockHeight) returns (QueryBlockHeightResponse) {

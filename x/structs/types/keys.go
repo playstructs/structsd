@@ -370,6 +370,14 @@ const (
 	//StructFuelToEnergyConversion = 200
 )
 
+// Production state. The clock and stats are singletons; owner rows are keyed
+// by player id after the prefix.
+const (
+	ProductionClockKey       = "Production/clock"
+	ProductionVersionKey     = "Production/version"
+	ProductionOwnerKeyPrefix = "Production/owner/"
+)
+
 const (
 	StructTypeKey       = "StructType/value/"
 	StructTypeCountKey  = "StructType/count/"

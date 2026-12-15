@@ -37,6 +37,10 @@ var (
 	ErrInvalidSigner     = sdkerrors.Register(ModuleName, 1001, "expected gov account as only signer for proposal message")
 	ErrInvalidParameters = sdkerrors.Register(ModuleName, 1002, "invalid message parameters")
 	ErrSample            = sdkerrors.Register(ModuleName, 1003, "sample error")
+
+	ErrProductionClockUnavailable       = sdkerrors.Register(ModuleName, 1004, "production clock unavailable")
+	ErrProductionRecordInconsistent     = sdkerrors.Register(ModuleName, 1005, "inconsistent production record")
+	ErrProductionAccountingInconsistent = sdkerrors.Register(ModuleName, 1006, "inconsistent production accounting")
 )
 
 // -----------------------------------------------------------------------------

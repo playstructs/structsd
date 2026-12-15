@@ -61,6 +61,7 @@ func (k Keeper) Player(goCtx context.Context, req *types.QueryGetPlayerRequest) 
 	}
 
 	gridAttributes := k.GetGridAttributesByObject(ctx, req.Id)
+	gridAttributes.StructsLoad = k.NewCurrentContext(ctx).projectGridKey(GetGridAttributeIDByObjectId(types.GridAttributeType_structsLoad, req.Id), gridAttributes.StructsLoad)
 	// Inventory follows the protocol vault. Derivation is read-only: a query
 	// must not allocate an auth account or publish a vault association.
 	vaultAddress, err := types.VaultAddress(player.Id)

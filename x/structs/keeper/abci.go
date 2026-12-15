@@ -13,7 +13,7 @@ import (
 // BeginBlocker will persist the current header and validator set as a historical entry
 // and prune the oldest entry based on the HistoricalEntries parameter
 func (k *Keeper) BeginBlocker(ctx context.Context) {
-	ctx = sdk.UnwrapSDKContext(ctx).WithValue(deferPermissionCleanupKey{}, true)
+	ctx = sdk.UnwrapSDKContext(ctx).WithValue(deferPermissionCleanupKey{}, true).WithValue(blockHookKey{}, true)
 
     k.logger.Debug("Begin Block Processes")
 
@@ -28,7 +28,7 @@ func (k *Keeper) BeginBlocker(ctx context.Context) {
 
 // Called every block, update validator set
 func (k *Keeper) EndBlocker(ctx context.Context) ([]abci.ValidatorUpdate, error) {
-	ctx = sdk.UnwrapSDKContext(ctx).WithValue(deferPermissionCleanupKey{}, true)
+	ctx = sdk.UnwrapSDKContext(ctx).WithValue(deferPermissionCleanupKey{}, true).WithValue(blockHookKey{}, true)
 	k.logger.Debug("End Block Processes")
 	if err := k.EvaluateReactorStakeCap(ctx); err != nil { return nil, err }
 
@@ -167,6 +167,13 @@ func (k *Keeper) EventAllGenesis(ctx context.Context) {
     if ctxSDK.BlockHeight() > 1 { return }
 
     k.logger.Info("Spewing Genesis Events into the Indexer")
+    cc := k.NewCurrentContext(ctx)
+    if c := cc.clock(); c.Valid() {
+        emitProduction(ctx, &types.EventProductionDay{Clock:c})
+        for _, owner := range k.allProductionOwners(ctxSDK) {
+            (&ProductionCache{cc:cc, ProductionOwner:owner}).snapshot()
+        }
+    }
 
 	// Player
     players := k.GetAllPlayer(ctx)

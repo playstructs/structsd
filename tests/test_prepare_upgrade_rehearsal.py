@@ -9,6 +9,26 @@ from prepare_upgrade_rehearsal import bootstrap, fixture_arguments, isolated_arg
 
 
 class UpgradePreparationTests(unittest.TestCase):
+    def test_lifecycle_refuses_stale_or_misrouted_fixture_before_startup(self):
+        from run_full_lifecycle import run
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            for manifest in ({}, {"rpc_port": 26657}):
+                (directory / "manifest.json").write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, "fixture RPC port"):
+                    run(directory)
+                self.assertFalse((directory / "run-status.json").exists())
+
+    def test_lifecycle_endpoint_overrides_default_node(self):
+        from run_full_lifecycle import RPC_PORT
+        self.assertNotEqual(RPC_PORT, 26657)
+        for command in ("tx", "query", "status"):
+            routed = fixture_arguments(["--node=tcp://127.0.0.1:26657", command],
+                                       "/isolated", "private", rpc_port=RPC_PORT)
+            self.assertEqual(routed[-2:], ["--node", f"tcp://127.0.0.1:{RPC_PORT}"])
+            if command == "tx":
+                self.assertEqual(routed[-4:-2], ["--chain-id", "private"])
+
     def test_network_commands_pin_endpoint_and_transaction_chain_id(self):
         home = "/tmp/isolated home"
         for arguments in (
