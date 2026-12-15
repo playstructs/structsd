@@ -65,7 +65,8 @@ def catalog(document, mode):
 def ready(document, sid, owner, kind, location):
     ambit = 'space' if kind == '2' else 'land'
     fields(document['Struct'], {'locationType': 'planet' if kind in ('14', '19') else 'fleet'})
-    if fixture(document, sid, owner, kind, location, ambit) != 'ready': raise ValueError('cannon fixture is unavailable')
+    if fixture(document, sid, owner, kind, location, ambit, passive_target=kind == '14') != 'ready':
+        raise ValueError('cannon fixture is unavailable')
     attrs, hp = attributes(document, sid, owner, kind, location, ambit)
     if int(hp) > (6 if kind in ('14', '19') else 3): raise ValueError('invalid fixture health')
     if attrs.get('isHidden', False) is not False: raise ValueError('fixture must be revealed')
@@ -141,7 +142,8 @@ def after(document):
         old = start[role]['Struct']
         if old['id'] != o['roles'][role]: raise ValueError('cannon role changed')
         fields(end[role]['Struct'], {'locationType': old['locationType']})
-        state(end[role], old['id'], old['owner'], old['type'], old['locationId'], old['operatingAmbit'], hp, hp == '0')
+        state(end[role], old['id'], old['owner'], old['type'], old['locationId'], old['operatingAmbit'], hp, hp == '0',
+              passive_target=role == 'target' and old['type'] == '14')
         if hp == '0' and end[role]['structAttributes'].get('isOnline', False) is not False:
             raise ValueError('destroyed cannon fixture remains online')
     p = start['planet']['Planet']

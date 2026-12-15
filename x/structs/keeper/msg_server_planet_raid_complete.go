@@ -28,6 +28,15 @@ func (k msgServer) PlanetRaidComplete(goCtx context.Context, msg *types.MsgPlane
 	ctx := sdk.UnwrapSDKContext(goCtx)
 	cc := k.NewCurrentContext(ctx)
 
+	if !types.IsCanonicalObjectID(msg.FleetId, types.ObjectType_fleet) {
+		return emptyResponse, types.NewObjectNotFoundError("fleet", msg.FleetId)
+	}
+	// Bound the request before state reads. Short proofs still get the
+	// specific readiness error when the job is closed.
+	if len(msg.Proof) > 64 || len(msg.Nonce) > 20 {
+		return emptyResponse, types.NewWorkFailureError("raid", msg.FleetId, "oversized proof or nonce").WithReason("proof_rejected")
+	}
+
 	// Add an Active Address record to the
 	// indexer for UI requirements
 	k.AddressEmitActivity(ctx, msg.Creator)

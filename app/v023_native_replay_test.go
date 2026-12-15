@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -37,6 +38,38 @@ func TestV23NativeCheckpointDeterministicReplay(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(data, &headers))
 	require.GreaterOrEqual(t, len(headers), 2)
+	replayUpgrade(t, root, "v0.23.0", headers[0].ChainID, headers[0].Time, nil)
+}
+
+func TestV24NativeCheckpointDeterministicReplay(t *testing.T) {
+	root := os.Getenv("STRUCTS_V024_REHEARSAL")
+	if root == "" {
+		t.Skip("set STRUCTS_V024_REHEARSAL to a completed fresh-chain rehearsal")
+	}
+	data, err := os.ReadFile(filepath.Join(root, "upgrade-block.json"))
+	require.NoError(t, err)
+	var block struct {
+		ID struct {
+			Hash string `json:"hash"`
+		} `json:"block_id"`
+		Block struct {
+			Header struct {
+				ChainID string    `json:"chain_id"`
+				Time    time.Time `json:"time"`
+			} `json:"header"`
+		} `json:"block"`
+	}
+	require.NoError(t, json.Unmarshal(data, &block))
+	hash, err := hex.DecodeString(block.ID.Hash)
+	require.NoError(t, err)
+	require.Len(t, hash, 32)
+	header := block.Block.Header
+	require.Equal(t, "structs-local-v024-rehearsal", header.ChainID)
+	replayUpgrade(t, root, "v0.24.0", header.ChainID, header.Time.Add(-time.Second), hash)
+}
+
+func replayUpgrade(t *testing.T, root, version, chain string, start time.Time, upgradeHash []byte) {
+	t.Helper()
 	var outputs [][]byte
 	for _, name := range []string{"deterministic-replay-1", "deterministic-replay-2"} {
 		home := filepath.Join(root, name)
@@ -47,16 +80,16 @@ func TestV23NativeCheckpointDeterministicReplay(t *testing.T) {
 		open := func() *app.App {
 			database, openErr := dbm.NewDB("application", dbm.GoLevelDBBackend, filepath.Join(home, "data"))
 			require.NoError(t, openErr)
-			instance, openErr := app.New(log.NewNopLogger(), database, nil, true, options, baseapp.SetChainID(headers[0].ChainID))
+			instance, openErr := app.New(log.NewNopLogger(), database, nil, true, options, baseapp.SetChainID(chain))
 			require.NoError(t, openErr)
 			return instance
 		}
 		instance := open()
 		height := instance.LastBlockHeight()
-		ctx := instance.NewUncachedContext(false, cmtproto.Header{ChainID: headers[0].ChainID, Height: height, Time: headers[0].Time})
+		ctx := instance.NewUncachedContext(false, cmtproto.Header{ChainID: chain, Height: height, Time: start})
 		plan, err := instance.UpgradeKeeper.GetUpgradePlan(ctx)
 		require.NoError(t, err)
-		require.Equal(t, "v0.23.0", plan.Name)
+		require.Equal(t, version, plan.Name)
 		require.Equal(t, height+1, plan.Height)
 		before := instance.StructsKeeper.GetAllPlanet(ctx)
 		require.NotEmpty(t, before)
@@ -66,21 +99,30 @@ func TestV23NativeCheckpointDeterministicReplay(t *testing.T) {
 				require.NoError(t, instance.Close())
 				instance = open()
 			}
-			result, err := instance.FinalizeBlock(&abci.RequestFinalizeBlock{Height: height + i, Time: headers[0].Time.Add(time.Duration(i) * time.Second)})
+			request := &abci.RequestFinalizeBlock{Height: height + i, Time: start.Add(time.Duration(i) * time.Second)}
+			if i == 1 {
+				request.Hash = upgradeHash
+			}
+			result, err := instance.FinalizeBlock(request)
 			require.NoError(t, err)
 			results = append(results, result)
 			_, err = instance.Commit()
 			require.NoError(t, err)
 		}
-		ctx = instance.NewUncachedContext(false, cmtproto.Header{ChainID: headers[0].ChainID, Height: height + 4, Time: headers[0].Time.Add(4 * time.Second)})
-		done, err := instance.UpgradeKeeper.GetDoneHeight(ctx, "v0.23.0")
+		ctx = instance.NewUncachedContext(false, cmtproto.Header{ChainID: chain, Height: height + 4, Time: start.Add(4 * time.Second)})
+		done, err := instance.UpgradeKeeper.GetDoneHeight(ctx, version)
 		require.NoError(t, err)
 		require.Equal(t, height+1, done)
 		after := instance.StructsKeeper.GetAllPlanet(ctx)
 		require.Len(t, after, len(before))
 		for i := range before {
 			require.True(t, types.IsPlanetSector(after[i].Sector))
-			before[i].Sector = after[i].Sector
+			if version == "v0.23.0" {
+				before[i].Sector = after[i].Sector
+			} else if after[i].RaidOpening != nil {
+				require.Equal(t, upgradeHash, after[i].RaidOpening.Header)
+				before[i].RaidOpening = after[i].RaidOpening
+			}
 			require.Equal(t, before[i], after[i])
 		}
 		for _, invariant := range []func() (string, bool){

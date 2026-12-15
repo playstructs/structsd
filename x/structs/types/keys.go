@@ -32,22 +32,9 @@ const (
     // Starting value for Reactor Owner Initialization
     InitialSubstationOwnerEnergy = 100
 
-    /*
-        Difficulty Calculations
-
-        Raid difficulty is now scaled against the Command Ship build time
-        (BuildDifficulty: 200). Raids can only be won while the defending
-        Command Ship is offline, destroyed, or non-existent, so the
-        planetary shield values represent fractions of the CMD Ship
-        rebuild window:
-
-            Base Shield         25  (~1/8 CMD build time)
-            Orbital Shield     +25  (~1/8 CMD build time)
-            Jamming Satellite  +12  (~1/16 CMD build time)
-            Ore Bunker         +50  (~1/4 CMD build time)
-            PDC                +13  (~1/16 CMD build time)
-    */
-    PlanetaryShieldBase = 25 // ~1/8th of the Command Ship rebuild window
+    // Raw planetary shield. RaidRange applies the bonus discount only
+    // when pricing a raid, including for the work query and events.
+    PlanetaryShieldBase = 25
 
 
     // Current Aim is a 3 hour max

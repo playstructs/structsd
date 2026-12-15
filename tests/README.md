@@ -1,5 +1,36 @@
 # Structs integration tests
 
+## Focused v0.23.0 to v0.24.0 upgrade rehearsal
+
+Run from the repository root with the v0.23.0 tag, Python 3.11+ and free
+loopback ports 26656, 26657 and 9090. The runner creates a private home,
+generates disposable keys and refuses to run alongside another native node.
+Its output contains test keys. Keep it under the ignored build directory.
+
+```sh
+mkdir -p build
+ROOT=$(mktemp -d "$PWD/build/v024-upgrade-XXXXXX")
+mkdir "$ROOT/source-v023"
+git archive v0.23.0 | tar -x -C "$ROOT/source-v023"
+make -C "$ROOT/source-v023" -o go.sum build VERSION=v0.23.0 COMMIT="$(git rev-parse v0.23.0^{commit})" BUILDDIR="$ROOT/old"
+make -o go.sum build VERSION=v0.24.0 BUILDDIR="$ROOT/new"
+python3 -B tests/run_v024_upgrade_rehearsal.py --old-binary "$ROOT/old/structsd" --new-binary "$ROOT/new/structsd" --output-parent "$ROOT"
+STRUCTS_V024_REHEARSAL=$(find "$ROOT" -maxdepth 1 -name 'fresh-chain-*' -type d) go test -count=1 ./app -run '^TestV24NativeCheckpointDeterministicReplay$'
+```
+
+The local commit timeout is 15 ms and voting takes 12 seconds. The test
+keeps both versions' work and production requirements. Allow more than
+14,000 blocks for the released extractor to earn Ore. Avoid starting near
+midnight UTC because both post-upgrade jobs must finish in their opening
+window. The runner passes an upgrade proposal and stops at the scheduled
+halt, saves the native checkpoint and starts the candidate on the same home.
+It checks exports, replacement events, bank and staking records, both legacy
+proof rejections, four new proof receipts and persistence after restart.
+The optional Go test copies only the stopped application database twice and
+compares four synthetic block results and exports. Use each output directory
+once. Separate offline tests run with
+`python3 -B -m unittest discover -s tests -p 'test_v02*_upgrade_rehearsal.py'`.
+
 ## Focused v0.22.0 to v0.23.0 upgrade rehearsal
 
 `run_v023_upgrade_rehearsal.py` creates its own private single-validator chain,

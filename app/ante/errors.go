@@ -60,7 +60,7 @@ var (
 	ErrObjectThrottledThisBlock = sdkerrors.Register(AnteCodespace, 2033,
 		"object is throttled for this block")
 	ErrMalformedProofTarget = sdkerrors.Register(AnteCodespace, 2034,
-		"proof message names a struct id that is not in canonical form")
+		"proof message names a noncanonical struct or fleet id")
 
 	// 2040-2049: per-block / per-address quotas
 	ErrPlayerMsgCapExceeded = sdkerrors.Register(AnteCodespace, 2040,

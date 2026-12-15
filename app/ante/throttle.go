@@ -49,12 +49,16 @@ func (d ThrottleDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool,
 			}
 			// The proof slot is keyed by this string, so "5-01" and "5-1" would
 			// be two slots for one struct. Refuse anything but the canonical id.
+			valid := true // Guild charter proofs use a signer key.
 			switch msg.(type) {
 			case *types.MsgStructBuildComplete, *types.MsgStructOreMinerComplete, *types.MsgStructOreRefineryComplete:
-				if !types.IsCanonicalObjectID(objectId, types.ObjectType_struct) {
-					return ctx, observeReject(ctx, "ThrottleDecorator",
-						errorsmod.Wrapf(ErrMalformedProofTarget, "%s names %q", typeURL, objectId))
-				}
+				valid = types.IsCanonicalObjectID(objectId, types.ObjectType_struct)
+			case *types.MsgPlanetRaidComplete:
+				valid = types.IsCanonicalObjectID(objectId, types.ObjectType_fleet)
+			}
+			if !valid {
+				return ctx, observeReject(ctx, "ThrottleDecorator",
+					errorsmod.Wrapf(ErrMalformedProofTarget, "%s", typeURL))
 			}
 			throttleKey := "proof/" + objectId
 			if _, dup := seen[throttleKey]; dup {

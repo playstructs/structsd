@@ -94,36 +94,40 @@ func (k Keeper) AddressAllByPlayer(goCtx context.Context, req *types.QueryAllAdd
 		return nil, status.Error(codes.InvalidArgument, "invalid request")
 	}
 
-    var permissions []*types.QueryAddressResponse
+	if len(req.PlayerId) > maxQueryIDLength {
+		return nil, status.Error(codes.InvalidArgument, "player_id exceeds max length")
+	}
+	// Preserve the empty result for unknown or noncanonical player IDs.
+	kind, index, err := types.ParseAssetOwnerID(req.PlayerId)
+	if err != nil || kind != types.ObjectType_player {
+		return &types.QueryAllAddressResponse{Pagination: &query.PageResponse{}}, nil
+	}
 
 	ctx := sdk.UnwrapSDKContext(goCtx)
-
 	store := runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx))
-	addressPlayerStore := prefix.NewStore(store, types.KeyPrefix(types.AddressPlayerKey))
-
+	// Only this player's addresses should consume offsets and page slots.
+	owned := prefix.NewStore(store, addressOwnerPrefix(index))
+	associations := prefix.NewStore(store, types.KeyPrefix(types.AddressPlayerKey))
+	var permissions []*types.QueryAddressResponse
 	pagination, err := boundedPagination(req.Pagination)
 	if err != nil {
 		return nil, err
 	}
-	pageRes, err := query.Paginate(addressPlayerStore, pagination, func(key []byte, value []byte) error {
-		var permission types.QueryAddressResponse
-
-
-        if (GetObjectID(types.ObjectType_player, binary.BigEndian.Uint64(value)) == req.PlayerId) {
-            permission.Address = string(key)
-            permission.PlayerId = GetObjectID(types.ObjectType_player, binary.BigEndian.Uint64(value))
-
-            addressPermissionId := GetAddressPermissionIDBytes(permission.Address)
-            permission.Permissions = uint64(k.GetPermissionsByBytes(ctx, addressPermissionId))
-
-            permissions = append(permissions, &permission)
-        }
-
-        return nil
+	pageRes, err := query.Paginate(owned, pagination, func(key, _ []byte) error {
+		if row := associations.Get(key); len(row) != 8 || binary.BigEndian.Uint64(row) != index {
+			return status.Error(codes.Internal, "address owner index is inconsistent")
+		}
+		address := string(key)
+		permissions = append(permissions, &types.QueryAddressResponse{
+			Address:     address,
+			PlayerId:    req.PlayerId,
+			Permissions: uint64(k.GetPermissionsByBytes(ctx, GetAddressPermissionIDBytes(address))),
+		})
+		return nil
 	})
 
 	if err != nil {
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, err
 	}
 
 	return &types.QueryAllAddressResponse{Address: permissions, Pagination: pageRes}, nil

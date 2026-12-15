@@ -1754,7 +1754,7 @@ combat_fixture_state() {
 combat_require_struct() {
     local output="$1" player="$2" kind="$3" placement="$4" location="$5" ambit="$6" label="$7"
     local excluded="${8:-}" key="${9:-player_${2}}" preferred completion_mode="${10:-ready}"
-    case "${completion_mode}" in ready|prepare|pending) ;; *) return 1 ;; esac
+    case "${completion_mode}" in ready|built|prepare|pending) ;; *) return 1 ;; esac
     local owner inventory height candidates candidate stage id="" slot home return_planet=""
     [[ "${output}" =~ ^[A-Z][A-Z0-9_]*$ && "${player}" =~ ^[1-9][0-9]*$ ]] || return 1
     eval "owner=\${PLAYER_${player}_ID}"
@@ -1796,7 +1796,8 @@ combat_require_struct() {
         assert_new_struct "Combat fixture ${label}" "${id}" "${owner}" "${kind}" || return 1
     fi
     stage=$(combat_fixture_state "${id}" "${owner}" "${kind}" "${location}" "${ambit}") || return 1
-    if [ "${completion_mode}" = ready ] && [ "${stage}" = "build" ]; then
+    # Passive targets need construction only. Activating a rig starts a timed job.
+    if [[ "${completion_mode}" = ready || "${completion_mode}" = built ]] && [ "${stage}" = "build" ]; then
         run_compute "Combat fixture: Building ${label} ${id}" tx structs struct-build-compute "${id}" --from "${key}" || return 1
         stage=$(combat_fixture_state "${id}" "${owner}" "${kind}" "${location}" "${ambit}") || return 1
     fi
@@ -1806,6 +1807,7 @@ combat_require_struct() {
         stage=$(combat_fixture_state "${id}" "${owner}" "${kind}" "${location}" "${ambit}") || return 1
     fi
     if { [ "${completion_mode}" = ready ] && [ "${stage}" != ready ]; } ||
+       { [ "${completion_mode}" = built ] && [ "${stage}" = build ]; } ||
        { [ "${completion_mode}" = pending ] && [ "${stage}" != build ]; } ||
        { [ "${stage}" != build ] && [ "${stage}" != activate ] && [ "${stage}" != ready ]; }; then
         echo "FAIL: Combat fixture ${label} ${id} does not satisfy ${completion_mode} (${stage})" >&2
@@ -8613,7 +8615,7 @@ PLAYER_3_CMD_SHIP_ID="${COMMAND_SHIP_ID}"
 combat_move_fleet 6 "${PLAYER_6_PLANET_ID}"
 combat_move_fleet 3 "${PLAYER_6_PLANET_ID}"
 combat_require_struct RG2_DEFENDER_ID 6 8 fleet "${PLAYER_6_FLEET_ID}" land "P6 Mobile Artillery defender"
-combat_require_struct RG2_TARGET_ID 6 14 planet "${PLAYER_6_PLANET_ID}" land "P6 Ore Extractor target"
+combat_require_struct RG2_TARGET_ID 6 14 planet "${PLAYER_6_PLANET_ID}" land "P6 Ore Extractor target" "" player_6 built
 combat_require_struct RG2_ATTACKER_ID 3 8 fleet "${PLAYER_3_FLEET_ID}" land "P3 Mobile Artillery attacker"
 
 wait_for_charge "${PLAYER_6_ID}" "${CHARGE_DEFEND}"

@@ -69,6 +69,11 @@ func TestV24LegacyProductionConversion(t *testing.T) {
 	// marker-free store a v0.23.0 binary would hand the upgrade handler.
 	store.Delete([]byte("Production/clock"))
 	store.Delete([]byte(types.ProductionVersionKey))
+	command, found := k.GetStructType(ctx, types.CommandStructTypeId)
+	require.True(t, found)
+	command.BuildDifficulty = 200
+	command.DefaultCosmeticName = "Preserved"
+	k.SetStructType(ctx, command)
 	_, err := k.ProductionWindow(ctx, &types.QueryProductionWindowRequest{})
 	require.Error(t, err)
 	p := types.Player{Id: "1-900", Index: 900, PlanetId: "2-900"}
@@ -113,6 +118,9 @@ func TestV24LegacyProductionConversion(t *testing.T) {
 		require.Equal(t, uint64(types.PlayerPassiveDraw+1500000), k.GetGridAttribute(ctx, "4-1-900"))
 		require.NotZero(t, k.GetStructAttribute(ctx, "1-5-910")&uint64(types.StructStateOnline))
 		require.False(t, store.Has([]byte(types.ProductionClockKey)))
+		unchanged, ok := k.GetStructType(ctx, types.CommandStructTypeId)
+		require.True(t, ok)
+		require.Equal(t, command, unchanged)
 	}
 	// A mixed type placed after both producers aborts once
 	// their online flags have already been cleared in the upgrade cache, so
@@ -135,6 +143,10 @@ func TestV24LegacyProductionConversion(t *testing.T) {
 	// conversion assigns the structs' figure less the producers' 1,000,000.
 	k.SetGridAttribute(ctx, "4-1-900", types.PlayerPassiveDraw+1)
 	require.NoError(t, b.UpgradeKeeper.ApplyUpgrade(ctx, plan))
+	updated, ok := k.GetStructType(ctx, types.CommandStructTypeId)
+	require.True(t, ok)
+	command.BuildDifficulty = 160
+	require.Equal(t, command, updated)
 	for _, id := range []string{"5-910", "5-911"} {
 		require.Equal(t, uint64(types.StructStateMaterialized|types.StructStateBuilt), k.GetStructAttribute(ctx, "1-"+id))
 	}

@@ -32,6 +32,51 @@ type paginationFixture struct {
 	ctx sdk.Context
 }
 
+// Interleave unrelated rows and use IDs that share a prefix. A limit of one
+// must return a match on each page and stop immediately after the second.
+func TestQueryPagination_ScopedIndexes(t *testing.T) {
+	k, ctx := keepertest.StructsKeeper(t)
+	for i, suffix := range []string{"10", "1", "10", "1", "10"} {
+		id := fmt.Sprintf("6-%d", i)
+		k.ImportAllocation(ctx, types.Allocation{Id: id, SourceObjectId: "3-" + suffix, DestinationId: "4-" + suffix})
+		require.NoError(t, k.AppendAgreement(ctx, types.Agreement{Id: id, ProviderId: "7-" + suffix}))
+		k.SetInfusion(ctx, types.Infusion{DestinationId: "3-" + suffix, Address: id})
+	}
+	for _, reverse := range []bool{false, true} {
+		first, last := "6-1", "6-3"
+		if reverse {
+			first, last = last, first
+		}
+		for _, step := range []struct {
+			key, want, next string
+		}{{"", first, last}, {last, last, ""}} {
+			page := &query.PageRequest{Limit: 1, Reverse: reverse, Key: []byte(step.key)}
+			source, err := k.AllocationAllBySource(ctx, &types.QueryAllAllocationBySourceRequest{SourceId: "3-1", Pagination: page})
+			require.NoError(t, err)
+			require.Len(t, source.Allocation, 1)
+			require.Equal(t, step.want, source.Allocation[0].Id)
+			require.Equal(t, step.next, string(source.Pagination.NextKey))
+
+			dest, err := k.AllocationAllByDestination(ctx, &types.QueryAllAllocationByDestinationRequest{DestinationId: "4-1", Pagination: page})
+			require.NoError(t, err)
+			require.Equal(t, source.Allocation, dest.Allocation)
+			require.Equal(t, step.next, string(dest.Pagination.NextKey))
+
+			agreements, err := k.AgreementAllByProvider(ctx, &types.QueryAllAgreementByProviderRequest{ProviderId: "7-1", Pagination: page})
+			require.NoError(t, err)
+			require.Len(t, agreements.Agreement, 1)
+			require.Equal(t, step.want, agreements.Agreement[0].Id)
+			require.Equal(t, step.next, string(agreements.Pagination.NextKey))
+
+			infusions, err := k.InfusionAllByDestination(ctx, &types.QueryAllInfusionByDestinationRequest{DestinationId: "3-1", Pagination: page})
+			require.NoError(t, err)
+			require.Len(t, infusions.Infusion, 1)
+			require.Equal(t, step.want, infusions.Infusion[0].Address)
+			require.Equal(t, step.next, string(infusions.Pagination.NextKey))
+		}
+	}
+}
+
 func seedPlayers(t *testing.T, count int) (paginationFixture, []types.Player) {
 	t.Helper()
 

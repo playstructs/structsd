@@ -2,6 +2,7 @@ package v0_24_0
 
 import (
 	"context"
+	"fmt"
 
 	storetypes "cosmossdk.io/store/types"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
@@ -9,6 +10,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/types/module"
 
 	"structs/app/upgrades"
+	"structs/x/structs/types"
 )
 
 // CreateUpgradeHandler runs the SDK module migrations. The v0.23.0 baseline
@@ -23,6 +25,16 @@ func CreateUpgradeHandler(
 		vm, err := mm.RunMigrations(cached, configurator, fromVM)
 		if err != nil {
 			return nil, err
+		}
+		// The catalog is persisted. Price in-flight Command builds with
+		// the same range as fresh genesis before emitting replacement jobs.
+		command, ok := keepers.StructsKeeper.GetStructType(cached, types.CommandStructTypeId)
+		if !ok || command.Id != types.CommandStructTypeId || command.Type != types.CommandStruct {
+			return nil, fmt.Errorf("missing or invalid Command Ship type")
+		}
+		if command.BuildDifficulty != types.CommandBuildRange {
+			command.BuildDifficulty = types.CommandBuildRange
+			keepers.StructsKeeper.SetStructType(cached, command)
 		}
 		if err := keepers.StructsKeeper.MigrateProduction(cached); err != nil {
 			return nil, err

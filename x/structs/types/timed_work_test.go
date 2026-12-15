@@ -83,3 +83,30 @@ func BenchmarkTimedTarget(b *testing.B) {
 		TimedTarget(1, 1499, 3600)
 	}
 }
+
+func TestRaidBalance(t *testing.T) {
+	catalog := CreateStructTypeGenesis()
+	require.Equal(t, uint64(160), catalog[CommandStructTypeId-1].BuildDifficulty)
+	require.Equal(t, uint64(5), catalog[7].PrimaryWeaponCharge)
+	require.Equal(t, uint64(305), catalog[7].BuildDifficulty)
+	for _, tc := range [][2]uint64{
+		{0, 0}, {24, 0}, {25, 25}, {26, 25}, {29, 28}, {212, 165},
+		{224, 174}, {225, 175}, {226, 176}, {275, 225}, {math.MaxUint64, math.MaxUint64 - 50},
+	} {
+		require.Equal(t, tc[1], RaidRange(tc[0]))
+	}
+	// Earliest possible restoration is age 98 including the five-block sweep.
+	require.Equal(t, uint64(99), FirstLegalHeight(1+StructSweepDelay, CommandBuildRange))
+	require.Equal(t, uint64(97), FirstLegalHeight(1, RaidRange(212)))
+	require.Equal(t, uint64(102), FirstLegalHeight(1, RaidRange(225)))
+}
+
+func BenchmarkWorkDigest(b *testing.B) {
+	var input [40]byte
+	var nonce uint64
+	for b.Loop() {
+		WorkDigest(&input, nonce)
+		nonce++
+	}
+	b.ReportMetric(float64(nonce)/b.Elapsed().Seconds()/1e6, "MH/s")
+}

@@ -584,3 +584,15 @@ func TestThrottleDecorator_UnauthorizedReservesNothingInEveryPhase(t *testing.T)
 		})
 	}
 }
+
+func TestRaidProofRequiresCanonicalFleetBeforeReservation(t *testing.T) {
+	mk := newMockAnteKeeper()
+	dec := sante.NewThrottleDecorator(mk)
+	next, called := identityHandler()
+	for _, id := range []string{"9-01", "9-0", "5-1", "9-18446744073709551616"} {
+		msg := &types.MsgPlanetRaidComplete{Creator: "structs1alice", FleetId: id}
+		_, err := dec.AnteHandle(deliverCtx(), mockTx{msgs: []sdk.Msg{msg}}, false, next)
+		require.ErrorIs(t, err, sante.ErrMalformedProofTarget)
+		require.False(t, *called)
+	}
+}

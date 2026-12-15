@@ -1,6 +1,8 @@
 # v0.24 raid campaign rerun
 
-**Trial 75% of the first 200 bonus shield points, Command range 160 and Mobile Artillery primary charge 9 at sustained one-second blocks.** At 1.8 seconds use charge 5. These are alternate static settings for a playtest. Keep all other ship charges, power draws, the five-block clearance and Mobile Artillery's current range of 305. The development binary still uses 100%, 200 and 5.
+**Selected for v0.24.0 on 120b** — 75% of the first 200 bonus shield points, Command Ship range 160, Mobile Artillery primary charge 5. Retain the 31-bit opening, all power draws, the five-block clearance, all other charges and all other build ranges, including Mobile Artillery at 305.
+
+The December 10 structstestnet-111 headers at heights 4,029,714 and 4,039,714 span 17,241.689 seconds, or 1.724 seconds per block. The closest tested cadence was 1.8 seconds. At this cadence the selected settings gave 60.4 settlements and 1,437.8 gross Ore per world versus 62.2 and 1,430.5 with full shield credit and Command range 200. First-planet losses fell from 106.5 to 95.8 Ore. These are modeled means. Defense coverage is uncertain and an unguarded beginner remains exposed. If blocks approach one second for a sustained period, playtest charge 9 before changing the static charge. The one-second results below describe that sensitivity test.
 
 ## Evidence for the combination
 

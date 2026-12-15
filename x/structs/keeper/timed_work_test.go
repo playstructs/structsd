@@ -59,6 +59,8 @@ func TestRaidWorkChangesWithoutReopening(t *testing.T) {
 	require.Equal(t, "waiting", raised.Status)
 	require.Equal(t, v.Challenge, raised.Challenge)
 	require.Equal(t, uint64(275), raised.DisplayedShield)
+	require.Equal(t, uint64(225), raised.WorkRange)
+	require.Equal(t, raised, workEvents(t, ctx)[1].Job)
 	require.Greater(t, raised.FirstLegalHeight, v.FirstLegalHeight)
 	require.Equal(t, "shield_changed", workEvents(t, ctx)[1].Action)
 	cc = k.NewCurrentContext(ctx)
@@ -178,5 +180,22 @@ func BenchmarkBuildWorkHandler(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+func TestTimedWorkOversizeRejectedBeforeSignerLookup(t *testing.T) {
+	_, ms, ctx := setupMsgServer(t)
+	for _, tc := range []struct{ proof, nonce string }{
+		{strings.Repeat("a", 65), "1"},
+		{strings.Repeat("0", 64), strings.Repeat("1", 21)},
+	} {
+		_, err := ms.StructBuildComplete(ctx, &types.MsgStructBuildComplete{
+			StructId: "5-1", Proof: tc.proof, Nonce: tc.nonce,
+		})
+		require.ErrorContains(t, err, "proof_rejected")
+		_, err = ms.PlanetRaidComplete(ctx, &types.MsgPlanetRaidComplete{
+			FleetId: "9-1", Proof: tc.proof, Nonce: tc.nonce,
+		})
+		require.ErrorContains(t, err, "proof_rejected")
 	}
 }

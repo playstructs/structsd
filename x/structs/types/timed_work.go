@@ -10,7 +10,8 @@ import (
 const (
 	ProofVersion = 1
 	// Consensus setting, 4..63. The first legal age and clients follow this gate.
-	OpeningBits = 31
+	OpeningBits       = 31
+	CommandBuildRange = 160
 )
 
 func (o *WorkOpening) Valid() bool {
@@ -100,8 +101,9 @@ func FirstLegalHeight(start, r uint64) uint64 {
 	return start + hi
 }
 
-// Keep raw bonuses and power accounting independent of the raid trial.
-const RaidBonusPercent = 100
+// Only the first 200 bonus points are discounted. The base and any
+// excess count in full. Stored shields and power draw stay unchanged.
+const RaidBonusPercent = 75
 
 func RaidRange(displayed uint64) uint64 {
 	if displayed < PlanetaryShieldBase {

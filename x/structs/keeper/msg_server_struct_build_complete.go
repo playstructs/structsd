@@ -13,6 +13,15 @@ func (k msgServer) StructBuildComplete(goCtx context.Context, msg *types.MsgStru
 	ctx := sdk.UnwrapSDKContext(goCtx)
 	cc := k.NewCurrentContext(ctx)
 
+	if !types.IsCanonicalObjectID(msg.StructId, types.ObjectType_struct) {
+		return emptyResponse, types.NewObjectNotFoundError("struct", msg.StructId)
+	}
+	// Bound the request before state reads. Short proofs still get the
+	// specific readiness error when the job is closed.
+	if len(msg.Proof) > 64 || len(msg.Nonce) > 20 {
+		return emptyResponse, types.NewWorkFailureError("build", msg.StructId, "oversized proof or nonce").WithReason("proof_rejected")
+	}
+
     callingPlayer, err := cc.GetSigningPlayer(msg.Creator)
     if err != nil {
        return emptyResponse, err

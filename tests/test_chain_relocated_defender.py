@@ -87,7 +87,7 @@ class RelocatedDefenderTests(unittest.TestCase):
 
     def test_required_role_reuses_resumes_activates_or_rebuilds_without_skip(self):
         body = function('combat_require_struct')
-        for mode in ('ready', 'dead', 'missing', 'pending', 'offline', 'no_slot', 'compute_error', 'activation_error', 'inventory_error', 'fixture_error'):
+        for mode in ('ready', 'dead', 'missing', 'pending', 'offline', 'passive', 'no_slot', 'compute_error', 'activation_error', 'inventory_error', 'fixture_error'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 script = r'''set -euo pipefail
 PLAYER_6_ID=1-6 CHARGE_BUILD=8 CHARGE_ACTIVATE=1 FAIL_COUNT=0
@@ -106,6 +106,7 @@ combat_fixture_state() {
  if [ "$1" = 5-4 ]; then
   case "$mode" in
    dead) echo destroyed;;
+   passive) if [ -f "$marker/compute" ];then echo activate;else echo build;fi;;
    pending) if [ -f "$marker/compute" ];then echo ready;else echo build;fi;;
    offline|activation_error) if [ -f "$marker/activate" ];then echo ready;else echo activate;fi;;
    *) echo ready;;
@@ -125,14 +126,17 @@ get_created_struct_id() { [ "$*" = '1-6 14' ] || return 9;echo 5-7; }
 assert_new_struct() { [ "$*" = 'Combat fixture Extractor 5-7 1-6 14' ]; }
 run_compute() { [ "$mode" != compute_error ] || return 8; touch "$marker/compute"; }
 '''
-                result = subprocess.run(['bash', '-c', script + body + '\ncombat_require_struct RESULT 6 14 planet 2-6 land Extractor\necho "RESULT:$RESULT"',
+                options = ' "" player_6 built' if mode == 'passive' else ''
+                result = subprocess.run(['bash', '-c', script + body + '\ncombat_require_struct RESULT 6 14 planet 2-6 land Extractor' + options + '\necho "RESULT:$RESULT"',
                                          'test', mode, directory], text=True, capture_output=True)
-                succeeds = mode in ('ready', 'dead', 'missing', 'pending', 'offline')
+                succeeds = mode in ('ready', 'dead', 'missing', 'pending', 'offline', 'passive')
                 self.assertEqual(result.returncode == 0, succeeds, result.stdout+result.stderr)
                 self.assertNotIn('SKIP', result.stdout+result.stderr)
                 if succeeds:
                     self.assertIn('RESULT:' + ('5-7' if mode in ('dead', 'missing') else '5-4'), result.stdout)
-                if mode in ('ready', 'no_slot', 'inventory_error', 'fixture_error'):
+                if mode == 'passive':
+                    self.assertTrue((Path(directory)/'compute').exists())
+                if mode in ('ready', 'passive', 'no_slot', 'inventory_error', 'fixture_error'):
                     self.assertFalse((Path(directory)/'tx').exists())
 
     def test_phase_requires_receipt_stale_index_and_height_pinned_canonical_states(self):
@@ -149,6 +153,7 @@ run_compute() { [ "$mode" != compute_error ] || return 8; touch "$marker/compute
                 (root/'tx.json').write_text(json.dumps(tx))
                 for sid, owner, kind, location, hp in [('5-1','1-3','8','9-3','3'), ('5-2','1-6','14','2-6','2'), ('5-3','1-6','8','9-6','3')]:
                     before = structure(sid, owner, kind, location, hp)
+                    if sid == '5-2': before['structAttributes']['isOnline'] = False
                     if sid == '5-2' and fault == 'missing_index': before['structDefenders'] = []
                     (root/f'{sid}-10.json').write_text(json.dumps(before))
                     after = copy.deepcopy(before)

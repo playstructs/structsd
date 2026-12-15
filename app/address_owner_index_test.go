@@ -8,6 +8,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"structs/x/structs/types"
 )
 
@@ -15,7 +17,7 @@ func TestAddressOwnerIndexLifecycleAndUpgradeRebuild(t *testing.T) {
 	bApp, ctx := setupJailGateApp(t)
 	k := bApp.StructsKeeper
 	first, _, _ := newTransferPlayer(t, bApp, ctx)
-	second, _, _ := newTransferPlayer(t, bApp, ctx)
+	second, secondary, secondID := newTransferPlayer(t, bApp, ctx)
 	firstIndex := k.GetPlayerIndexFromAddress(ctx, first.String())
 	secondIndex := k.GetPlayerIndexFromAddress(ctx, second.String())
 	address := sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address()).String()
@@ -71,8 +73,15 @@ func TestAddressOwnerIndexLifecycleAndUpgradeRebuild(t *testing.T) {
 		reverse.Delete(key)
 	}
 	store.Set(key(secondIndex), []byte{1})
+	secondPage := &types.QueryAllAddressByPlayerRequest{PlayerId: secondID}
+	_, err := k.AddressAllByPlayer(ctx, secondPage)
+	require.Equal(t, codes.Internal, status.Code(err), "a stale index must not attribute an address to its former owner")
 	k.RebuildAddressOwnerIndex(ctx)
 	check(firstIndex)
+	page, err := k.AddressAllByPlayer(ctx, secondPage)
+	require.NoError(t, err)
+	require.Len(t, page.Address, 2)
+	require.ElementsMatch(t, []string{second.String(), secondary.String()}, []string{page.Address[0].Address, page.Address[1].Address})
 	for _, association := range k.GetAllAddressExport(ctx) {
 		require.True(t, store.Has([]byte(fmt.Sprintf("Address/owner/%d/%s", association.PlayerIndex, association.Address))))
 	}

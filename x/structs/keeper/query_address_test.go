@@ -2,12 +2,19 @@ package keeper_test
 
 import (
 	"fmt"
+	"sort"
+	"strings"
 	"testing"
 
+	storetypes "cosmossdk.io/store/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/query"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	keepertest "structs/testutil/keeper"
+	keeperlib "structs/x/structs/keeper"
 	"structs/x/structs/types"
 )
 
@@ -156,4 +163,60 @@ func TestAddressAllByPlayerQuery(t *testing.T) {
 	resp, err = keeper.AddressAllByPlayer(ctx, req)
 	require.NoError(t, err)
 	require.Len(t, resp.Address, 0)
+}
+
+func TestAddressAllByPlayerPaginatesOnlyOwnedAddresses(t *testing.T) {
+	k, ctx := keepertest.StructsKeeper(t)
+	// Spread three addresses over fifteen default pages of the global index.
+	all := make([]string, 15*types.QueryPageLimitDefault)
+	for i := range all {
+		all[i] = sdk.AccAddress(fmt.Sprintf("%020d", i)).String()
+	}
+	sort.Strings(all)
+	owned := []string{all[0], all[len(all)/2], all[len(all)-1]}
+	for _, address := range all {
+		owner := uint64(10)
+		if address == owned[0] || address == owned[1] || address == owned[2] {
+			owner = 1
+		}
+		require.NoError(t, k.SetPlayerIndexForAddress(ctx, address, owner))
+	}
+	k.SetPermissionsByBytes(ctx, keeperlib.GetAddressPermissionIDBytes(owned[1]), types.PermPlay)
+	check := func(player string, page *query.PageRequest, next string, want ...string) {
+		t.Helper()
+		// Enough for three associations and permissions, but not a global scan.
+		queryCtx := ctx.WithGasMeter(storetypes.NewGasMeter(50_000))
+		resp, err := k.AddressAllByPlayer(queryCtx, &types.QueryAllAddressByPlayerRequest{PlayerId: player, Pagination: page})
+		require.NoError(t, err)
+		require.Len(t, resp.Address, len(want))
+		require.Equal(t, next, string(resp.Pagination.NextKey))
+		require.Zero(t, resp.Pagination.Total)
+		for i, address := range want {
+			expected := &types.QueryAddressResponse{Address: address, PlayerId: player}
+			if address == owned[1] {
+				expected.Permissions = uint64(types.PermPlay)
+			}
+			require.Equal(t, expected, resp.Address[i])
+		}
+	}
+	check("1-1", nil, "", owned...)
+	check("1-1", &query.PageRequest{Limit: 2, CountTotal: true}, owned[2], owned[0], owned[1])
+	check("1-1", &query.PageRequest{Limit: 2, Key: []byte(owned[2])}, "", owned[2])
+	check("1-1", &query.PageRequest{Limit: 1, Offset: 1}, owned[2], owned[1])
+	check("1-1", &query.PageRequest{Limit: 1, Reverse: true}, owned[1], owned[2])
+	check("1-1", &query.PageRequest{Limit: 2, Reverse: true, Key: []byte(owned[1])}, "", owned[1], owned[0])
+	for _, id := range []string{"1-99", "1-01", "0-1", "1-0", "", "1-1/"} {
+		check(id, nil, "")
+	}
+	_, err := k.AddressAllByPlayer(ctx, &types.QueryAllAddressByPlayerRequest{
+		PlayerId: "1-1", Pagination: &query.PageRequest{Offset: types.QueryPageLimitMaximum + 1},
+	})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	_, err = k.AddressAllByPlayer(ctx, &types.QueryAllAddressByPlayerRequest{PlayerId: strings.Repeat("-", 257)})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+
+	k.RevokePlayerIndexForAddress(ctx, owned[0], 1)
+	require.NoError(t, k.SetPlayerIndexForAddress(ctx, owned[1], 2))
+	check("1-1", nil, "", owned[2])
+	check("1-2", nil, "", owned[1])
 }

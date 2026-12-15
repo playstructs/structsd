@@ -379,3 +379,39 @@ func TestProductionCorruptBookingFailsClosed(t *testing.T) {
 	require.Error(t, d.activate("5-1"))
 	require.Equal(t, uint64(500000), d.k.GetGridAttribute(d.ctx, "4-1-1"))
 }
+
+func TestProductionMidnightUTCProofBoundary(t *testing.T) {
+	// The same valid solution, submitted one nanosecond apart on two
+	// independent histories. A local time zone must not affect the deadline.
+	midnight := time.Unix(20001*86400, 0).In(time.FixedZone("west", -5*3600))
+	for _, offset := range []time.Duration{-time.Nanosecond, 0} {
+		d := newDaily(t)
+		require.NoError(t, d.activate("5-1"))
+		old := d.view("5-1").Job
+		var buf [40]byte
+		copy(buf[:], old.Challenge)
+		digest := types.WorkDigest(&buf, 234153180)
+		msg := &types.MsgStructOreMinerComplete{Creator: d.signer, StructId: "5-1",
+			Proof: hex.EncodeToString(digest[:]), Nonce: "234153180"}
+		require.True(t, types.CheckProductionProof(old, msg.Proof, msg.Nonce))
+		d.ctx = d.ctx.WithBlockHeight(101).WithBlockTime(midnight.Add(offset))
+		require.NoError(t, d.k.AdvanceProduction(d.ctx))
+		_, err := d.ms.StructOreMinerComplete(d.ctx, msg)
+		if offset < 0 {
+			require.NoError(t, err)
+			require.True(t, d.view("5-1").SolvedToday)
+			continue
+		}
+		require.Error(t, err)
+		require.Nil(t, d.view("5-1").Job)
+		d.at(1, 105)
+		require.NoError(t, d.activate("5-1"))
+		current := d.view("5-1").Job
+		require.NotEqual(t, old.Challenge, current.Challenge)
+		d.at(1, 106)
+		_, err = d.ms.StructOreMinerComplete(d.ctx, msg)
+		require.ErrorContains(t, err, "proof_rejected")
+		require.Equal(t, current, d.view("5-1").Job)
+		require.Zero(t, d.view("5-1").Progress)
+	}
+}

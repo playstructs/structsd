@@ -134,9 +134,9 @@ class V23Rehearsal(Rehearsal):
         self.save('fixture.json', fixture)
         return fixture
 
-    def govern(self):
-        height = self.height(self.old) + 100
-        receipt = self.send('proposal', 'upgrade', 'software-upgrade', 'v0.23.0', '--title', 'Local v0.23.0 rehearsal',
+    def govern(self, version="v0.23.0", lead=100):
+        height = self.height(self.old) + lead
+        receipt = self.send('proposal', 'upgrade', 'software-upgrade', version, '--title', f'Local {version} rehearsal',
             '--summary', 'Private fresh-chain upgrade test', '--upgrade-height', str(height),
             '--upgrade-info', '{}', '--no-validate', '--deposit', '10000000ualpha')
         ids = [a['value'] for e in receipt['events'] if e['type'] == 'submit_proposal'
@@ -246,11 +246,12 @@ class V23Rehearsal(Rehearsal):
         return verification
 
 
-def prepare(parent, old, new):
+def prepare(parent, old, new, *, versions=("v0.22.0", "v0.23.0"), chain_id="structs-local-v023-rehearsal",
+            commit_ms=500, scripts=()):
     assert_no_nodes()
     with socket.socket() as connection:
         connection.bind(('127.0.0.1', 9090))
-    for path, version in ((old, 'v0.22.0'), (new, 'v0.23.0')):
+    for path, version in ((old, versions[0]), (new, versions[1])):
         if subprocess.check_output([str(path), 'version'], text=True).strip() != version:
             raise ValueError('binary version mismatch: ' + str(path))
     directory = Path(tempfile.mkdtemp(prefix='fresh-chain-', dir=parent)).resolve()
@@ -262,15 +263,15 @@ def prepare(parent, old, new):
         (directory / (label + '-modules.txt')).write_text(subprocess.check_output(['go', 'version', '-m', str(binary)], text=True))
     manifest['scripts_sha256'] = {name: digest(Path(__file__).with_name(name)) for name in (
         'run_v023_upgrade_rehearsal.py', 'run_upgrade_rehearsal.py', 'prepare_upgrade_rehearsal.py',
-        'verify_upgrade_bank.py', 'verify_upgrade_staking.py')}
+        'verify_upgrade_bank.py', 'verify_upgrade_staking.py', *scripts)}
     (directory / 'manifest.json').write_text(json.dumps(manifest, indent=2))
-    bootstrap(directory, chain_id='structs-local-v023-rehearsal')
+    bootstrap(directory, chain_id=chain_id)
     genesis_path = directory / 'chain/config/genesis.json'
     genesis = json.loads(genesis_path.read_text())
     genesis['app_state']['gov']['params'].update(voting_period='12s', expedited_voting_period='6s')
     genesis_path.write_text(json.dumps(genesis, indent=2))
     config = directory / 'chain/config/config.toml'
-    config.write_text(re.sub(r'^timeout_commit = .*$', 'timeout_commit = "500ms"', config.read_text(), flags=re.M))
+    config.write_text(re.sub(r'^timeout_commit = .*$', f'timeout_commit = "{commit_ms}ms"', config.read_text(), flags=re.M))
     with (directory / 'validate.log').open('w') as log:
         subprocess.run([str(old), 'genesis', 'validate', '--home', str(directory / 'chain')], stdout=log, stderr=log, check=True)
     manifest = json.loads((directory / 'manifest.json').read_text())
