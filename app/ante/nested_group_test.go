@@ -52,7 +52,7 @@ func TestNestedGroupBoundary(t *testing.T) {
 		{"bank execution", &group.MsgExec{ProposalId: 2}, false},
 		{"bank submission", &group.MsgSubmitProposal{Messages: []*codectypes.Any{bank}}, false},
 		{"bank authz", &authz.MsgExec{Msgs: []*codectypes.Any{bank}}, false},
-		{"governance params", &govtypes.MsgSubmitProposal{Messages: []*codectypes.Any{pack(&types.MsgUpdateParams{})}}, false},
+		{"governance uses a separate proposal policy", &govtypes.MsgSubmitProposal{Messages: []*codectypes.Any{pack(&types.MsgUpdateParams{})}}, false},
 		{"malformed group", &authz.MsgExec{Msgs: []*codectypes.Any{{TypeUrl: sdk.MsgTypeURL(&group.MsgExec{}), Value: []byte{255}}}}, true},
 		{"nil payload", &group.MsgSubmitProposal{Messages: []*codectypes.Any{nil}}, true},
 	} {

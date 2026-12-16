@@ -53,7 +53,7 @@ func NewAnteHandler(options HandlerOptions) (sdk.AnteHandler, error) {
 		// 4: Replace gas meter with free meter for pure-Structs or pure-staking txs
 		NewGasRouterDecorator(options.FreeGasCap, options.FreeStakingGasCap),
 
-		// 5: Circuit breaker (governance can disable message types)
+		// 5: Circuit breaker
 		circuitante.NewCircuitBreakerDecorator(options.CircuitKeeper),
 
 		// 6-9: Standard SDK tx validation
