@@ -199,6 +199,7 @@ func New(
 				// Passing the getter, the app IBC Keeper will always be accessible.
 				// This needs to be removed after IBC supports App Wiring.
 				app.GetIBCKeeper,
+				structsmodulekeeper.IBCTransferFn(app.transferFromVault),
 				// Supply the logger
 				logger,
 

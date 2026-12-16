@@ -448,6 +448,20 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "fleetId"}, {ProtoField: "destinationLocationId"}},
                 },
                 {
+                    RpcMethod: "VaultIBCTransfer",
+                    Use: "vault-ibc-transfer [owner-id] [source-channel] [receiver] [amount]",
+                    Short: "Send a vault coin via ICS-20. Set an absolute timeout height or Unix timestamp in nanoseconds",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "timeoutHeight": {Name: "packet-timeout-height", Usage: "Absolute counterparty block height"},
+                        "timeoutRevision": {Name: "packet-timeout-revision", Usage: "Counterparty chain revision for the timeout height"},
+                        "timeoutTimestamp": {Name: "packet-timeout-timestamp", Usage: "Absolute packet timeout in Unix nanoseconds"},
+                        "packetMemo": {Usage: "Memo delivered to the receiving chain"},
+                    },
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{
+                        {ProtoField: "ownerId"}, {ProtoField: "sourceChannel"}, {ProtoField: "receiver"}, {ProtoField: "amount"},
+                    },
+                },
+                {
                     RpcMethod: "VaultSend",
                     Use: "vault-send [owner-id] [recipient-owner-id] [amount]",
                     Short: "Transfer coins between player or guild vaults",
@@ -748,6 +762,9 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     RpcMethod:      "PlayerSend",
                     Use:            "player-send [from address] [to address] [1coin, 2coin, ...coin]",
                     Short:          "Send tokens from a registered address or authorized player/guild vault, including funding a signing key for fees",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "fromOwnerId": {Usage: "Owner ID for a vault funded before its first use. Must match the source address"},
+                    },
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "from_address"},{ProtoField: "to_address"},{ProtoField: "amount"}},
                  },
                  {

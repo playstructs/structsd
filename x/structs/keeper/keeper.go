@@ -26,6 +26,7 @@ type (
 		authority string
 
 		ibcKeeperFn func() *ibckeeper.Keeper
+		transferFn  IBCTransferFn
 
 		bankKeeper    types.BankKeeper
 		stakingKeeper types.StakingKeeper
@@ -45,6 +46,7 @@ func NewKeeper(
 	logger log.Logger,
 	authority string,
 	ibcKeeperFn func() *ibckeeper.Keeper,
+	transferFn IBCTransferFn,
 
 	bankKeeper types.BankKeeper,
 	stakingKeeper types.StakingKeeper,
@@ -63,6 +65,7 @@ func NewKeeper(
 		authority:             authority,
 		logger:                logger.With("module", "structs"),
 		ibcKeeperFn:           ibcKeeperFn,
+		transferFn:            transferFn,
 
 		bankKeeper:    bankKeeper,
 		stakingKeeper: stakingKeeper,

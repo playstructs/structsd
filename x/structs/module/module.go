@@ -224,6 +224,7 @@ type ModuleInputs struct {
 	DistrKeeper   distrkeeper.Keeper
 
 	IBCKeeperFn func() *ibckeeper.Keeper `optional:"true"`
+	TransferFn  keeper.IBCTransferFn    `optional:"true"`
 }
 
 type ModuleOutputs struct {
@@ -248,6 +249,7 @@ func ProvideModule(in ModuleInputs) ModuleOutputs {
 		in.Logger,
 		authority.String(),
 		in.IBCKeeperFn,
+		in.TransferFn,
 		in.BankKeeper,
 		in.StakingKeeper,
 		in.AccountKeeper,

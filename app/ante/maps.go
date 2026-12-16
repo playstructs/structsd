@@ -16,6 +16,7 @@ const (
 // URLs. Any message matching StructsMessageTypeURLPrefix but absent from this
 // set is rejected by the StructsDecorator (deny-by-default).
 var KnownStructsMessages = map[string]bool{
+	"/structs.structs.MsgVaultIBCTransfer": true,
 	"/structs.structs.MsgVaultSend": true,
 	"/structs.structs.MsgGuildUpdateRankPurchase": true,
 	"/structs.structs.MsgGuildRankPurchase": true,
@@ -124,6 +125,7 @@ var KnownStructsMessages = map[string]bool{
 // policy-dependent permissions -- those skip the ante permission check and rely
 // on handler-level enforcement.
 var PermissionMap = map[string]types.Permission{
+	"/structs.structs.MsgVaultIBCTransfer": types.PermTokenTransfer,
 	"/structs.structs.MsgVaultSend": types.PermTokenTransfer,
 	"/structs.structs.MsgGuildUpdateRankPurchase": types.PermAdmin,
 	"/structs.structs.MsgGuildRankPurchase": types.PermTokenTransfer | types.PermGuildMembership,
@@ -557,6 +559,7 @@ func IsStakingMessage(typeURL string) bool {
 // Guild creation retains ordinary gas pricing for successful and failed
 // attempts, in addition to its fixed founding cost on success.
 var PricedStructsMessages = map[string]bool{
+	"/structs.structs.MsgVaultIBCTransfer": true,
 	"/structs.structs.MsgGuildCreate": true,
 	"/structs.structs.MsgReactorRestart": true,
 }

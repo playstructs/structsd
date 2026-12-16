@@ -24,6 +24,7 @@ service Msg {
   option (cosmos.msg.v1.service) = true;
 
   rpc VaultSend (MsgVaultSend) returns (MsgVaultSendResponse);
+  rpc VaultIBCTransfer (MsgVaultIBCTransfer) returns (MsgVaultIBCTransferResponse);
   rpc GuildUpdateRankPurchase (MsgGuildUpdateRankPurchase) returns (MsgGuildUpdateResponse);
   rpc GuildRankPurchase (MsgGuildRankPurchase) returns (MsgGuildRankPurchaseResponse);
   rpc GuildMembershipJoinByRankPurchase (MsgGuildMembershipJoinByRankPurchase) returns (MsgGuildRankPurchaseResponse);
@@ -1373,6 +1374,9 @@ message MsgPlayerSend {
     (amino.encoding) = "legacy_coins",
     (amino.dont_omitempty) = true
   ];
+  // For first-use withdrawals from a vault funded before provisioning.
+  // The derived address must match from_address.
+  string fromOwnerId = 5;
 }
 
 message MsgPlayerSendResponse {
@@ -1393,3 +1397,23 @@ message MsgVaultSend {
   ];
 }
 message MsgVaultSendResponse {}
+
+// The signer authorizes a single ICS-20 transfer. The vault sends and receives refunds.
+message MsgVaultIBCTransfer {
+  option (cosmos.msg.v1.signer) = "creator";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string ownerId = 2;
+  string sourceChannel = 3;
+  string receiver = 4;
+  cosmos.base.v1beta1.Coin amount = 5 [(gogoproto.nullable) = false, (amino.dont_omitempty) = true];
+  // Absolute counterparty height and revision. Set both to zero for timestamp only.
+  uint64 timeoutHeight = 6;
+  uint64 timeoutRevision = 7;
+  // Absolute Unix nanoseconds. At least one timeout is required.
+  uint64 timeoutTimestamp = 8;
+  string packetMemo = 9;
+}
+
+message MsgVaultIBCTransferResponse {
+  uint64 sequence = 1;
+}

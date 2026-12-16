@@ -742,6 +742,7 @@ func StructsKeeper(t testing.TB) (keeper.Keeper, sdk.Context) {
 		log.NewNopLogger(),
 		authority.String(),
 		nil,
+		nil,
 		mockBankKeeper,
 		mockStakingKeeper,
 		mockAccountKeeper,

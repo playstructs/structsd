@@ -27,9 +27,18 @@ func (k msgServer) PlayerSend(goCtx context.Context, msg *types.MsgPlayerSend) (
 
     // A vault is an asset source, never a signing identity. Resolve its live
     // owner before applying the same token-key ceiling as other vault spends.
-    if ownerID, found := k.GetVaultOwner(ctx, fromAcc); found {
+    // A first IBC deposit can predate the reverse index. Accept an explicit
+    // owner only when its derived vault is exactly the requested source.
+    ownerID := msg.FromOwnerId
+    if ownerID == "" {
+        ownerID, _ = k.GetVaultOwner(ctx, fromAcc)
+    }
+    if ownerID != "" {
         vault, err := cc.GetVault(ownerID)
         if err != nil { return emptyResponse, err }
+        if !vault.Address().Equals(fromAcc) {
+            return emptyResponse, types.NewAddressValidationError(msg.FromAddress, "vault_owner_mismatch")
+        }
         if err := vault.CanUseBy(callingPlayer, types.PermTokenTransfer); err != nil {
             return emptyResponse, err
         }
@@ -56,6 +65,12 @@ func (k msgServer) PlayerSend(goCtx context.Context, msg *types.MsgPlayerSend) (
 
     if amountError := k.requireSendableAmount(ctx, msg.Amount); amountError != nil {
         return emptyResponse, amountError
+    }
+
+    if msg.FromOwnerId != "" {
+        if _, err := cc.EnsureVaults(ownerID); err != nil {
+            return emptyResponse, err
+        }
     }
 
     // Transfer

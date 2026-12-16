@@ -75,7 +75,7 @@ func (app *App) registerIBCModules() {
 		app.IBCKeeper.ChannelKeeper,
 		app.MsgServiceRouter(),
 		app.AccountKeeper,
-		app.BankKeeper,
+		transferBank{BankKeeper: app.BankKeeper},
 		authority,
 	)
 

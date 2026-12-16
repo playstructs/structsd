@@ -1,5 +1,28 @@
 # Structs integration tests
 
+## Local two-chain IBC transfers
+
+Run the [two-chain test](../app/ibc_two_chain_test.go) from the repository root.
+
+```sh
+go test -mod=readonly ./app -run '^TestIBCTwoChain$' -count=1 -v
+go test -mod=readonly ./app ./cmd/structsd/cmd -run '^TestIBC' -count=1 -v
+```
+
+Both are part of `make test`. The first starts two independent in-memory
+Structs applications with temporary homes and separate validators. IBC-Go's
+in-process relayer opens Tendermint clients, a connection and an unordered
+ICS-20 channel, and relays packets, acknowledgements and timeout proofs.
+The counterparty uses a test-only copy of the SDK transfer keeper with
+ordinary bank policy to originate foreign coins. The Structs side uses
+production wiring and signed transfers. This exercises local consensus
+state and proof verification without external RPC, a relayer daemon,
+live keys or public networks.
+
+The second command adds asset restrictions, signing and permission failures,
+transaction rollback, first-use vault withdrawals, address sweep gas,
+IBC v2 rejection and offline AutoCLI transaction generation.
+
 ## Focused v0.23.0 to v0.24.0 upgrade rehearsal
 
 Run from the repository root with the v0.23.0 tag, Python 3.11+ and free

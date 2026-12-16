@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	Msg_VaultSend_FullMethodName                                     = "/structs.structs.Msg/VaultSend"
+	Msg_VaultIBCTransfer_FullMethodName                              = "/structs.structs.Msg/VaultIBCTransfer"
 	Msg_GuildUpdateRankPurchase_FullMethodName                       = "/structs.structs.Msg/GuildUpdateRankPurchase"
 	Msg_GuildRankPurchase_FullMethodName                             = "/structs.structs.Msg/GuildRankPurchase"
 	Msg_GuildMembershipJoinByRankPurchase_FullMethodName             = "/structs.structs.Msg/GuildMembershipJoinByRankPurchase"
@@ -130,6 +131,7 @@ const (
 // Msg defines the Msg service.
 type MsgClient interface {
 	VaultSend(ctx context.Context, in *MsgVaultSend, opts ...grpc.CallOption) (*MsgVaultSendResponse, error)
+	VaultIBCTransfer(ctx context.Context, in *MsgVaultIBCTransfer, opts ...grpc.CallOption) (*MsgVaultIBCTransferResponse, error)
 	GuildUpdateRankPurchase(ctx context.Context, in *MsgGuildUpdateRankPurchase, opts ...grpc.CallOption) (*MsgGuildUpdateResponse, error)
 	GuildRankPurchase(ctx context.Context, in *MsgGuildRankPurchase, opts ...grpc.CallOption) (*MsgGuildRankPurchaseResponse, error)
 	GuildMembershipJoinByRankPurchase(ctx context.Context, in *MsgGuildMembershipJoinByRankPurchase, opts ...grpc.CallOption) (*MsgGuildRankPurchaseResponse, error)
@@ -247,6 +249,16 @@ func (c *msgClient) VaultSend(ctx context.Context, in *MsgVaultSend, opts ...grp
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(MsgVaultSendResponse)
 	err := c.cc.Invoke(ctx, Msg_VaultSend_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) VaultIBCTransfer(ctx context.Context, in *MsgVaultIBCTransfer, opts ...grpc.CallOption) (*MsgVaultIBCTransferResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MsgVaultIBCTransferResponse)
+	err := c.cc.Invoke(ctx, Msg_VaultIBCTransfer_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1270,6 +1282,7 @@ func (c *msgClient) SubstationPlayerMigrate(ctx context.Context, in *MsgSubstati
 // Msg defines the Msg service.
 type MsgServer interface {
 	VaultSend(context.Context, *MsgVaultSend) (*MsgVaultSendResponse, error)
+	VaultIBCTransfer(context.Context, *MsgVaultIBCTransfer) (*MsgVaultIBCTransferResponse, error)
 	GuildUpdateRankPurchase(context.Context, *MsgGuildUpdateRankPurchase) (*MsgGuildUpdateResponse, error)
 	GuildRankPurchase(context.Context, *MsgGuildRankPurchase) (*MsgGuildRankPurchaseResponse, error)
 	GuildMembershipJoinByRankPurchase(context.Context, *MsgGuildMembershipJoinByRankPurchase) (*MsgGuildRankPurchaseResponse, error)
@@ -1385,6 +1398,9 @@ type UnimplementedMsgServer struct{}
 
 func (UnimplementedMsgServer) VaultSend(context.Context, *MsgVaultSend) (*MsgVaultSendResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method VaultSend not implemented")
+}
+func (UnimplementedMsgServer) VaultIBCTransfer(context.Context, *MsgVaultIBCTransfer) (*MsgVaultIBCTransferResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method VaultIBCTransfer not implemented")
 }
 func (UnimplementedMsgServer) GuildUpdateRankPurchase(context.Context, *MsgGuildUpdateRankPurchase) (*MsgGuildUpdateResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GuildUpdateRankPurchase not implemented")
@@ -1724,6 +1740,24 @@ func _Msg_VaultSend_Handler(srv interface{}, ctx context.Context, dec func(inter
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(MsgServer).VaultSend(ctx, req.(*MsgVaultSend))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_VaultIBCTransfer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgVaultIBCTransfer)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).VaultIBCTransfer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Msg_VaultIBCTransfer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).VaultIBCTransfer(ctx, req.(*MsgVaultIBCTransfer))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -3556,6 +3590,10 @@ var Msg_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "VaultSend",
 			Handler:    _Msg_VaultSend_Handler,
+		},
+		{
+			MethodName: "VaultIBCTransfer",
+			Handler:    _Msg_VaultIBCTransfer_Handler,
 		},
 		{
 			MethodName: "GuildUpdateRankPurchase",
