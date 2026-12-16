@@ -3,7 +3,6 @@ package ibcpolicy
 import (
 	"bytes"
 	"fmt"
-	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	clientkeeper "github.com/cosmos/ibc-go/v10/modules/core/02-client/keeper"
@@ -12,89 +11,113 @@ import (
 	ibctm "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint"
 )
 
-// ClientRecovery is one reviewed substitution, written into a release. Governance
-// cannot do this: ibc-go lets a substitute follow a different chain from the
-// client it replaces, and whatever chain an existing channel trusts can release
-// that channel's escrow.
+// ClientRecovery is one reviewed recovery, written into a release. It names the
+// expired client and the counterparty block it should trust next. Reviewers read
+// that block from their own nodes of the counterparty.
 //
-// A chain ID is only a name, which anybody can reuse. Reviewed is what identifies
-// the chain. It is a block header the reviewers read from their own node of the
-// counterparty. A light client accepts a later header only when the validators it
-// already trusts signed it, so a substitute holding that header follows that chain.
+// It deliberately names no substitute client. Whoever creates a client chooses
+// the validators it starts from, so one that holds the reviewed block can still
+// hold a forged later one: start it from a set mixing real validators with your
+// own key, let it accept the real block, then sign another yourself. ibc-go would
+// copy that forgery, because it installs a substitute's latest state. Proof that a
+// client holds a block is not proof of which chain it follows.
 type ClientRecovery struct {
-	Subject    string // The stopped client the channel uses
-	Substitute string // The new client for the same chain
+	Subject    string
 	ChainID    string
-
-	ReviewedHeight clienttypes.Height
-	Reviewed       ibctm.ConsensusState
-	TrustingPeriod time.Duration // The channel keeps the substitute's
-
-	// A frozen client means its chain signed conflicting blocks. Set this only
-	// after establishing which fork is canonical.
-	AllowFrozen bool
+	Height     clienttypes.Height
+	Checkpoint ibctm.ConsensusState
 }
 
-// RecoverClients applies reviewed recoveries from an upgrade handler. It never
-// fails the upgrade. Strangers can update, freeze or abandon a substitute after
-// the release is built, so an error here would hand them a way to halt the chain.
-// A recovery that no longer matches its review changes nothing and emits
-// ibc_client_recovery with applied=false. The client stays stopped.
+// refusal carries a stable code for operators beside the detail.
+type refusal struct{ code, detail string }
+
+func (r refusal) Error() string { return r.code + ": " + r.detail }
+
+func refuse(code, format string, args ...any) error {
+	return refusal{code, fmt.Sprintf(format, args...)}
+}
+
+// RecoverClients applies reviewed recoveries from an upgrade handler. Each builds
+// its substitute from the checkpoint and consumes it in the same cached step, so
+// nothing exists beforehand for a stranger to alter, advance or freeze.
+//
+// It never fails the upgrade. The checkpoint can expire before a delayed upgrade
+// runs, and an error would halt the chain over a client that can stay stopped. A
+// refused recovery changes nothing. Both outcomes emit ibc_client_recovery.
 func RecoverClients(ctx sdk.Context, k *clientkeeper.Keeper, recoveries ...ClientRecovery) {
 	for _, r := range recoveries {
 		cached, commit := ctx.CacheContext()
-		err := r.apply(cached, k)
-		reason := ""
+		substitute, err := r.apply(cached, k)
+		code, detail := "", ""
 		if err == nil {
 			commit()
-			ctx.Logger().Info("IBC client recovered", "subject", r.Subject, "substitute", r.Substitute)
+			ctx.Logger().Info("IBC client recovered", "subject", r.Subject, "height", r.Height)
 		} else {
-			reason = err.Error()
-			ctx.Logger().Error("IBC client not recovered", "subject", r.Subject, "substitute", r.Substitute, "error", err)
+			code, detail, substitute = "refused", err.Error(), ""
+			if known, ok := err.(refusal); ok {
+				code, detail = known.code, known.detail
+			}
+			ctx.Logger().Error("IBC client not recovered", "subject", r.Subject, "reason", code, "detail", detail)
 		}
 		ctx.EventManager().EmitEvent(sdk.NewEvent("ibc_client_recovery",
 			sdk.NewAttribute("subject", r.Subject),
-			sdk.NewAttribute("substitute", r.Substitute),
+			sdk.NewAttribute("substitute", substitute),
+			sdk.NewAttribute("height", r.Height.String()),
 			sdk.NewAttribute("applied", fmt.Sprint(err == nil)),
-			sdk.NewAttribute("reason", reason),
+			sdk.NewAttribute("reason", code),
+			sdk.NewAttribute("detail", detail),
 		))
 	}
 }
 
-func (r ClientRecovery) apply(ctx sdk.Context, k *clientkeeper.Keeper) error {
+func (r ClientRecovery) apply(ctx sdk.Context, k *clientkeeper.Keeper) (string, error) {
 	if k == nil {
-		return fmt.Errorf("missing IBC client keeper")
+		return "", refuse("missing_keeper", "no IBC client keeper")
 	}
-	if r.ChainID == "" || r.ReviewedHeight.IsZero() || len(r.Reviewed.Root.Hash) == 0 || len(r.Reviewed.NextValidatorsHash) == 0 || r.Reviewed.Timestamp.IsZero() {
-		return fmt.Errorf("incomplete review")
+	c := r.Checkpoint
+	if r.ChainID == "" || r.Height.IsZero() || len(c.Root.Hash) == 0 || len(c.NextValidatorsHash) == 0 || c.Timestamp.IsZero() {
+		return "", refuse("incomplete_review", "every checkpoint field is required")
 	}
-	for _, id := range []string{r.Subject, r.Substitute} {
-		state, found := k.GetClientState(ctx, id)
-		client, ok := state.(*ibctm.ClientState)
-		if !found || !ok {
-			return fmt.Errorf("%s is not a Tendermint client", id)
-		}
-		if client.ChainId != r.ChainID {
-			return fmt.Errorf("%s follows %s, not %s", id, client.ChainId, r.ChainID)
-		}
-		if id == r.Substitute && client.TrustingPeriod != r.TrustingPeriod {
-			return fmt.Errorf("%s has trusting period %s, not the reviewed %s", id, client.TrustingPeriod, r.TrustingPeriod)
-		}
-	}
-	status := k.GetClientStatus(ctx, r.Subject)
-	if status != exported.Expired && !(status == exported.Frozen && r.AllowFrozen) {
-		return fmt.Errorf("%s is %s", r.Subject, status)
-	}
-	state, _ := k.GetClientConsensusState(ctx, r.Substitute, r.ReviewedHeight)
-	header, ok := state.(*ibctm.ConsensusState)
+	state, _ := k.GetClientState(ctx, r.Subject)
+	subject, ok := state.(*ibctm.ClientState)
 	if !ok {
-		return fmt.Errorf("%s does not hold the reviewed header %s", r.Substitute, r.ReviewedHeight)
+		return "", refuse("unknown_client", "%s is not a Tendermint client", r.Subject)
 	}
-	if !header.Timestamp.Equal(r.Reviewed.Timestamp) || !bytes.Equal(header.Root.Hash, r.Reviewed.Root.Hash) ||
-		!bytes.Equal(header.NextValidatorsHash, r.Reviewed.NextValidatorsHash) {
-		return fmt.Errorf("%s holds a different header at %s", r.Substitute, r.ReviewedHeight)
+	if subject.ChainId != r.ChainID {
+		return "", refuse("wrong_chain", "%s follows %s, not %s", r.Subject, subject.ChainId, r.ChainID)
 	}
-	// ibc-go checks the remaining parameters, that the substitute is active and
-	// that it is ahead of the subject.
-	return k.RecoverClient(ctx, r.Subject, r.Substitute)
+	// Frozen takes precedence over expired. Its chain signed conflicting blocks,
+	// and recovery would leave the disputed states stored and usable for proofs.
+	if status := k.GetClientStatus(ctx, r.Subject); status != exported.Expired {
+		return "", refuse("not_expired", "%s is %s", r.Subject, status)
+	}
+	if c.Timestamp.After(ctx.BlockTime()) {
+		return "", refuse("checkpoint_in_future", "%s is after %s", c.Timestamp, ctx.BlockTime())
+	}
+	if subject.IsExpired(c.Timestamp, ctx.BlockTime()) {
+		return "", refuse("checkpoint_expired", "%s is outside the %s trusting period", c.Timestamp, subject.TrustingPeriod)
+	}
+
+	// Every other parameter comes from the client the channel already trusted.
+	next := *subject
+	next.LatestHeight = r.Height
+	substitute, err := k.CreateClient(ctx, exported.Tendermint, k.Codec().MustMarshal(&next), k.Codec().MustMarshal(&c))
+	if err != nil {
+		return "", refuse("checkpoint_refused", "%s", err)
+	}
+	if err := k.RecoverClient(ctx, r.Subject, substitute); err != nil {
+		return "", refuse("recovery_refused", "%s", err)
+	}
+
+	// Commit only if the channel's client is exactly what was approved.
+	state, _ = k.GetClientState(ctx, r.Subject)
+	installed, ok := state.(*ibctm.ClientState)
+	consensus, _ := k.GetClientConsensusState(ctx, r.Subject, r.Height)
+	header, held := consensus.(*ibctm.ConsensusState)
+	if !ok || !held || !installed.LatestHeight.EQ(r.Height) || installed.ChainId != r.ChainID || installed.TrustingPeriod != subject.TrustingPeriod ||
+		!header.Timestamp.Equal(c.Timestamp) || !bytes.Equal(header.Root.Hash, c.Root.Hash) || !bytes.Equal(header.NextValidatorsHash, c.NextValidatorsHash) ||
+		k.GetClientStatus(ctx, r.Subject) != exported.Active {
+		return "", refuse("unexpected_result", "%s does not hold exactly the checkpoint", r.Subject)
+	}
+	return substitute, nil
 }

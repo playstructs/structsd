@@ -27,7 +27,7 @@ type Keepers struct {
 	StakingKeeper  *stakingkeeper.Keeper
 	DistrKeeper    distrkeeper.Keeper
 	ICAHostKeeper  icahostkeeper.Keeper
-	// For ibcpolicy.RecoverClients. Never substitute a client without its checks.
+	// For ibcpolicy.RecoverClients. Never call RecoverClient on it directly.
 	IBCClientKeeper *clientkeeper.Keeper
 }
 

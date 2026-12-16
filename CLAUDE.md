@@ -508,9 +508,11 @@ BeginBlock, so refusing a transfer from the collector to distribution would halt
 **Governance is an allowlist, and an emergency control must fail open for refunds.**
 `checkProposalAction` in `app/governance.go` admits signaling, upgrades and the IBC pause at
 submission and again at execution. Other parameters and client substitution require a reviewed
-release. Substitute a client only through `ibcpolicy.RecoverClients`, which pins a counterparty
-header because a chain ID proves nothing. It reports a mismatch instead of returning it, since
-strangers can change the substitute after review and an upgrade handler's error halts the chain.
+release. Recover a client only through `ibcpolicy.RecoverClients`, which builds the substitute from a
+reviewed counterparty block and consumes it in one step. Never accept a substitute that already
+exists: holding a genuine block does not prove which chain a client follows, because its creator
+chose the validators it started from and can have it accept a forged newer block that ibc-go then
+installs. Report a refusal instead of returning it, since an upgrade handler's error halts the chain.
 Only a vote can pause or resume the messages in `app/ibcpolicy`. The upgrade removes
 legacy circuit grants and out-of-scope pauses. Genesis rejects them. Keep
 `MsgAuthorizeCircuitBreaker` denied so that no account gets control over other people's transfers.
