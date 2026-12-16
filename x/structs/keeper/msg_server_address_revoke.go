@@ -61,11 +61,9 @@ func (k msgServer) AddressRevoke(goCtx context.Context, msg *types.MsgAddressRev
         return emptyResponse, err
     }
 
-    // Get Balance
-    balances := k.bankKeeper.SpendableCoins(ctx, oldAcc)
-
-    // Transfer
-    err = k.bankKeeper.SendCoins(ctx, oldAcc, vaultAcc, balances)
+    // Transfer, bounded so that unsolicited IBC vouchers cannot price this out
+    // of the free gas cap. Anything past the bound stays at the address.
+    err = k.sweepAddress(ctx, oldAcc, vaultAcc)
     if err != nil {
         return emptyResponse, err
     }

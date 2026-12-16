@@ -492,6 +492,29 @@ bank state during both the upgrade and genesis import.
 `x/structs/keeper/guild_bank_holder_test.go` and `app/guild_bank_send_restriction_test.go` cover the
 policy and the full guild-denominated agreement lifecycle.
 
+**A stranger chooses how many denominations an account holds, so never enumerate them all.** IBC
+lets anyone mint worthless vouchers and send them to any address, and a free Structs message has a
+20M ceiling, so `SpendableCoins` or `GetAllBalances` on a path somebody needs is a switch for
+turning that path off. Revocation is the case that matters: the response to a compromised key may
+not be blockable. Sweeps go through `sweepableCoins`, which names the denominations that must move
+and reads at most `MaxSweepDenoms` others. It reads them in reverse because the bank orders by
+denomination and `ibc/` sorts ahead of `ualpha` and `uguild.`, so a forward page would fill with
+junk and strand guild tokens. Bounding our own loops is not enough, because staking settles rewards
+for every denomination a validator was ever paid in. `VoucherSendRestriction` therefore keeps
+vouchers out of fees, distribution and provider pools. Its exemption for the fee collector paying
+distribution is load-bearing: distribution empties the collector in BeginBlock, and refusing that
+would halt the chain. `app/ibc_balances_test.go` covers both halves.
+
+**Governance is an allowlist, and an emergency control must fail open for refunds.**
+`checkProposalAction` in `app/governance.go` admits signaling, upgrades, IBC client recovery and the
+IBC pause, at submission and again at execution, and denies everything else by default. Other
+parameters change only with a release. The pause is the circuit breaker cut down to
+`pausableMessages`, and only a vote can use it. `MsgAuthorizeCircuitBreaker` stays denied on purpose,
+so that no account can be handed a switch over other people's transfers. Never add an
+acknowledgement, timeout or client update to that map, since pausing one strands packets in flight
+instead of refunding them. Native exports are limited to `ualpha` by `transferBank` in
+`app/ibc_transfer.go`. `app/governance_test.go` and `app/ibc_recovery_test.go` hold the policy.
+
 **Guild creation has one paid path.** The signing player is the founder and pays from
 its vault with `PermPlay | PermTokenTransfer`. The configured founding payment burns one
 Alpha and deposits one Alpha as backing, then mints one guild token into the new guild's
@@ -658,8 +681,9 @@ Finish nested staking work before loading dependent outer caches, because a nest
 commit cannot refresh another CurrentContext's already-loaded state.
 
 The diversity maximum and target change only through genesis or a coordinated
-upgrade that rebuilds owner portfolios. Normal parameter updates may change cap
-settings but must reject diversity changes. A deposit can lower an owner's total
+upgrade that rebuilds owner portfolios. `MsgUpdateParams` must reject diversity
+changes, and governance can no longer reach it at all, so cap settings also change
+only with a release. A deposit can lower an owner's total
 power by concentrating its portfolio; apply that decrease and ordinary GridCascade.
 Do not add a monotonic-power exception. Live readiness discounts stale base power
 and excess bonus during bounded repair; a read does not mint newly available power.

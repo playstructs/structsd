@@ -313,8 +313,11 @@ func (cache *ProviderCache) WithdrawBalanceAndCommit(destinationAddress string) 
     }
 
     // Now handle the value available in the Earnings pool
-    // Get Balance
-    earningsBalances := cache.CC.k.bankKeeper.SpendableCoins(cache.CC.ctx, cache.GetEarningsPoolLocation())
+    // Get Balance, bounded so that dust cannot make a withdrawal unaffordable.
+    earningsBalances, err := cache.CC.k.sweepableCoins(cache.CC.ctx, cache.GetEarningsPoolLocation(), cache.GetRate().Denom, "ualpha")
+    if err != nil {
+        return err
+    }
     // SendCoins does not enforce governance's per-denom send-enabled policy.
     // Check the complete payout, including non-rate assets donated to the pool.
     // An empty withdrawal remains a valid settlement-only operation.
@@ -383,8 +386,17 @@ func (cache *ProviderCache) drainPoolsToOwner() error {
     collateralPool := cache.GetCollateralPoolLocation()
     earningsPool := cache.GetEarningsPoolLocation()
 
-    collateral := cache.CC.k.bankKeeper.SpendableCoins(cache.CC.ctx, collateralPool)
-    earnings := cache.CC.k.bankKeeper.SpendableCoins(cache.CC.ctx, earningsPool)
+    // Bounded like every sweep. VoucherSendRestriction keeps stray vouchers
+    // out, so in practice the limit is never what decides what is left behind.
+    rate := cache.GetRate().Denom
+    collateral, err := cache.CC.k.sweepableCoins(cache.CC.ctx, collateralPool, rate, "ualpha")
+    if err != nil {
+        return err
+    }
+    earnings, err := cache.CC.k.sweepableCoins(cache.CC.ctx, earningsPool, rate, "ualpha")
+    if err != nil {
+        return err
+    }
     if collateral.IsZero() && earnings.IsZero() {
         return nil
     }

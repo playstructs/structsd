@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -219,6 +220,26 @@ func (m *MockBankKeeper) GetBalance(ctx context.Context, addr sdk.AccAddress, de
 
 func (m *MockBankKeeper) GetAllBalances(ctx context.Context, addr sdk.AccAddress) sdk.Coins {
 	return m.SpendableCoins(ctx, addr)
+}
+
+// AllBalances honours only what the keeper asks for: a limit, in either order.
+func (m *MockBankKeeper) AllBalances(ctx context.Context, req *banktypes.QueryAllBalancesRequest) (*banktypes.QueryAllBalancesResponse, error) {
+	addr, err := sdk.AccAddressFromBech32(req.Address)
+	if err != nil {
+		return nil, err
+	}
+	coins := append(sdk.Coins{}, m.SpendableCoins(ctx, addr)...).Sort()
+	if req.Pagination != nil && req.Pagination.Reverse {
+		slices.Reverse(coins)
+	}
+	if req.Pagination != nil && uint64(len(coins)) > req.Pagination.Limit {
+		coins = coins[:req.Pagination.Limit]
+	}
+	return &banktypes.QueryAllBalancesResponse{Balances: coins}, nil
+}
+
+func (m *MockBankKeeper) LockedCoins(context.Context, sdk.AccAddress) sdk.Coins {
+	return sdk.Coins{}
 }
 
 func (m *MockBankKeeper) SpendableCoin(ctx context.Context, addr sdk.AccAddress, denom string) sdk.Coin {
