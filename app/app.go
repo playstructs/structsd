@@ -390,19 +390,24 @@ func (app *App) setAnteHandler(txConfig client.TxConfig, appOpts servertypes.App
 	app.SetAnteHandler(anteHandler)
 }
 
+func (app *App) upgradeKeepers() *upgrades.Keepers {
+	return &upgrades.Keepers{
+		CircuitKeeper:   &app.CircuitBreakerKeeper,
+		UpgradeKeeper:   app.UpgradeKeeper,
+		StructsKeeper:   app.StructsKeeper,
+		AccountKeeper:   app.AccountKeeper,
+		BankKeeper:      app.BankKeeper,
+		StakingKeeper:   app.StakingKeeper,
+		DistrKeeper:     app.DistrKeeper,
+		ICAHostKeeper:   app.ICAHostKeeper,
+		IBCClientKeeper: app.IBCKeeper.ClientKeeper,
+	}
+}
+
 // RegisterUpgradeHandlers registers all upgrade handlers for named on-chain upgrades
 // and configures the store loader for any pending upgrade that requires store key changes.
 func (app *App) RegisterUpgradeHandlers() {
-	upgradeKeepers := &upgrades.Keepers{
-		CircuitKeeper: &app.CircuitBreakerKeeper,
-		UpgradeKeeper: app.UpgradeKeeper,
-		StructsKeeper: app.StructsKeeper,
-		AccountKeeper: app.AccountKeeper,
-		BankKeeper:    app.BankKeeper,
-		StakingKeeper: app.StakingKeeper,
-		DistrKeeper:   app.DistrKeeper,
-		ICAHostKeeper: app.ICAHostKeeper,
-	}
+	upgradeKeepers := app.upgradeKeepers()
 
 	upgradesList := []upgrades.Upgrade{
 		v0_16_0.NewUpgrade(),

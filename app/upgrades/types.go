@@ -11,6 +11,7 @@ import (
 	bankkeeper "github.com/cosmos/cosmos-sdk/x/bank/keeper"
 	distrkeeper "github.com/cosmos/cosmos-sdk/x/distribution/keeper"
 	stakingkeeper "github.com/cosmos/cosmos-sdk/x/staking/keeper"
+	clientkeeper "github.com/cosmos/ibc-go/v10/modules/core/02-client/keeper"
 	icahostkeeper "github.com/cosmos/ibc-go/v10/modules/apps/27-interchain-accounts/host/keeper"
 
 	structsmodulekeeper "structs/x/structs/keeper"
@@ -26,6 +27,8 @@ type Keepers struct {
 	StakingKeeper  *stakingkeeper.Keeper
 	DistrKeeper    distrkeeper.Keeper
 	ICAHostKeeper  icahostkeeper.Keeper
+	// For ibcpolicy.RecoverClients. Never substitute a client without its checks.
+	IBCClientKeeper *clientkeeper.Keeper
 }
 
 // Upgrade defines an on-chain upgrade with its name, handler factory,

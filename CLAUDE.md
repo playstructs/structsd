@@ -508,7 +508,10 @@ BeginBlock, so refusing a transfer from the collector to distribution would halt
 **Governance is an allowlist, and an emergency control must fail open for refunds.**
 `checkProposalAction` in `app/governance.go` admits signaling, upgrades and the IBC pause at
 submission and again at execution. Other parameters and client substitution require a reviewed
-release. Only a vote can pause or resume the messages in `app/ibcpolicy`. The upgrade removes
+release. Substitute a client only through `ibcpolicy.RecoverClients`, which pins a counterparty
+header because a chain ID proves nothing. It reports a mismatch instead of returning it, since
+strangers can change the substitute after review and an upgrade handler's error halts the chain.
+Only a vote can pause or resume the messages in `app/ibcpolicy`. The upgrade removes
 legacy circuit grants and out-of-scope pauses. Genesis rejects them. Keep
 `MsgAuthorizeCircuitBreaker` denied so that no account gets control over other people's transfers.
 Pausing acknowledgements, timeouts or client updates would strand packets in flight.
