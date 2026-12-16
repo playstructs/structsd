@@ -509,7 +509,9 @@ BeginBlock, so refusing a transfer from the collector to distribution would halt
 `checkProposalAction` in `app/governance.go` admits signaling, upgrades and the IBC pause at
 submission and again at execution. Other parameters and client substitution require a reviewed
 release. Recover a client only through `ibcpolicy.RecoverClients`, which builds the substitute from a
-reviewed counterparty block and consumes it in one step. Never accept a substitute that already
+reviewed counterparty block and uses it in one step. Bind the review to both chain IDs, verify
+the 32-byte application hash and reserve time for the first update with `MinTrustRemaining`.
+The substitute persists after success. Keep relaying on the original client. Never accept a substitute that already
 exists: holding a genuine block does not prove which chain a client follows, because its creator
 chose the validators it started from and can have it accept a forged newer block that ibc-go then
 installs. Report a refusal instead of returning it, since an upgrade handler's error halts the chain.

@@ -1,0 +1,50 @@
+// Compiled only through the rehearsal overlay. No runtime checkpoint input.
+package app
+
+import (
+	"context"
+	"encoding/hex"
+	"time"
+
+	upgradetypes "cosmossdk.io/x/upgrade/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+	"github.com/cosmos/cosmos-sdk/types/module"
+	clienttypes "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
+	commitment "github.com/cosmos/ibc-go/v10/modules/core/23-commitment/types"
+	ibctm "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint"
+
+	"structs/app/ibcpolicy"
+)
+
+func (app *App) registerLocalRecovery() {
+	keepers := app.upgradeKeepers()
+	reviews := map[string]ibcpolicy.ClientRecovery{
+		// CHECKPOINTS
+	}
+	app.UpgradeKeeper.SetUpgradeHandler("local-ibc-recovery", func(ctx context.Context, _ upgradetypes.Plan, vm module.VersionMap) (module.VersionMap, error) {
+		block := sdk.UnwrapSDKContext(ctx)
+		ibcpolicy.RecoverClients(block, keepers.IBCClientKeeper, reviews[block.ChainID()])
+		return vm, nil
+	})
+}
+
+func reviewedBlock(local, remote string, revision, height uint64, timestamp, root, validators string) ibcpolicy.ClientRecovery {
+	t, err := time.Parse(time.RFC3339Nano, timestamp)
+	if err != nil {
+		panic(err)
+	}
+	hash := func(value string) []byte {
+		b, err := hex.DecodeString(value)
+		if err != nil {
+			panic(err)
+		}
+		return b
+	}
+	return ibcpolicy.ClientRecovery{
+		LocalChainID: local, Subject: "07-tendermint-0", ChainID: remote,
+		Height: clienttypes.NewHeight(revision, height), MinTrustRemaining: 30 * time.Second,
+		Checkpoint: ibctm.ConsensusState{
+			Timestamp: t, Root: commitment.NewMerkleRoot(hash(root)), NextValidatorsHash: hash(validators),
+		},
+	}
+}

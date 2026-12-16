@@ -2,7 +2,9 @@ package ibcpolicy
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
+	"time"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	clientkeeper "github.com/cosmos/ibc-go/v10/modules/core/02-client/keeper"
@@ -22,10 +24,13 @@ import (
 // copy that forgery, because it installs a substitute's latest state. Proof that a
 // client holds a block is not proof of which chain it follows.
 type ClientRecovery struct {
-	Subject    string
-	ChainID    string
-	Height     clienttypes.Height
-	Checkpoint ibctm.ConsensusState
+	LocalChainID string
+	Subject      string
+	ChainID      string // Counterparty chain ID.
+	Height       clienttypes.Height
+	Checkpoint   ibctm.ConsensusState
+	// The release must reserve time for the relayer's first update.
+	MinTrustRemaining time.Duration
 }
 
 // refusal carries a stable code for operators beside the detail.
@@ -38,8 +43,8 @@ func refuse(code, format string, args ...any) error {
 }
 
 // RecoverClients applies reviewed recoveries from an upgrade handler. Each builds
-// its substitute from the checkpoint and consumes it in the same cached step, so
-// nothing exists beforehand for a stranger to alter, advance or freeze.
+// its substitute from the checkpoint and uses it in the same cached step.
+// On success both clients persist. The channel keeps using the subject.
 //
 // It never fails the upgrade. The checkpoint can expire before a delayed upgrade
 // runs, and an error would halt the chain over a client that can stay stopped. A
@@ -60,6 +65,8 @@ func RecoverClients(ctx sdk.Context, k *clientkeeper.Keeper, recoveries ...Clien
 			ctx.Logger().Error("IBC client not recovered", "subject", r.Subject, "reason", code, "detail", detail)
 		}
 		ctx.EventManager().EmitEvent(sdk.NewEvent("ibc_client_recovery",
+			sdk.NewAttribute("local_chain_id", r.LocalChainID),
+			sdk.NewAttribute("chain_id", r.ChainID),
 			sdk.NewAttribute("subject", r.Subject),
 			sdk.NewAttribute("substitute", substitute),
 			sdk.NewAttribute("height", r.Height.String()),
@@ -75,8 +82,15 @@ func (r ClientRecovery) apply(ctx sdk.Context, k *clientkeeper.Keeper) (string, 
 		return "", refuse("missing_keeper", "no IBC client keeper")
 	}
 	c := r.Checkpoint
-	if r.ChainID == "" || r.Height.IsZero() || len(c.Root.Hash) == 0 || len(c.NextValidatorsHash) == 0 || c.Timestamp.IsZero() {
+	if r.LocalChainID == "" || r.Subject == "" || r.ChainID == "" || r.Height.IsZero() || len(c.Root.Hash) == 0 || len(c.NextValidatorsHash) == 0 || c.Timestamp.IsZero() {
 		return "", refuse("incomplete_review", "every checkpoint field is required")
+	}
+	if r.LocalChainID != ctx.ChainID() {
+		return "", refuse("wrong_local_chain", "review targets %s, running on %s", r.LocalChainID, ctx.ChainID())
+	}
+	// ibc-go accepts any nonempty app hash. Supported counterparties use 32 bytes.
+	if len(c.Root.Hash) != sha256.Size {
+		return "", refuse("invalid_app_hash", "expected %d bytes, got %d", sha256.Size, len(c.Root.Hash))
 	}
 	state, _ := k.GetClientState(ctx, r.Subject)
 	subject, ok := state.(*ibctm.ClientState)
@@ -96,6 +110,12 @@ func (r ClientRecovery) apply(ctx sdk.Context, k *clientkeeper.Keeper) (string, 
 	}
 	if subject.IsExpired(c.Timestamp, ctx.BlockTime()) {
 		return "", refuse("checkpoint_expired", "%s is outside the %s trusting period", c.Timestamp, subject.TrustingPeriod)
+	}
+	if r.MinTrustRemaining <= 0 || r.MinTrustRemaining >= subject.TrustingPeriod {
+		return "", refuse("invalid_trust_margin", "margin must be positive and less than %s", subject.TrustingPeriod)
+	}
+	if remaining := c.Timestamp.Add(subject.TrustingPeriod).Sub(ctx.BlockTime()); remaining < r.MinTrustRemaining {
+		return "", refuse("insufficient_trust_remaining", "%s remains, require at least %s", remaining, r.MinTrustRemaining)
 	}
 
 	// Every other parameter comes from the client the channel already trusted.

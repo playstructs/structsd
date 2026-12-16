@@ -25,6 +25,84 @@ IBC v2 rejection, provider recovery, governance limits, paused refunds and
 offline AutoCLI transaction generation. The [release preflight](../docs/upgrades/v0.24.0.md#upgrade-preflight)
 checks historical vouchers, provider pools and circuit permissions in an offline export.
 
+### IBC recovery and persistent restarts
+
+```sh
+go test -mod=readonly ./app -run '^TestIBCClientRecovery' -count=1 -v
+go test -mod=readonly ./tools/ibc_monitor -count=1
+```
+
+The recovery suite exercises the scheduled handler in memory and on separate
+temporary GoLevelDB databases. It reopens the expired chain, reopens both
+applications after their respective upgrades and reopens both after the Alpha
+round trip. Each restart checks the commit height and hash. It checks the
+original and substitute clients, refund, packet commitment, escrow, supply and
+voucher burn. A separate restart verifies that a refused recovery completes
+the upgrade without persisting a substitute or consuming a client ID.
+The [operator check](../docs/upgrades/v0.24.0.md#monitor-both-ends-of-every-channel)
+uses an in-process gRPC service in tests. All are included in `make test`.
+
+### Native two-chain recovery with Hermes
+
+Run the [integration test](run_hermes_recovery.py) from the repository root
+with Python 3.11+, the repository Go toolchain and the [patched Hermes
+detector](../tools/hermes/README.md). Building it requires Rust, Cargo and
+protoc. The runner records the binary digest and version.
+
+```sh
+make build-hermes
+make test-ibc-recovery
+```
+
+The opt-in target defaults to `build/hermes/hermes`. Use
+`HERMES=/absolute/path/to/hermes` to qualify a replacement with the same
+detector telemetry. The target runs the monitor, signed evidence and Python
+tests first. It starts two native validators, runs Hermes commands and starts the actual
+Hermes daemon twice. Allow several minutes, including a two-minute expiry
+wait and two Go builds. Stop other native Structs nodes first. The runner
+checks loopback ports 37656, 37657, 39091, 38656, 38657 and 39092. It uses
+fresh homes and disposable keys and stops only its own processes.
+
+The first binary uses a Go overlay to reduce the minimum upgrade notice
+from 100,000 blocks to 10. Each proposal schedules 60 blocks ahead with a
+six-second voting period. Only the peer chain can originate the fixture
+denominations `uosmo` and `uatom`. The second overlay registers a
+[local handler](fixtures/hermes_recovery.go.tmpl) with the exact peer
+checkpoints compiled in. The release handler and public rules stay unchanged.
+Never deploy either fixture binary.
+
+1. Verify channel and client identities. Round-trip foreign vouchers through
+   the signing address and both vaults. Check prohibited exports and deliver
+   Alpha from all three sources.
+2. Stop relaying. Leave 11 `ualpha` pending from the player vault, observe
+   healthy, warning, critical and expired readings on each node, check for
+   stalled detector alerts while both clients are still active and require
+   an ordinary Hermes update to fail specifically because the client expired.
+3. Vote, halt and upgrade each chain. Check the recovery events and original
+   and substitute states against the reviewed headers. Require Hermes to
+   advance the original clients and the monitors to return to healthy.
+4. Relay the timeout, check the refund and run a second clearing pass. Send
+   fresh Alpha over the same channel, then return all vouchers to their
+   original owners. Restart both nodes again. Check balances, native supply,
+   voucher burn, escrow, commitments and stored consensus records.
+
+Find the result in `build/ibc-recovery/hermes-*/status.json`. The directory
+includes private test keys. Keep it local. For failures inspect `monitor.log`,
+`hermes.log`, the daemon logs and each node's logs and transaction receipts.
+An upgrade-needed halt on the scheduled block is expected. A checkpoint must
+still have 30 seconds of its 120-second trust period left at that block.
+If compiling or deployment takes too long, rerun with fresh homes and a
+warm Go cache. Never reuse an expired checkpoint.
+
+Both daemon runs must report successful history and live checks on both
+original clients, healthy heartbeats and verification of the latest trusted
+height. A disabled detector, empty log or successful packet relay alone fails
+the gate. The runner also compares retained consensus timestamps, roots and
+next-validator hashes against the peer's committed headers. Both local nodes
+are honest. The [signed evidence tests](../app/ibc_misbehaviour_test.go)
+use separate disposable in-process validators to exercise conflicting headers,
+invalid signatures, client freezing and refusal of frozen-client recovery.
+
 ## Focused v0.23.0 to v0.24.0 upgrade rehearsal
 
 Run from the repository root with the v0.23.0 tag, Python 3.11+ and free

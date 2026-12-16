@@ -22,32 +22,38 @@ import (
 )
 
 // reviewed reads the counterparty's own latest block, as a reviewer's node would.
-func reviewed(remote *ibctesting.TestChain, subject string) ibcpolicy.ClientRecovery {
+func reviewed(local, remote *ibctesting.TestChain, subject string) ibcpolicy.ClientRecovery {
 	header := remote.LatestCommittedHeader
 	return ibcpolicy.ClientRecovery{
-		Subject: subject, ChainID: remote.ChainID,
-		Height: header.GetHeight().(clienttypes.Height), Checkpoint: *header.ConsensusState(),
+		LocalChainID: local.ChainID, Subject: subject, ChainID: remote.ChainID,
+		MinTrustRemaining: 24 * time.Hour,
+		Height:            header.GetHeight().(clienttypes.Height), Checkpoint: *header.ConsensusState(),
 	}
 }
 
-// upgradeWith runs recoveries from a handler at a scheduled height, through
-// x/upgrade's PreBlocker and with the keepers real handlers receive.
-func upgradeWith(t *testing.T, chain *ibctesting.TestChain, recoveries ...ibcpolicy.ClientRecovery) {
+const recoveryUpgradeName = "recovery-rehearsal"
+
+func registerRecoveryHandler(t *testing.T, a ibcTestApp, recoveries ...ibcpolicy.ClientRecovery) {
 	t.Helper()
-	a := chain.App.(ibcTestApp)
-	const name = "recovery-rehearsal"
 	keepers := a.UpgradeKeepers()
 	require.NotNil(t, keepers.IBCClientKeeper)
-	height := chain.GetContext().BlockHeight() + 1
-	require.NoError(t, a.UpgradeKeeper.ScheduleUpgrade(chain.GetContext(), upgradetypes.Plan{Name: name, Height: height}))
-	chain.NextBlock()
-	// The new binary starts only once the old one has halted at the height.
-	a.UpgradeKeeper.SetUpgradeHandler(name, func(ctx context.Context, _ upgradetypes.Plan, vm module.VersionMap) (module.VersionMap, error) {
+	a.UpgradeKeeper.SetUpgradeHandler(recoveryUpgradeName, func(ctx context.Context, _ upgradetypes.Plan, vm module.VersionMap) (module.VersionMap, error) {
 		ibcpolicy.RecoverClients(sdk.UnwrapSDKContext(ctx), keepers.IBCClientKeeper, recoveries...)
 		return vm, nil
 	})
+}
+
+// upgradeWith runs recoveries through x/upgrade's PreBlocker using the keepers
+// real handlers receive.
+func upgradeWith(t *testing.T, chain *ibctesting.TestChain, recoveries ...ibcpolicy.ClientRecovery) {
+	t.Helper()
+	a := chain.App.(ibcTestApp)
+	height := chain.GetContext().BlockHeight() + 1
+	require.NoError(t, a.UpgradeKeeper.ScheduleUpgrade(chain.GetContext(), upgradetypes.Plan{Name: recoveryUpgradeName, Height: height}))
 	chain.NextBlock()
-	done, err := a.UpgradeKeeper.GetDoneHeight(chain.GetContext(), name)
+	registerRecoveryHandler(t, a, recoveries...)
+	chain.NextBlock()
+	done, err := a.UpgradeKeeper.GetDoneHeight(chain.GetContext(), recoveryUpgradeName)
 	require.NoError(t, err)
 	require.Equal(t, height, done, "the upgrade must complete whatever the recovery decides")
 }
@@ -80,7 +86,17 @@ func expiredPath(t *testing.T) (local, remote *ibctesting.TestChain, path *ibcte
 // flight. A release reopens the same channel, refunds the packet, and the Alpha
 // comes home over the path it left by.
 func TestIBCClientRecoveryByUpgrade(t *testing.T) {
-	coord := ibcTestCoordinator(t)
+	t.Run("memory", func(t *testing.T) {
+		runRecovery(t, ibcTestCoordinator(t), nil)
+	})
+	t.Run("leveldb_restart", func(t *testing.T) {
+		coord, restart := diskRecoveryCoordinator(t)
+		runRecovery(t, coord, restart)
+	})
+}
+
+func runRecovery(t *testing.T, coord *ibctesting.Coordinator, restart restartChain) {
+	t.Helper()
 	local, remote := coord.GetChain(ibctesting.GetChainID(1)), coord.GetChain(ibctesting.GetChainID(2))
 	path := ibctesting.NewTransferPath(local, remote)
 	path.Setup()
@@ -121,10 +137,27 @@ func TestIBCClientRecoveryByUpgrade(t *testing.T) {
 	require.NoError(t, local.SenderAccount.SetSequence(a.AccountKeeper.GetAccount(local.GetContext(), from).GetSequence()))
 
 	// The counterparty keeps moving between the review and the upgrade.
-	review := reviewed(remote, path.EndpointA.ClientID)
+	review := reviewed(local, remote, path.EndpointA.ClientID)
 	coord.CommitNBlocks(remote, 10)
+	seq := a.IBCKeeper.ClientKeeper.GetNextClientSequence(local.GetContext())
+	if restart != nil {
+		a = restart(local)
+		require.Equal(t, exported.Expired, a.IBCKeeper.ClientKeeper.GetClientStatus(local.GetContext(), review.Subject))
+		reconcile(7, 14)
+	}
 	upgradeWith(t, local, review)
+	if restart != nil {
+		a = restart(local, review)
+	}
 	k := a.IBCKeeper.ClientKeeper
+	substitute := clienttypes.FormatClientIdentifier(exported.Tendermint, seq)
+	require.Equal(t, seq+1, k.GetNextClientSequence(local.GetContext()))
+	require.Equal(t, review.Height, k.GetClientLatestHeight(local.GetContext(), substitute))
+	for _, id := range []string{review.Subject, substitute} {
+		state, found := k.GetClientConsensusState(local.GetContext(), id, review.Height)
+		require.True(t, found)
+		require.Equal(t, &review.Checkpoint, state)
+	}
 	require.Equal(t, exported.Active, k.GetClientStatus(local.GetContext(), path.EndpointA.ClientID))
 	require.Equal(t, review.Height, k.GetClientLatestHeight(local.GetContext(), path.EndpointA.ClientID), "exactly the reviewed block")
 	reconcile(7, 14)
@@ -133,11 +166,15 @@ func TestIBCClientRecoveryByUpgrade(t *testing.T) {
 	require.NoError(t, path.EndpointA.TimeoutPacket(inFlight))
 	reconcile(14, 7)
 	require.Empty(t, a.IBCKeeper.ChannelKeeper.GetPacketCommitment(local.GetContext(), tr.PortID, path.EndpointA.ChannelID, inFlight.Sequence))
-	_ = path.EndpointA.TimeoutPacket(inFlight) // A second timeout is a no-op.
+	require.NoError(t, path.EndpointA.TimeoutPacket(inFlight)) // A second timeout is a no-op.
 	reconcile(14, 7)
 
 	// The counterparty recovers its own client, here through the same checks.
-	upgradeWith(t, remote, reviewed(local, path.EndpointB.ClientID))
+	remoteReview := reviewed(remote, local, path.EndpointB.ClientID)
+	upgradeWith(t, remote, remoteReview)
+	if restart != nil {
+		b = restart(remote, remoteReview)
+	}
 	require.NoError(t, path.EndpointB.UpdateClient())
 	require.NoError(t, path.RelayPacket(send()))
 	reconcile(7, 14)
@@ -148,6 +185,15 @@ func TestIBCClientRecoveryByUpgrade(t *testing.T) {
 	home, err := ibctesting.ParsePacketFromEvents(result.Events)
 	require.NoError(t, err)
 	require.NoError(t, path.RelayPacket(home))
+	if restart != nil {
+		a = restart(local, review)
+		b = restart(remote, remoteReview)
+	}
+	k = a.IBCKeeper.ClientKeeper
+	require.Equal(t, seq+1, k.GetNextClientSequence(local.GetContext()))
+	require.Equal(t, review.Height, k.GetClientLatestHeight(local.GetContext(), substitute))
+	require.True(t, k.GetClientLatestHeight(local.GetContext(), review.Subject).GT(review.Height))
+	require.Empty(t, a.IBCKeeper.ChannelKeeper.GetPacketCommitment(local.GetContext(), tr.PortID, path.EndpointA.ChannelID, inFlight.Sequence))
 	reconcile(21, 0)
 	require.True(t, b.BankKeeper.GetSupply(remote.GetContext(), voucher.Denom).IsZero())
 }
@@ -161,7 +207,7 @@ func TestIBCClientRecoveryIgnoresForgedClient(t *testing.T) {
 	k, cdc := a.IBCKeeper.ClientKeeper, a.AppCodec()
 	ctx := local.GetContext()
 	genuine := remote.LatestCommittedHeader
-	review := reviewed(remote, path.EndpointA.ClientID)
+	review := reviewed(local, remote, path.EndpointA.ClientID)
 
 	// The stranger's own key holds 60% of a made-up starting set. The genuine
 	// validators' public keys fill the rest, enough to accept a genuine block.
@@ -217,6 +263,10 @@ func TestIBCClientRecoveryRefusals(t *testing.T) {
 		{"frozen", "not_expired", func(path *ibctesting.Path, _ *ibcpolicy.ClientRecovery) { path.EndpointA.FreezeClient() }},
 		{"unknown client", "unknown_client", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Subject = "07-tendermint-99" }},
 		{"malformed client", "unknown_client", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Subject = "!" }},
+		{"missing subject", "incomplete_review", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Subject = "" }},
+		{"missing local chain", "incomplete_review", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.LocalChainID = "" }},
+		{"wrong local chain", "wrong_local_chain", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.LocalChainID = "elsewhere-1" }},
+		{"missing remote chain", "incomplete_review", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.ChainID = "" }},
 		{"other chain", "wrong_chain", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.ChainID = "elsewhere-1" }},
 		{"other revision", "checkpoint_refused", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Height.RevisionNumber++ }},
 		{"behind the client", "recovery_refused", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Height.RevisionHeight = 2 }},
@@ -227,12 +277,25 @@ func TestIBCClientRecoveryRefusals(t *testing.T) {
 			r.Checkpoint.NextValidatorsHash = []byte{1}
 		}},
 		{"no validators", "incomplete_review", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Checkpoint.NextValidatorsHash = nil }},
+		{"one byte root", "invalid_app_hash", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Checkpoint.Root.Hash = []byte{1} }},
+		{"short root", "invalid_app_hash", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Checkpoint.Root.Hash = make([]byte, 31) }},
+		{"long root", "invalid_app_hash", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Checkpoint.Root.Hash = make([]byte, 33) }},
+		{"hex root", "invalid_app_hash", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Checkpoint.Root.Hash = make([]byte, 64) }},
+		{"missing margin", "invalid_trust_margin", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.MinTrustRemaining = 0 }},
+		{"negative margin", "invalid_trust_margin", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.MinTrustRemaining = -time.Second }},
+		{"full period", "invalid_trust_margin", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.MinTrustRemaining = ibctesting.TrustingPeriod }},
+		{"excessive margin", "invalid_trust_margin", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) {
+			r.MinTrustRemaining = ibctesting.TrustingPeriod + time.Second
+		}},
+		{"too little time", "insufficient_trust_remaining", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) {
+			r.Checkpoint.Timestamp = r.Checkpoint.Timestamp.Add(-ibctesting.TrustingPeriod + time.Hour)
+		}},
 		{"no root", "incomplete_review", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Checkpoint.Root.Hash = nil }},
 		{"no time", "incomplete_review", func(_ *ibctesting.Path, r *ibcpolicy.ClientRecovery) { r.Checkpoint.Timestamp = time.Time{} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			local, remote, path := expiredPath(t)
-			good := reviewed(remote, path.EndpointA.ClientID)
+			good := reviewed(local, remote, path.EndpointA.ClientID)
 			review := good
 			if tc.change != nil {
 				tc.change(path, &review)
@@ -241,20 +304,36 @@ func TestIBCClientRecoveryRefusals(t *testing.T) {
 			ctx, _ := local.GetContext().CacheContext()
 			ctx = ctx.WithEventManager(sdk.NewEventManager())
 			before := k.GetAllGenesisClients(ctx)
+			states := k.GetAllConsensusStates(ctx)
+			seq := k.GetNextClientSequence(ctx)
 			ibcpolicy.RecoverClients(ctx, k, review)
+			events := ctx.EventManager().Events()
+			event := events[len(events)-1]
+			require.Equal(t, "ibc_client_recovery", event.Type)
+			localID, _ := event.GetAttribute("local_chain_id")
+			remoteID, _ := event.GetAttribute("chain_id")
+			substitute, _ := event.GetAttribute("substitute")
+			require.Equal(t, review.LocalChainID, localID.Value)
+			require.Equal(t, review.ChainID, remoteID.Value)
 			if tc.reason == "" {
+				require.Equal(t, clienttypes.FormatClientIdentifier(exported.Tendermint, seq), substitute.Value)
+				require.Equal(t, seq+1, k.GetNextClientSequence(ctx))
 				require.Equal(t, [][2]string{{"true", ""}}, recoveryEvents(ctx))
 			} else {
 				require.Equal(t, [][2]string{{"false", tc.reason}}, recoveryEvents(ctx))
+				require.Empty(t, substitute.Value)
 				require.Equal(t, before, k.GetAllGenesisClients(ctx), "no temporary client may remain")
+				require.Equal(t, states, k.GetAllConsensusStates(ctx))
+				require.Equal(t, seq, k.GetNextClientSequence(ctx))
 			}
 
 			// Through a real upgrade, a refusal does not stop the next recovery.
 			upgradeWith(t, local, review, good)
-			want := exported.Active
+			want, next := exported.Active, seq+1
 			if tc.name == "frozen" {
-				want = exported.Frozen
+				want, next = exported.Frozen, seq
 			}
+			require.Equal(t, next, k.GetNextClientSequence(local.GetContext()))
 			require.Equal(t, want, k.GetClientStatus(local.GetContext(), path.EndpointA.ClientID))
 		})
 	}
@@ -266,17 +345,21 @@ func TestIBCClientRecoveryRefusals(t *testing.T) {
 	})
 }
 
-// The review is valid for one trusting period from the block's own time.
+// Accept exactly the reserved time, then refuse until and after expiry.
 func TestIBCClientRecoveryDeadline(t *testing.T) {
 	local, remote, path := expiredPath(t)
 	k := local.App.(ibcTestApp).IBCKeeper.ClientKeeper
-	review := reviewed(remote, path.EndpointA.ClientID)
+	review := reviewed(local, remote, path.EndpointA.ClientID)
 	deadline := review.Checkpoint.Timestamp.Add(ibctesting.TrustingPeriod)
+	cutoff := deadline.Add(-review.MinTrustRemaining)
 	for _, tc := range []struct {
 		at     time.Time
 		result [2]string
 	}{
-		{deadline.Add(-time.Nanosecond), [2]string{"true", ""}},
+		{cutoff.Add(-time.Nanosecond), [2]string{"true", ""}},
+		{cutoff, [2]string{"true", ""}},
+		{cutoff.Add(time.Nanosecond), [2]string{"false", "insufficient_trust_remaining"}},
+		{deadline.Add(-time.Nanosecond), [2]string{"false", "insufficient_trust_remaining"}},
 		{deadline, [2]string{"false", "checkpoint_expired"}},
 		{deadline.Add(24 * time.Hour), [2]string{"false", "checkpoint_expired"}},
 	} {
@@ -285,6 +368,14 @@ func TestIBCClientRecoveryDeadline(t *testing.T) {
 		ibcpolicy.RecoverClients(ctx, k, review)
 		require.Equal(t, [][2]string{tc.result}, recoveryEvents(ctx), tc.at)
 	}
+	// The cutoff comes from the individual review, even within one upgrade.
+	stricter := review
+	stricter.MinTrustRemaining += time.Nanosecond
+	cached, _ := local.GetContext().CacheContext()
+	cached = cached.WithEventManager(sdk.NewEventManager()).WithBlockTime(cutoff)
+	ibcpolicy.RecoverClients(cached, k, stricter, review)
+	require.Equal(t, [][2]string{{"false", "insufficient_trust_remaining"}, {"true", ""}}, recoveryEvents(cached))
+
 	// A working client is never replaced, even by a genuine newer block.
 	ctx := local.GetContext().WithEventManager(sdk.NewEventManager())
 	ibcpolicy.RecoverClients(ctx, k, review, review)
