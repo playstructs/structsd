@@ -13,6 +13,7 @@ import tempfile
 import time
 from urllib.request import urlopen
 
+from hermes_tls import verify_tls
 from run_export_restart import assert_no_nodes, save, stop
 from upgrade_checkpoint import file_hash
 
@@ -622,6 +623,7 @@ def main():
             c.binary = binary
         run("go", "build", "-mod=readonly", "-o", directory / "ibc_monitor", "./tools/ibc_monitor", cwd=ROOT, timeout=600)
         setup(directory, chains)
+        report["tls"] = verify_tls(*chains, CLIENT)
         report.update(exercise(chains))
         report.update(status="passed", initial_sha256=file_hash(binary), recovered_sha256=file_hash(chains[0].binary))
     except BaseException as error:

@@ -2,7 +2,7 @@
 
 The [source patch](hermes-v1.13.3.patch) targets the
 [Hermes v1.13.3 source tag](https://github.com/informalsystems/hermes/tree/v1.13.3).
-Its CLI crate declares 1.13.2. This build reports `1.13.2-structs.1`.
+Its CLI crate declares 1.13.2. This build reports `1.13.2-structs.2`.
 The change runs entirely in the relayer. It adds no chain events, transactions
 or consensus rules to Structs.
 
@@ -18,14 +18,31 @@ make build-hermes
 make test-ibc-recovery
 ```
 
-[build.sh](build.sh) downloads the source tarball or reads the file named
-by `HERMES_ARCHIVE`, verifies its pinned SHA-256, applies the patch to a
-fresh extraction and uses upstream's Cargo.lock. Set `PROTOC` to an absolute
-path if required. It builds a development binary in `build/hermes/hermes`
-for testing and leaves the system installation alone. Retain the version,
-binary digest and [rehearsal report](../../tests/README.md#native-two-chain-recovery-with-hermes)
+[build.sh](build.sh) checks SHA-256 for the Hermes and tendermint-rpc
+0.40.4 source archives, then applies the detector patch and the
+[operator patch](operator-v1.13.3.patch) to a fresh extraction. Set
+`HERMES_ARCHIVE` and `TENDERMINT_RPC_ARCHIVE` to verified local archive
+paths for offline use. Set `PROTOC` to an absolute path if required.
+The Rust build uses [Cargo.lock](Cargo.lock) with `--locked`. The
+[dependency check](check_dependencies.py) fails if an older parallel
+copy of a guarded crate remains anywhere in the CLI dependency tree.
+Build on stable Rust. The release profile keeps overflow checks enabled.
+
+This is a Cosmos SDK operator build. It rejects Namada and Penumbra chain
+configurations. Those adapters and the upstream cross-chain test workspace
+pull in otherwise unused TLS, wallet, SQLite and proving-key dependencies.
+The RPC manifest now uses reqwest 0.12 and async-tungstenite 0.28. The
+metrics and REST servers use axum 0.7. Keep the separate upstream config
+and binary for unrelated deployments. The build writes only to the local
+build tree and Cargo cache.
+
+Retain the version, digest and [rehearsal report](../../tests/README.md#native-two-chain-recovery-with-hermes)
 for each candidate. Qualify the actual operator binary again before deployment.
-A replacement must demonstrate the same checks on both chains.
+The test requires OpenSSL 3+ and checks local HTTPS and gRPC certificates.
+Review [remaining advisories](../../docs/upgrades/v0.24.0-dependencies.md)
+and real endpoint certificates separately. To review a lockfile refresh, run
+`cargo audit --file tools/hermes/Cargo.lock` and inspect
+`cargo tree --locked -p ibc-relayer-cli -e normal` in the new extraction.
 
 ## What is checked
 

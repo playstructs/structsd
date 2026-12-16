@@ -51,7 +51,10 @@ def expected_state(before, header, fixture):
     require(len(raw) == 32, 'invalid upgrade header hash')
     day = int(datetime.fromisoformat(block['time'].replace('Z', '+00:00')).timestamp()) // 86400
     clock = dict(version=1, chainId=before['chain_id'], day=str(day), rules=RULES)
-    state.update(productionClock=clock, productionVersion=1, productionOwners=[], providerRecoveries=[])
+    # The v0.23 fixture has no IBC exports. Migration must create no usage
+    # records, and the new repeated field must still be present in the export.
+    state.update(productionClock=clock, productionVersion=1, productionOwners=[],
+                 providerRecoveries=[], ibcAlphaWindows=[])
     state['params']['production'] = RULES
     owner = fixture['players']['alice']
     grid = {r['attributeId']: r for r in state['gridList']}

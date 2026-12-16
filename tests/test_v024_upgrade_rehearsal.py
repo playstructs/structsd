@@ -56,6 +56,20 @@ class TestV24Rehearsal(unittest.TestCase):
         self.assertEqual(state['structList'][2]['buildOpening']['startHeight'], '2')
         self.assertEqual(state['planetList'][0]['raidOpening']['startHeight'], '3')
 
+    def test_upgrade_requires_empty_alpha_window_export(self):
+        for value in (None, [], [{"channelId": "channel-0"}], {}):
+            with self.subTest(value=value):
+                args = fixture()
+                state = args[1]['app_state']['structs']
+                self.assertEqual(state.pop('ibcAlphaWindows'), [])
+                if value is not None:
+                    state['ibcAlphaWindows'] = value
+                if value == []:
+                    verify_transition(*args)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'ibcAlphaWindows'):
+                        verify_transition(*args)
+
     def test_reject_legacy_operator_pauses_and_unearned_recovery(self):
         for case in ('grant', 'pause', 'unpause', 'recovery'):
             with self.subTest(case=case):

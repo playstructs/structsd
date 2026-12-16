@@ -49,8 +49,8 @@ var dependencyFloors = []dependencyFloor{
 		// node stall" and why a rollback always cleared it: the stale value
 		// lived in process memory.
 		path:  "github.com/cosmos/iavl",
-		floor: "v1.2.7",
-		reason: "fast-node cache/commit race (cosmos/iavl#1142): a node serving gRPC/LCD queries can cache a " +
+		floor: "v1.2.9",
+		reason: "snapshot import bounds (v1.2.9), fast-node cache/commit race (cosmos/iavl#1142): a node serving gRPC/LCD queries can cache a " +
 			"deleted key and read it back inside a transaction, diverging on LastResultsHash while AppHash still agrees",
 	},
 	{
@@ -74,8 +74,8 @@ var dependencyFloors = []dependencyFloor{
 		// a withdraw address is blocked or a historical-rewards record is
 		// absent. The pubkey check changes which transactions are valid.
 		path:  "github.com/cosmos/cosmos-sdk",
-		floor: "v0.53.8",
-		reason: "tx-decode and multisig panics, secp256k1 SEC1 tag validation, x/distribution block-hook errors " +
+		floor: "v0.53.9",
+		reason: "CheckTx timeout boundary (GHSA-m5cv-cwvp-25hg), tx-decode and multisig panics, secp256k1 SEC1 tag validation, x/distribution block-hook errors " +
 			"(SDK v0.53.8)",
 	},
 	{
@@ -83,10 +83,10 @@ var dependencyFloors = []dependencyFloor{
 		// reactor, closing a heap-amplification DoS from crafted gossip, and
 		// fixes the setRecheckFull/setDone race that produced spurious
 		// ErrRecheckFull - the shape of this repo's stuck-mempool incidents.
-		// Engine-only, no app-state effect.
+		// v0.38.27 also changes block time selection at exactly half the vote.
 		path:   "github.com/cometbft/cometbft",
-		floor:  "v0.38.25",
-		reason: "mempool heap-amplification filter and the ErrRecheckFull race (CometBFT v0.38.25)",
+		floor:  "v0.38.27",
+		reason: "strict majority block time (GHSA-xhmq-g59g-c4cv), mempool filter and ErrRecheckFull fixes",
 	},
 }
 
@@ -107,6 +107,11 @@ func TestArch_DependencyFloors(t *testing.T) {
 			continue
 		}
 		require.NotEmpty(t, rep.New.Version, "local replacement %s bypasses dependency version checks", rep.Old.Path)
+		for _, floor := range dependencyFloors {
+			if rep.Old.Path == floor.path {
+				require.Equal(t, rep.Old.Path, rep.New.Path, "verify consensus releases against the upstream module")
+			}
+		}
 		resolved[rep.Old.Path] = rep.New.Version
 	}
 

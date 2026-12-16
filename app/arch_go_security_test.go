@@ -16,17 +16,55 @@ func TestArch_GoSecurityAndNormalizationVersions(t *testing.T) {
 	mod, err := modfile.Parse("go.mod", data, nil)
 	require.NoError(t, err)
 	require.NotNil(t, mod.Go)
-	require.GreaterOrEqual(t, semver.Compare("v"+mod.Go.Version, "v1.27.3"), 0,
-		"release builds must include the October 2026 Go security fixes")
+	require.GreaterOrEqual(t, semver.Compare("v"+mod.Go.Version, "v1.27.5"), 0,
+		"release builds must include the December 2026 Go security fixes")
+
+	for _, pin := range []struct{ file, marker string }{
+		{"Makefile", "REQUIRE_GO_VERSION = " + mod.Go.Version + "\n"},
+		{".github/workflows/release.yml", "go-version: '" + mod.Go.Version + "'"},
+	} {
+		data, err := os.ReadFile(filepath.Join(moduleRoot(t), pin.file))
+		require.NoError(t, err)
+		require.Contains(t, string(data), pin.marker, "keep %s in sync with go.mod", pin.file)
+	}
 
 	floors := map[string]string{
-		"golang.org/x/net":                                      "v0.61.0",
-		"google.golang.org/grpc":                                "v1.83.2",
-		"github.com/hashicorp/go-getter":                        "v1.8.6",
-		"github.com/ulikunitz/xz":                               "v0.5.15",
+		"github.com/klauspost/compress":                         "v1.20.5",
+		"github.com/go-jose/go-jose/v4":                         "v4.1.9",
+		"github.com/cloudflare/circl":                           "v1.6.5",
+		"golang.org/x/crypto":                                   "v0.62.0",
+		"go.opentelemetry.io/otel":                              "v1.47.0",
+		"google.golang.org/protobuf":                            "v1.36.12",
+		"golang.org/x/net":                                      "v0.65.0",
+		"google.golang.org/grpc":                                "v1.86.0",
+		"github.com/hashicorp/go-getter":                        "v1.8.10",
+		"github.com/ulikunitz/xz":                               "v0.5.18",
 		"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream": "v1.7.8",
 		"github.com/aws/aws-sdk-go-v2/service/s3":               "v1.97.3",
 	}
+	resolved := requireSecurityFloors(t, mod, floors)
+	require.Equal(t, "v0.28.0", resolved["golang.org/x/text"],
+		"normalization is consensus state: dependency bumps must not change its implementation")
+
+	// Cosmovisor runs as its own process, with no consensus normalization constraint.
+	data, err = os.ReadFile(filepath.Join(moduleRoot(t), "tools/cosmovisor/go.mod"))
+	require.NoError(t, err)
+	visor, err := modfile.Parse("go.mod", data, nil)
+	require.NoError(t, err)
+	require.NotNil(t, visor.Go)
+	require.Equal(t, mod.Go.Version, visor.Go.Version)
+	floors["cosmossdk.io/tools/cosmovisor"] = "v1.7.3"
+	floors["golang.org/x/text"] = "v0.45.0"
+	for _, dep := range dependencyFloors {
+		if dep.path != "github.com/cosmos/ibc-go/v10" {
+			floors[dep.path] = dep.floor
+		}
+	}
+	requireSecurityFloors(t, visor, floors)
+}
+
+func requireSecurityFloors(t *testing.T, mod *modfile.File, floors map[string]string) map[string]string {
+	t.Helper()
 	resolved := make(map[string]string)
 	for _, req := range mod.Require {
 		resolved[req.Mod.Path] = req.Mod.Version
@@ -46,6 +84,5 @@ func TestArch_GoSecurityAndNormalizationVersions(t *testing.T) {
 		require.GreaterOrEqual(t, semver.Compare(resolved[path], floor), 0,
 			"%s must retain its security fixes", path)
 	}
-	require.Equal(t, "v0.28.0", resolved["golang.org/x/text"],
-		"normalization is consensus state: dependency bumps must not change its implementation")
+	return resolved
 }

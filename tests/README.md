@@ -50,7 +50,11 @@ uses an in-process gRPC service in tests. All are included in `make test`.
 Run the [integration test](run_hermes_recovery.py) from the repository root
 with Python 3.11+, the repository Go toolchain and the [patched Hermes
 detector](../tools/hermes/README.md). Building it requires Rust, Cargo and
-protoc. The runner records the binary digest and version.
+protoc. The runner records the binary digest and version. Install OpenSSL 3+
+for the ephemeral certificate checks. Hermes queries the new client through
+loopback HTTPS and HTTP/2 gRPC endpoints. Both must reject a hostname
+mismatch. The temporary CA is trusted only by these CLI invocations. The
+packet and recovery exercises use the ordinary loopback transports.
 
 ```sh
 make build-hermes
@@ -109,6 +113,28 @@ next-validator hashes against the peer's committed headers. Both local nodes
 are honest. The [signed evidence tests](../app/ibc_misbehaviour_test.go)
 use separate disposable in-process validators to exercise conflicting headers,
 invalid signatures, client freezing and refusal of frozen-client recovery.
+
+## Validator switch and state sync
+
+Use the old and new binary paths from the focused rehearsal below. Run the
+native tests serially. This test generates fresh validator keys in an ignored
+private directory and never needs a public endpoint.
+
+```sh
+make build-cosmovisor test-cosmovisor
+python3 -B tests/run_v024_consensus.py --old-binary "$ROOT/old/structsd" \
+  --new-binary "$ROOT/new/structsd" --cosmovisor "$PWD/build/cosmovisor" --output-root "$ROOT"
+```
+
+The runner checks encrypted key exchange in both directions with temporary
+keys. Two equally weighted validators vote on the old binary. Cosmovisor switches
+both to the pre-staged daemon. Check the applied plan, executable digests,
+block IDs, timestamps, app hashes and transaction results across the height.
+A third node uses the two existing RPC witnesses and an independently compared
+block hash to state-sync. Require an actual snapshot restore, agreement after
+a bank transfer and a successful restart from disk. The loopback port sets
+are 41656/41657/41901, 42656/42657/42901 and 43656/43657/43901.
+Keep the generated homes private. Only share the sanitized report.
 
 ## Focused v0.23.0 to v0.24.0 upgrade rehearsal
 

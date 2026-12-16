@@ -5,7 +5,7 @@
      // Note: This can potentially break the normal cargo (or crates.io) workflow.
      println!("cargo:rustc-env=CARGO_PKG_NAME=hermes");
 -    println!("cargo:rustc-env=CARGO_PKG_VERSION={}", version());
-+    println!("cargo:rustc-env=CARGO_PKG_VERSION={}-structs.1", version());
++    println!("cargo:rustc-env=CARGO_PKG_VERSION={}-structs.2", version());
  }
 
  // returns a valid semver string optionally suffixed with the current git branch and last commit
