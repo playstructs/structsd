@@ -1264,6 +1264,57 @@ func (x *_GenesisState_50_list) IsValid() bool {
 	return x.list != nil
 }
 
+var _ protoreflect.List = (*_GenesisState_51_list)(nil)
+
+type _GenesisState_51_list struct {
+	list *[]*IbcAlphaWindow
+}
+
+func (x *_GenesisState_51_list) Len() int {
+	if x.list == nil {
+		return 0
+	}
+	return len(*x.list)
+}
+
+func (x *_GenesisState_51_list) Get(i int) protoreflect.Value {
+	return protoreflect.ValueOfMessage((*x.list)[i].ProtoReflect())
+}
+
+func (x *_GenesisState_51_list) Set(i int, value protoreflect.Value) {
+	valueUnwrapped := value.Message()
+	concreteValue := valueUnwrapped.Interface().(*IbcAlphaWindow)
+	(*x.list)[i] = concreteValue
+}
+
+func (x *_GenesisState_51_list) Append(value protoreflect.Value) {
+	valueUnwrapped := value.Message()
+	concreteValue := valueUnwrapped.Interface().(*IbcAlphaWindow)
+	*x.list = append(*x.list, concreteValue)
+}
+
+func (x *_GenesisState_51_list) AppendMutable() protoreflect.Value {
+	v := new(IbcAlphaWindow)
+	*x.list = append(*x.list, v)
+	return protoreflect.ValueOfMessage(v.ProtoReflect())
+}
+
+func (x *_GenesisState_51_list) Truncate(n int) {
+	for i := n; i < len(*x.list); i++ {
+		(*x.list)[i] = nil
+	}
+	*x.list = (*x.list)[:n]
+}
+
+func (x *_GenesisState_51_list) NewElement() protoreflect.Value {
+	v := new(IbcAlphaWindow)
+	return protoreflect.ValueOfMessage(v.ProtoReflect())
+}
+
+func (x *_GenesisState_51_list) IsValid() bool {
+	return x.list != nil
+}
+
 var _ protoreflect.List = (*_GenesisState_21_list)(nil)
 
 type _GenesisState_21_list struct {
@@ -1556,6 +1607,7 @@ var (
 	fd_GenesisState_productionOwners               protoreflect.FieldDescriptor
 	fd_GenesisState_productionVersion              protoreflect.FieldDescriptor
 	fd_GenesisState_providerRecoveries             protoreflect.FieldDescriptor
+	fd_GenesisState_ibcAlphaWindows                protoreflect.FieldDescriptor
 	fd_GenesisState_gridList                       protoreflect.FieldDescriptor
 	fd_GenesisState_gridCascadeQueue               protoreflect.FieldDescriptor
 	fd_GenesisState_addressList                    protoreflect.FieldDescriptor
@@ -1606,6 +1658,7 @@ func init() {
 	fd_GenesisState_productionOwners = md_GenesisState.Fields().ByName("productionOwners")
 	fd_GenesisState_productionVersion = md_GenesisState.Fields().ByName("productionVersion")
 	fd_GenesisState_providerRecoveries = md_GenesisState.Fields().ByName("providerRecoveries")
+	fd_GenesisState_ibcAlphaWindows = md_GenesisState.Fields().ByName("ibcAlphaWindows")
 	fd_GenesisState_gridList = md_GenesisState.Fields().ByName("gridList")
 	fd_GenesisState_gridCascadeQueue = md_GenesisState.Fields().ByName("gridCascadeQueue")
 	fd_GenesisState_addressList = md_GenesisState.Fields().ByName("addressList")
@@ -1918,6 +1971,12 @@ func (x *fastReflection_GenesisState) Range(f func(protoreflect.FieldDescriptor,
 			return
 		}
 	}
+	if len(x.IbcAlphaWindows) != 0 {
+		value := protoreflect.ValueOfList(&_GenesisState_51_list{list: &x.IbcAlphaWindows})
+		if !f(fd_GenesisState_ibcAlphaWindows, value) {
+			return
+		}
+	}
 	if len(x.GridList) != 0 {
 		value := protoreflect.ValueOfList(&_GenesisState_21_list{list: &x.GridList})
 		if !f(fd_GenesisState_gridList, value) {
@@ -2043,6 +2102,8 @@ func (x *fastReflection_GenesisState) Has(fd protoreflect.FieldDescriptor) bool 
 		return x.ProductionVersion != uint32(0)
 	case "structs.structs.GenesisState.providerRecoveries":
 		return len(x.ProviderRecoveries) != 0
+	case "structs.structs.GenesisState.ibcAlphaWindows":
+		return len(x.IbcAlphaWindows) != 0
 	case "structs.structs.GenesisState.gridList":
 		return len(x.GridList) != 0
 	case "structs.structs.GenesisState.gridCascadeQueue":
@@ -2149,6 +2210,8 @@ func (x *fastReflection_GenesisState) Clear(fd protoreflect.FieldDescriptor) {
 		x.ProductionVersion = uint32(0)
 	case "structs.structs.GenesisState.providerRecoveries":
 		x.ProviderRecoveries = nil
+	case "structs.structs.GenesisState.ibcAlphaWindows":
+		x.IbcAlphaWindows = nil
 	case "structs.structs.GenesisState.gridList":
 		x.GridList = nil
 	case "structs.structs.GenesisState.gridCascadeQueue":
@@ -2370,6 +2433,12 @@ func (x *fastReflection_GenesisState) Get(descriptor protoreflect.FieldDescripto
 		}
 		listValue := &_GenesisState_50_list{list: &x.ProviderRecoveries}
 		return protoreflect.ValueOfList(listValue)
+	case "structs.structs.GenesisState.ibcAlphaWindows":
+		if len(x.IbcAlphaWindows) == 0 {
+			return protoreflect.ValueOfList(&_GenesisState_51_list{})
+		}
+		listValue := &_GenesisState_51_list{list: &x.IbcAlphaWindows}
+		return protoreflect.ValueOfList(listValue)
 	case "structs.structs.GenesisState.gridList":
 		if len(x.GridList) == 0 {
 			return protoreflect.ValueOfList(&_GenesisState_21_list{})
@@ -2550,6 +2619,10 @@ func (x *fastReflection_GenesisState) Set(fd protoreflect.FieldDescriptor, value
 		lv := value.List()
 		clv := lv.(*_GenesisState_50_list)
 		x.ProviderRecoveries = *clv.list
+	case "structs.structs.GenesisState.ibcAlphaWindows":
+		lv := value.List()
+		clv := lv.(*_GenesisState_51_list)
+		x.IbcAlphaWindows = *clv.list
 	case "structs.structs.GenesisState.gridList":
 		lv := value.List()
 		clv := lv.(*_GenesisState_21_list)
@@ -2750,6 +2823,12 @@ func (x *fastReflection_GenesisState) Mutable(fd protoreflect.FieldDescriptor) p
 		}
 		value := &_GenesisState_50_list{list: &x.ProviderRecoveries}
 		return protoreflect.ValueOfList(value)
+	case "structs.structs.GenesisState.ibcAlphaWindows":
+		if x.IbcAlphaWindows == nil {
+			x.IbcAlphaWindows = []*IbcAlphaWindow{}
+		}
+		value := &_GenesisState_51_list{list: &x.IbcAlphaWindows}
+		return protoreflect.ValueOfList(value)
 	case "structs.structs.GenesisState.gridList":
 		if x.GridList == nil {
 			x.GridList = []*GridRecord{}
@@ -2926,6 +3005,9 @@ func (x *fastReflection_GenesisState) NewField(fd protoreflect.FieldDescriptor) 
 	case "structs.structs.GenesisState.providerRecoveries":
 		list := []*ProviderRecovery{}
 		return protoreflect.ValueOfList(&_GenesisState_50_list{list: &list})
+	case "structs.structs.GenesisState.ibcAlphaWindows":
+		list := []*IbcAlphaWindow{}
+		return protoreflect.ValueOfList(&_GenesisState_51_list{list: &list})
 	case "structs.structs.GenesisState.gridList":
 		list := []*GridRecord{}
 		return protoreflect.ValueOfList(&_GenesisState_21_list{list: &list})
@@ -3208,6 +3290,12 @@ func (x *fastReflection_GenesisState) ProtoMethods() *protoiface.Methods {
 				n += 2 + l + runtime.Sov(uint64(l))
 			}
 		}
+		if len(x.IbcAlphaWindows) > 0 {
+			for _, e := range x.IbcAlphaWindows {
+				l = options.Size(e)
+				n += 2 + l + runtime.Sov(uint64(l))
+			}
+		}
 		if len(x.GridList) > 0 {
 			for _, e := range x.GridList {
 				l = options.Size(e)
@@ -3266,6 +3354,24 @@ func (x *fastReflection_GenesisState) ProtoMethods() *protoiface.Methods {
 		if x.unknownFields != nil {
 			i -= len(x.unknownFields)
 			copy(dAtA[i:], x.unknownFields)
+		}
+		if len(x.IbcAlphaWindows) > 0 {
+			for iNdEx := len(x.IbcAlphaWindows) - 1; iNdEx >= 0; iNdEx-- {
+				encoded, err := options.Marshal(x.IbcAlphaWindows[iNdEx])
+				if err != nil {
+					return protoiface.MarshalOutput{
+						NoUnkeyedLiterals: input.NoUnkeyedLiterals,
+						Buf:               input.Buf,
+					}, err
+				}
+				i -= len(encoded)
+				copy(dAtA[i:], encoded)
+				i = runtime.EncodeVarint(dAtA, i, uint64(len(encoded)))
+				i--
+				dAtA[i] = 0x3
+				i--
+				dAtA[i] = 0x9a
+			}
 		}
 		if len(x.ProviderRecoveries) > 0 {
 			for iNdEx := len(x.ProviderRecoveries) - 1; iNdEx >= 0; iNdEx-- {
@@ -5087,6 +5193,40 @@ func (x *fastReflection_GenesisState) ProtoMethods() *protoiface.Methods {
 					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, err
 				}
 				iNdEx = postIndex
+			case 51:
+				if wireType != 2 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: wrong wireType = %d for field IbcAlphaWindows", wireType)
+				}
+				var msglen int
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+					}
+					if iNdEx >= l {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					msglen |= int(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				if msglen < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				postIndex := iNdEx + msglen
+				if postIndex < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				if postIndex > l {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+				}
+				x.IbcAlphaWindows = append(x.IbcAlphaWindows, &IbcAlphaWindow{})
+				if err := options.Unmarshal(dAtA[iNdEx:postIndex], x.IbcAlphaWindows[len(x.IbcAlphaWindows)-1]); err != nil {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, err
+				}
+				iNdEx = postIndex
 			case 21:
 				if wireType != 2 {
 					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: wrong wireType = %d for field GridList", wireType)
@@ -5290,6 +5430,654 @@ func (x *fastReflection_GenesisState) ProtoMethods() *protoiface.Methods {
 	}
 }
 
+var _ protoreflect.List = (*_IbcAlphaWindow_3_list)(nil)
+
+type _IbcAlphaWindow_3_list struct {
+	list *[]uint64
+}
+
+func (x *_IbcAlphaWindow_3_list) Len() int {
+	if x.list == nil {
+		return 0
+	}
+	return len(*x.list)
+}
+
+func (x *_IbcAlphaWindow_3_list) Get(i int) protoreflect.Value {
+	return protoreflect.ValueOfUint64((*x.list)[i])
+}
+
+func (x *_IbcAlphaWindow_3_list) Set(i int, value protoreflect.Value) {
+	valueUnwrapped := value.Uint()
+	concreteValue := valueUnwrapped
+	(*x.list)[i] = concreteValue
+}
+
+func (x *_IbcAlphaWindow_3_list) Append(value protoreflect.Value) {
+	valueUnwrapped := value.Uint()
+	concreteValue := valueUnwrapped
+	*x.list = append(*x.list, concreteValue)
+}
+
+func (x *_IbcAlphaWindow_3_list) AppendMutable() protoreflect.Value {
+	panic(fmt.Errorf("AppendMutable can not be called on message IbcAlphaWindow at list field Amounts as it is not of Message kind"))
+}
+
+func (x *_IbcAlphaWindow_3_list) Truncate(n int) {
+	*x.list = (*x.list)[:n]
+}
+
+func (x *_IbcAlphaWindow_3_list) NewElement() protoreflect.Value {
+	v := uint64(0)
+	return protoreflect.ValueOfUint64(v)
+}
+
+func (x *_IbcAlphaWindow_3_list) IsValid() bool {
+	return x.list != nil
+}
+
+var (
+	md_IbcAlphaWindow             protoreflect.MessageDescriptor
+	fd_IbcAlphaWindow_channel_id  protoreflect.FieldDescriptor
+	fd_IbcAlphaWindow_latest_hour protoreflect.FieldDescriptor
+	fd_IbcAlphaWindow_amounts     protoreflect.FieldDescriptor
+)
+
+func init() {
+	file_structs_structs_genesis_proto_init()
+	md_IbcAlphaWindow = File_structs_structs_genesis_proto.Messages().ByName("IbcAlphaWindow")
+	fd_IbcAlphaWindow_channel_id = md_IbcAlphaWindow.Fields().ByName("channel_id")
+	fd_IbcAlphaWindow_latest_hour = md_IbcAlphaWindow.Fields().ByName("latest_hour")
+	fd_IbcAlphaWindow_amounts = md_IbcAlphaWindow.Fields().ByName("amounts")
+}
+
+var _ protoreflect.Message = (*fastReflection_IbcAlphaWindow)(nil)
+
+type fastReflection_IbcAlphaWindow IbcAlphaWindow
+
+func (x *IbcAlphaWindow) ProtoReflect() protoreflect.Message {
+	return (*fastReflection_IbcAlphaWindow)(x)
+}
+
+func (x *IbcAlphaWindow) slowProtoReflect() protoreflect.Message {
+	mi := &file_structs_structs_genesis_proto_msgTypes[1]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+var _fastReflection_IbcAlphaWindow_messageType fastReflection_IbcAlphaWindow_messageType
+var _ protoreflect.MessageType = fastReflection_IbcAlphaWindow_messageType{}
+
+type fastReflection_IbcAlphaWindow_messageType struct{}
+
+func (x fastReflection_IbcAlphaWindow_messageType) Zero() protoreflect.Message {
+	return (*fastReflection_IbcAlphaWindow)(nil)
+}
+func (x fastReflection_IbcAlphaWindow_messageType) New() protoreflect.Message {
+	return new(fastReflection_IbcAlphaWindow)
+}
+func (x fastReflection_IbcAlphaWindow_messageType) Descriptor() protoreflect.MessageDescriptor {
+	return md_IbcAlphaWindow
+}
+
+// Descriptor returns message descriptor, which contains only the protobuf
+// type information for the message.
+func (x *fastReflection_IbcAlphaWindow) Descriptor() protoreflect.MessageDescriptor {
+	return md_IbcAlphaWindow
+}
+
+// Type returns the message type, which encapsulates both Go and protobuf
+// type information. If the Go type information is not needed,
+// it is recommended that the message descriptor be used instead.
+func (x *fastReflection_IbcAlphaWindow) Type() protoreflect.MessageType {
+	return _fastReflection_IbcAlphaWindow_messageType
+}
+
+// New returns a newly allocated and mutable empty message.
+func (x *fastReflection_IbcAlphaWindow) New() protoreflect.Message {
+	return new(fastReflection_IbcAlphaWindow)
+}
+
+// Interface unwraps the message reflection interface and
+// returns the underlying ProtoMessage interface.
+func (x *fastReflection_IbcAlphaWindow) Interface() protoreflect.ProtoMessage {
+	return (*IbcAlphaWindow)(x)
+}
+
+// Range iterates over every populated field in an undefined order,
+// calling f for each field descriptor and value encountered.
+// Range returns immediately if f returns false.
+// While iterating, mutating operations may only be performed
+// on the current field descriptor.
+func (x *fastReflection_IbcAlphaWindow) Range(f func(protoreflect.FieldDescriptor, protoreflect.Value) bool) {
+	if x.ChannelId != "" {
+		value := protoreflect.ValueOfString(x.ChannelId)
+		if !f(fd_IbcAlphaWindow_channel_id, value) {
+			return
+		}
+	}
+	if x.LatestHour != int64(0) {
+		value := protoreflect.ValueOfInt64(x.LatestHour)
+		if !f(fd_IbcAlphaWindow_latest_hour, value) {
+			return
+		}
+	}
+	if len(x.Amounts) != 0 {
+		value := protoreflect.ValueOfList(&_IbcAlphaWindow_3_list{list: &x.Amounts})
+		if !f(fd_IbcAlphaWindow_amounts, value) {
+			return
+		}
+	}
+}
+
+// Has reports whether a field is populated.
+//
+// Some fields have the property of nullability where it is possible to
+// distinguish between the default value of a field and whether the field
+// was explicitly populated with the default value. Singular message fields,
+// member fields of a oneof, and proto2 scalar fields are nullable. Such
+// fields are populated only if explicitly set.
+//
+// In other cases (aside from the nullable cases above),
+// a proto3 scalar field is populated if it contains a non-zero value, and
+// a repeated field is populated if it is non-empty.
+func (x *fastReflection_IbcAlphaWindow) Has(fd protoreflect.FieldDescriptor) bool {
+	switch fd.FullName() {
+	case "structs.structs.IbcAlphaWindow.channel_id":
+		return x.ChannelId != ""
+	case "structs.structs.IbcAlphaWindow.latest_hour":
+		return x.LatestHour != int64(0)
+	case "structs.structs.IbcAlphaWindow.amounts":
+		return len(x.Amounts) != 0
+	default:
+		if fd.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.IbcAlphaWindow"))
+		}
+		panic(fmt.Errorf("message structs.structs.IbcAlphaWindow does not contain field %s", fd.FullName()))
+	}
+}
+
+// Clear clears the field such that a subsequent Has call reports false.
+//
+// Clearing an extension field clears both the extension type and value
+// associated with the given field number.
+//
+// Clear is a mutating operation and unsafe for concurrent use.
+func (x *fastReflection_IbcAlphaWindow) Clear(fd protoreflect.FieldDescriptor) {
+	switch fd.FullName() {
+	case "structs.structs.IbcAlphaWindow.channel_id":
+		x.ChannelId = ""
+	case "structs.structs.IbcAlphaWindow.latest_hour":
+		x.LatestHour = int64(0)
+	case "structs.structs.IbcAlphaWindow.amounts":
+		x.Amounts = nil
+	default:
+		if fd.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.IbcAlphaWindow"))
+		}
+		panic(fmt.Errorf("message structs.structs.IbcAlphaWindow does not contain field %s", fd.FullName()))
+	}
+}
+
+// Get retrieves the value for a field.
+//
+// For unpopulated scalars, it returns the default value, where
+// the default value of a bytes scalar is guaranteed to be a copy.
+// For unpopulated composite types, it returns an empty, read-only view
+// of the value; to obtain a mutable reference, use Mutable.
+func (x *fastReflection_IbcAlphaWindow) Get(descriptor protoreflect.FieldDescriptor) protoreflect.Value {
+	switch descriptor.FullName() {
+	case "structs.structs.IbcAlphaWindow.channel_id":
+		value := x.ChannelId
+		return protoreflect.ValueOfString(value)
+	case "structs.structs.IbcAlphaWindow.latest_hour":
+		value := x.LatestHour
+		return protoreflect.ValueOfInt64(value)
+	case "structs.structs.IbcAlphaWindow.amounts":
+		if len(x.Amounts) == 0 {
+			return protoreflect.ValueOfList(&_IbcAlphaWindow_3_list{})
+		}
+		listValue := &_IbcAlphaWindow_3_list{list: &x.Amounts}
+		return protoreflect.ValueOfList(listValue)
+	default:
+		if descriptor.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.IbcAlphaWindow"))
+		}
+		panic(fmt.Errorf("message structs.structs.IbcAlphaWindow does not contain field %s", descriptor.FullName()))
+	}
+}
+
+// Set stores the value for a field.
+//
+// For a field belonging to a oneof, it implicitly clears any other field
+// that may be currently set within the same oneof.
+// For extension fields, it implicitly stores the provided ExtensionType.
+// When setting a composite type, it is unspecified whether the stored value
+// aliases the source's memory in any way. If the composite value is an
+// empty, read-only value, then it panics.
+//
+// Set is a mutating operation and unsafe for concurrent use.
+func (x *fastReflection_IbcAlphaWindow) Set(fd protoreflect.FieldDescriptor, value protoreflect.Value) {
+	switch fd.FullName() {
+	case "structs.structs.IbcAlphaWindow.channel_id":
+		x.ChannelId = value.Interface().(string)
+	case "structs.structs.IbcAlphaWindow.latest_hour":
+		x.LatestHour = value.Int()
+	case "structs.structs.IbcAlphaWindow.amounts":
+		lv := value.List()
+		clv := lv.(*_IbcAlphaWindow_3_list)
+		x.Amounts = *clv.list
+	default:
+		if fd.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.IbcAlphaWindow"))
+		}
+		panic(fmt.Errorf("message structs.structs.IbcAlphaWindow does not contain field %s", fd.FullName()))
+	}
+}
+
+// Mutable returns a mutable reference to a composite type.
+//
+// If the field is unpopulated, it may allocate a composite value.
+// For a field belonging to a oneof, it implicitly clears any other field
+// that may be currently set within the same oneof.
+// For extension fields, it implicitly stores the provided ExtensionType
+// if not already stored.
+// It panics if the field does not contain a composite type.
+//
+// Mutable is a mutating operation and unsafe for concurrent use.
+func (x *fastReflection_IbcAlphaWindow) Mutable(fd protoreflect.FieldDescriptor) protoreflect.Value {
+	switch fd.FullName() {
+	case "structs.structs.IbcAlphaWindow.amounts":
+		if x.Amounts == nil {
+			x.Amounts = []uint64{}
+		}
+		value := &_IbcAlphaWindow_3_list{list: &x.Amounts}
+		return protoreflect.ValueOfList(value)
+	case "structs.structs.IbcAlphaWindow.channel_id":
+		panic(fmt.Errorf("field channel_id of message structs.structs.IbcAlphaWindow is not mutable"))
+	case "structs.structs.IbcAlphaWindow.latest_hour":
+		panic(fmt.Errorf("field latest_hour of message structs.structs.IbcAlphaWindow is not mutable"))
+	default:
+		if fd.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.IbcAlphaWindow"))
+		}
+		panic(fmt.Errorf("message structs.structs.IbcAlphaWindow does not contain field %s", fd.FullName()))
+	}
+}
+
+// NewField returns a new value that is assignable to the field
+// for the given descriptor. For scalars, this returns the default value.
+// For lists, maps, and messages, this returns a new, empty, mutable value.
+func (x *fastReflection_IbcAlphaWindow) NewField(fd protoreflect.FieldDescriptor) protoreflect.Value {
+	switch fd.FullName() {
+	case "structs.structs.IbcAlphaWindow.channel_id":
+		return protoreflect.ValueOfString("")
+	case "structs.structs.IbcAlphaWindow.latest_hour":
+		return protoreflect.ValueOfInt64(int64(0))
+	case "structs.structs.IbcAlphaWindow.amounts":
+		list := []uint64{}
+		return protoreflect.ValueOfList(&_IbcAlphaWindow_3_list{list: &list})
+	default:
+		if fd.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.IbcAlphaWindow"))
+		}
+		panic(fmt.Errorf("message structs.structs.IbcAlphaWindow does not contain field %s", fd.FullName()))
+	}
+}
+
+// WhichOneof reports which field within the oneof is populated,
+// returning nil if none are populated.
+// It panics if the oneof descriptor does not belong to this message.
+func (x *fastReflection_IbcAlphaWindow) WhichOneof(d protoreflect.OneofDescriptor) protoreflect.FieldDescriptor {
+	switch d.FullName() {
+	default:
+		panic(fmt.Errorf("%s is not a oneof field in structs.structs.IbcAlphaWindow", d.FullName()))
+	}
+	panic("unreachable")
+}
+
+// GetUnknown retrieves the entire list of unknown fields.
+// The caller may only mutate the contents of the RawFields
+// if the mutated bytes are stored back into the message with SetUnknown.
+func (x *fastReflection_IbcAlphaWindow) GetUnknown() protoreflect.RawFields {
+	return x.unknownFields
+}
+
+// SetUnknown stores an entire list of unknown fields.
+// The raw fields must be syntactically valid according to the wire format.
+// An implementation may panic if this is not the case.
+// Once stored, the caller must not mutate the content of the RawFields.
+// An empty RawFields may be passed to clear the fields.
+//
+// SetUnknown is a mutating operation and unsafe for concurrent use.
+func (x *fastReflection_IbcAlphaWindow) SetUnknown(fields protoreflect.RawFields) {
+	x.unknownFields = fields
+}
+
+// IsValid reports whether the message is valid.
+//
+// An invalid message is an empty, read-only value.
+//
+// An invalid message often corresponds to a nil pointer of the concrete
+// message type, but the details are implementation dependent.
+// Validity is not part of the protobuf data model, and may not
+// be preserved in marshaling or other operations.
+func (x *fastReflection_IbcAlphaWindow) IsValid() bool {
+	return x != nil
+}
+
+// ProtoMethods returns optional fastReflectionFeature-path implementations of various operations.
+// This method may return nil.
+//
+// The returned methods type is identical to
+// "google.golang.org/protobuf/runtime/protoiface".Methods.
+// Consult the protoiface package documentation for details.
+func (x *fastReflection_IbcAlphaWindow) ProtoMethods() *protoiface.Methods {
+	size := func(input protoiface.SizeInput) protoiface.SizeOutput {
+		x := input.Message.Interface().(*IbcAlphaWindow)
+		if x == nil {
+			return protoiface.SizeOutput{
+				NoUnkeyedLiterals: input.NoUnkeyedLiterals,
+				Size:              0,
+			}
+		}
+		options := runtime.SizeInputToOptions(input)
+		_ = options
+		var n int
+		var l int
+		_ = l
+		l = len(x.ChannelId)
+		if l > 0 {
+			n += 1 + l + runtime.Sov(uint64(l))
+		}
+		if x.LatestHour != 0 {
+			n += 1 + runtime.Sov(uint64(x.LatestHour))
+		}
+		if len(x.Amounts) > 0 {
+			l = 0
+			for _, e := range x.Amounts {
+				l += runtime.Sov(uint64(e))
+			}
+			n += 1 + runtime.Sov(uint64(l)) + l
+		}
+		if x.unknownFields != nil {
+			n += len(x.unknownFields)
+		}
+		return protoiface.SizeOutput{
+			NoUnkeyedLiterals: input.NoUnkeyedLiterals,
+			Size:              n,
+		}
+	}
+
+	marshal := func(input protoiface.MarshalInput) (protoiface.MarshalOutput, error) {
+		x := input.Message.Interface().(*IbcAlphaWindow)
+		if x == nil {
+			return protoiface.MarshalOutput{
+				NoUnkeyedLiterals: input.NoUnkeyedLiterals,
+				Buf:               input.Buf,
+			}, nil
+		}
+		options := runtime.MarshalInputToOptions(input)
+		_ = options
+		size := options.Size(x)
+		dAtA := make([]byte, size)
+		i := len(dAtA)
+		_ = i
+		var l int
+		_ = l
+		if x.unknownFields != nil {
+			i -= len(x.unknownFields)
+			copy(dAtA[i:], x.unknownFields)
+		}
+		if len(x.Amounts) > 0 {
+			var pksize2 int
+			for _, num := range x.Amounts {
+				pksize2 += runtime.Sov(uint64(num))
+			}
+			i -= pksize2
+			j1 := i
+			for _, num := range x.Amounts {
+				for num >= 1<<7 {
+					dAtA[j1] = uint8(uint64(num)&0x7f | 0x80)
+					num >>= 7
+					j1++
+				}
+				dAtA[j1] = uint8(num)
+				j1++
+			}
+			i = runtime.EncodeVarint(dAtA, i, uint64(pksize2))
+			i--
+			dAtA[i] = 0x1a
+		}
+		if x.LatestHour != 0 {
+			i = runtime.EncodeVarint(dAtA, i, uint64(x.LatestHour))
+			i--
+			dAtA[i] = 0x10
+		}
+		if len(x.ChannelId) > 0 {
+			i -= len(x.ChannelId)
+			copy(dAtA[i:], x.ChannelId)
+			i = runtime.EncodeVarint(dAtA, i, uint64(len(x.ChannelId)))
+			i--
+			dAtA[i] = 0xa
+		}
+		if input.Buf != nil {
+			input.Buf = append(input.Buf, dAtA...)
+		} else {
+			input.Buf = dAtA
+		}
+		return protoiface.MarshalOutput{
+			NoUnkeyedLiterals: input.NoUnkeyedLiterals,
+			Buf:               input.Buf,
+		}, nil
+	}
+	unmarshal := func(input protoiface.UnmarshalInput) (protoiface.UnmarshalOutput, error) {
+		x := input.Message.Interface().(*IbcAlphaWindow)
+		if x == nil {
+			return protoiface.UnmarshalOutput{
+				NoUnkeyedLiterals: input.NoUnkeyedLiterals,
+				Flags:             input.Flags,
+			}, nil
+		}
+		options := runtime.UnmarshalInputToOptions(input)
+		_ = options
+		dAtA := input.Buf
+		l := len(dAtA)
+		iNdEx := 0
+		for iNdEx < l {
+			preIndex := iNdEx
+			var wire uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				wire |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			fieldNum := int32(wire >> 3)
+			wireType := int(wire & 0x7)
+			if wireType == 4 {
+				return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: IbcAlphaWindow: wiretype end group for non-group")
+			}
+			if fieldNum <= 0 {
+				return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: IbcAlphaWindow: illegal tag %d (wire type %d)", fieldNum, wire)
+			}
+			switch fieldNum {
+			case 1:
+				if wireType != 2 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: wrong wireType = %d for field ChannelId", wireType)
+				}
+				var stringLen uint64
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+					}
+					if iNdEx >= l {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					stringLen |= uint64(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				intStringLen := int(stringLen)
+				if intStringLen < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				postIndex := iNdEx + intStringLen
+				if postIndex < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				if postIndex > l {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+				}
+				x.ChannelId = string(dAtA[iNdEx:postIndex])
+				iNdEx = postIndex
+			case 2:
+				if wireType != 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: wrong wireType = %d for field LatestHour", wireType)
+				}
+				x.LatestHour = 0
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+					}
+					if iNdEx >= l {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					x.LatestHour |= int64(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+			case 3:
+				if wireType == 0 {
+					var v uint64
+					for shift := uint(0); ; shift += 7 {
+						if shift >= 64 {
+							return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+						}
+						if iNdEx >= l {
+							return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+						}
+						b := dAtA[iNdEx]
+						iNdEx++
+						v |= uint64(b&0x7F) << shift
+						if b < 0x80 {
+							break
+						}
+					}
+					x.Amounts = append(x.Amounts, v)
+				} else if wireType == 2 {
+					var packedLen int
+					for shift := uint(0); ; shift += 7 {
+						if shift >= 64 {
+							return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+						}
+						if iNdEx >= l {
+							return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+						}
+						b := dAtA[iNdEx]
+						iNdEx++
+						packedLen |= int(b&0x7F) << shift
+						if b < 0x80 {
+							break
+						}
+					}
+					if packedLen < 0 {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+					}
+					postIndex := iNdEx + packedLen
+					if postIndex < 0 {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+					}
+					if postIndex > l {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+					}
+					var elementCount int
+					var count int
+					for _, integer := range dAtA[iNdEx:postIndex] {
+						if integer < 128 {
+							count++
+						}
+					}
+					elementCount = count
+					if elementCount != 0 && len(x.Amounts) == 0 {
+						x.Amounts = make([]uint64, 0, elementCount)
+					}
+					for iNdEx < postIndex {
+						var v uint64
+						for shift := uint(0); ; shift += 7 {
+							if shift >= 64 {
+								return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+							}
+							if iNdEx >= l {
+								return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+							}
+							b := dAtA[iNdEx]
+							iNdEx++
+							v |= uint64(b&0x7F) << shift
+							if b < 0x80 {
+								break
+							}
+						}
+						x.Amounts = append(x.Amounts, v)
+					}
+				} else {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: wrong wireType = %d for field Amounts", wireType)
+				}
+			default:
+				iNdEx = preIndex
+				skippy, err := runtime.Skip(dAtA[iNdEx:])
+				if err != nil {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, err
+				}
+				if (skippy < 0) || (iNdEx+skippy) < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				if (iNdEx + skippy) > l {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+				}
+				if !options.DiscardUnknown {
+					x.unknownFields = append(x.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+				}
+				iNdEx += skippy
+			}
+		}
+
+		if iNdEx > l {
+			return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+		}
+		return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, nil
+	}
+	return &protoiface.Methods{
+		NoUnkeyedLiterals: struct{}{},
+		Flags:             protoiface.SupportMarshalDeterministic | protoiface.SupportUnmarshalDiscardUnknown,
+		Size:              size,
+		Marshal:           marshal,
+		Unmarshal:         unmarshal,
+		Merge:             nil,
+		CheckInitialized:  nil,
+	}
+}
+
 // Code generated by protoc-gen-go. DO NOT EDIT.
 // versions:
 // 	protoc-gen-go v1.27.0
@@ -5362,6 +6150,7 @@ type GenesisState struct {
 	ProductionOwners      []*ProductionOwner    `protobuf:"bytes,48,rep,name=productionOwners,proto3" json:"productionOwners,omitempty"`
 	ProductionVersion     uint32                `protobuf:"varint,49,opt,name=productionVersion,proto3" json:"productionVersion,omitempty"`
 	ProviderRecoveries    []*ProviderRecovery   `protobuf:"bytes,50,rep,name=providerRecoveries,proto3" json:"providerRecoveries,omitempty"`
+	IbcAlphaWindows       []*IbcAlphaWindow     `protobuf:"bytes,51,rep,name=ibcAlphaWindows,proto3" json:"ibcAlphaWindows,omitempty"`
 	GridList              []*GridRecord         `protobuf:"bytes,21,rep,name=gridList,proto3" json:"gridList,omitempty"`
 	GridCascadeQueue      []string              `protobuf:"bytes,30,rep,name=gridCascadeQueue,proto3" json:"gridCascadeQueue,omitempty"`
 	AddressList           []*AddressRecord      `protobuf:"bytes,22,rep,name=addressList,proto3" json:"addressList,omitempty"`
@@ -5669,6 +6458,13 @@ func (x *GenesisState) GetProviderRecoveries() []*ProviderRecovery {
 	return nil
 }
 
+func (x *GenesisState) GetIbcAlphaWindows() []*IbcAlphaWindow {
+	if x != nil {
+		return x.IbcAlphaWindows
+	}
+	return nil
+}
+
 func (x *GenesisState) GetGridList() []*GridRecord {
 	if x != nil {
 		return x.GridList
@@ -5700,6 +6496,59 @@ func (x *GenesisState) GetAddressNonceList() []*AddressNonceRecord {
 func (x *GenesisState) GetFleetList() []*Fleet {
 	if x != nil {
 		return x.FleetList
+	}
+	return nil
+}
+
+// Gross native exports by UTC hour, newest first. Route approvals and caps
+// are release policy and cannot be supplied by a genesis file.
+type IbcAlphaWindow struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	ChannelId  string   `protobuf:"bytes,1,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
+	LatestHour int64    `protobuf:"varint,2,opt,name=latest_hour,json=latestHour,proto3" json:"latest_hour,omitempty"`
+	Amounts    []uint64 `protobuf:"varint,3,rep,packed,name=amounts,proto3" json:"amounts,omitempty"`
+}
+
+func (x *IbcAlphaWindow) Reset() {
+	*x = IbcAlphaWindow{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_structs_structs_genesis_proto_msgTypes[1]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *IbcAlphaWindow) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IbcAlphaWindow) ProtoMessage() {}
+
+// Deprecated: Use IbcAlphaWindow.ProtoReflect.Descriptor instead.
+func (*IbcAlphaWindow) Descriptor() ([]byte, []int) {
+	return file_structs_structs_genesis_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *IbcAlphaWindow) GetChannelId() string {
+	if x != nil {
+		return x.ChannelId
+	}
+	return ""
+}
+
+func (x *IbcAlphaWindow) GetLatestHour() int64 {
+	if x != nil {
+		return x.LatestHour
+	}
+	return 0
+}
+
+func (x *IbcAlphaWindow) GetAmounts() []uint64 {
+	if x != nil {
+		return x.Amounts
 	}
 	return nil
 }
@@ -5745,7 +6594,7 @@ var file_structs_structs_genesis_proto_rawDesc = []byte{
 	0x63, 0x74, 0x73, 0x2f, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2f, 0x73, 0x74, 0x72, 0x75,
 	0x63, 0x74, 0x2e, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x1a, 0x20, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74,
 	0x73, 0x2f, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2f, 0x73, 0x75, 0x62, 0x73, 0x74, 0x61,
-	0x74, 0x69, 0x6f, 0x6e, 0x2e, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x22, 0xa1, 0x16, 0x0a, 0x0c, 0x47,
+	0x74, 0x69, 0x6f, 0x6e, 0x2e, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x22, 0xf2, 0x16, 0x0a, 0x0c, 0x47,
 	0x65, 0x6e, 0x65, 0x73, 0x69, 0x73, 0x53, 0x74, 0x61, 0x74, 0x65, 0x12, 0x3a, 0x0a, 0x06, 0x70,
 	0x61, 0x72, 0x61, 0x6d, 0x73, 0x18, 0x01, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x17, 0x2e, 0x73, 0x74,
 	0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x50, 0x61,
@@ -5904,37 +6753,49 @@ var file_structs_structs_genesis_proto_rawDesc = []byte{
 	0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e,
 	0x50, 0x72, 0x6f, 0x76, 0x69, 0x64, 0x65, 0x72, 0x52, 0x65, 0x63, 0x6f, 0x76, 0x65, 0x72, 0x79,
 	0x42, 0x04, 0xc8, 0xde, 0x1f, 0x00, 0x52, 0x12, 0x70, 0x72, 0x6f, 0x76, 0x69, 0x64, 0x65, 0x72,
-	0x52, 0x65, 0x63, 0x6f, 0x76, 0x65, 0x72, 0x69, 0x65, 0x73, 0x12, 0x37, 0x0a, 0x08, 0x67, 0x72,
-	0x69, 0x64, 0x4c, 0x69, 0x73, 0x74, 0x18, 0x15, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x1b, 0x2e, 0x73,
-	0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x47,
-	0x72, 0x69, 0x64, 0x52, 0x65, 0x63, 0x6f, 0x72, 0x64, 0x52, 0x08, 0x67, 0x72, 0x69, 0x64, 0x4c,
-	0x69, 0x73, 0x74, 0x12, 0x2a, 0x0a, 0x10, 0x67, 0x72, 0x69, 0x64, 0x43, 0x61, 0x73, 0x63, 0x61,
-	0x64, 0x65, 0x51, 0x75, 0x65, 0x75, 0x65, 0x18, 0x1e, 0x20, 0x03, 0x28, 0x09, 0x52, 0x10, 0x67,
-	0x72, 0x69, 0x64, 0x43, 0x61, 0x73, 0x63, 0x61, 0x64, 0x65, 0x51, 0x75, 0x65, 0x75, 0x65, 0x12,
-	0x40, 0x0a, 0x0b, 0x61, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x4c, 0x69, 0x73, 0x74, 0x18, 0x16,
-	0x20, 0x03, 0x28, 0x0b, 0x32, 0x1e, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73,
-	0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x41, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x52, 0x65,
-	0x63, 0x6f, 0x72, 0x64, 0x52, 0x0b, 0x61, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x4c, 0x69, 0x73,
-	0x74, 0x12, 0x4f, 0x0a, 0x10, 0x61, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x4e, 0x6f, 0x6e, 0x63,
-	0x65, 0x4c, 0x69, 0x73, 0x74, 0x18, 0x25, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x23, 0x2e, 0x73, 0x74,
-	0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x41, 0x64,
-	0x64, 0x72, 0x65, 0x73, 0x73, 0x4e, 0x6f, 0x6e, 0x63, 0x65, 0x52, 0x65, 0x63, 0x6f, 0x72, 0x64,
-	0x52, 0x10, 0x61, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x4e, 0x6f, 0x6e, 0x63, 0x65, 0x4c, 0x69,
-	0x73, 0x74, 0x12, 0x3a, 0x0a, 0x09, 0x66, 0x6c, 0x65, 0x65, 0x74, 0x4c, 0x69, 0x73, 0x74, 0x18,
-	0x17, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x16, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e,
-	0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x46, 0x6c, 0x65, 0x65, 0x74, 0x42, 0x04, 0xc8,
-	0xde, 0x1f, 0x00, 0x52, 0x09, 0x66, 0x6c, 0x65, 0x65, 0x74, 0x4c, 0x69, 0x73, 0x74, 0x42, 0xa2,
-	0x01, 0x0a, 0x13, 0x63, 0x6f, 0x6d, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73,
-	0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x42, 0x0c, 0x47, 0x65, 0x6e, 0x65, 0x73, 0x69, 0x73, 0x50,
-	0x72, 0x6f, 0x74, 0x6f, 0x50, 0x01, 0x5a, 0x20, 0x63, 0x6f, 0x73, 0x6d, 0x6f, 0x73, 0x73, 0x64,
-	0x6b, 0x2e, 0x69, 0x6f, 0x2f, 0x61, 0x70, 0x69, 0x2f, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73,
-	0x2f, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0xa2, 0x02, 0x03, 0x53, 0x53, 0x58, 0xaa, 0x02,
-	0x0f, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73,
-	0xca, 0x02, 0x0f, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x5c, 0x53, 0x74, 0x72, 0x75, 0x63,
-	0x74, 0x73, 0xe2, 0x02, 0x1b, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x5c, 0x53, 0x74, 0x72,
-	0x75, 0x63, 0x74, 0x73, 0x5c, 0x47, 0x50, 0x42, 0x4d, 0x65, 0x74, 0x61, 0x64, 0x61, 0x74, 0x61,
-	0xea, 0x02, 0x10, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x3a, 0x3a, 0x53, 0x74, 0x72, 0x75,
-	0x63, 0x74, 0x73, 0x62, 0x06, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x33,
+	0x52, 0x65, 0x63, 0x6f, 0x76, 0x65, 0x72, 0x69, 0x65, 0x73, 0x12, 0x4f, 0x0a, 0x0f, 0x69, 0x62,
+	0x63, 0x41, 0x6c, 0x70, 0x68, 0x61, 0x57, 0x69, 0x6e, 0x64, 0x6f, 0x77, 0x73, 0x18, 0x33, 0x20,
+	0x03, 0x28, 0x0b, 0x32, 0x1f, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73, 0x74,
+	0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x49, 0x62, 0x63, 0x41, 0x6c, 0x70, 0x68, 0x61, 0x57, 0x69,
+	0x6e, 0x64, 0x6f, 0x77, 0x42, 0x04, 0xc8, 0xde, 0x1f, 0x00, 0x52, 0x0f, 0x69, 0x62, 0x63, 0x41,
+	0x6c, 0x70, 0x68, 0x61, 0x57, 0x69, 0x6e, 0x64, 0x6f, 0x77, 0x73, 0x12, 0x37, 0x0a, 0x08, 0x67,
+	0x72, 0x69, 0x64, 0x4c, 0x69, 0x73, 0x74, 0x18, 0x15, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x1b, 0x2e,
+	0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e,
+	0x47, 0x72, 0x69, 0x64, 0x52, 0x65, 0x63, 0x6f, 0x72, 0x64, 0x52, 0x08, 0x67, 0x72, 0x69, 0x64,
+	0x4c, 0x69, 0x73, 0x74, 0x12, 0x2a, 0x0a, 0x10, 0x67, 0x72, 0x69, 0x64, 0x43, 0x61, 0x73, 0x63,
+	0x61, 0x64, 0x65, 0x51, 0x75, 0x65, 0x75, 0x65, 0x18, 0x1e, 0x20, 0x03, 0x28, 0x09, 0x52, 0x10,
+	0x67, 0x72, 0x69, 0x64, 0x43, 0x61, 0x73, 0x63, 0x61, 0x64, 0x65, 0x51, 0x75, 0x65, 0x75, 0x65,
+	0x12, 0x40, 0x0a, 0x0b, 0x61, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x4c, 0x69, 0x73, 0x74, 0x18,
+	0x16, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x1e, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e,
+	0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x41, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x52,
+	0x65, 0x63, 0x6f, 0x72, 0x64, 0x52, 0x0b, 0x61, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x4c, 0x69,
+	0x73, 0x74, 0x12, 0x4f, 0x0a, 0x10, 0x61, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x4e, 0x6f, 0x6e,
+	0x63, 0x65, 0x4c, 0x69, 0x73, 0x74, 0x18, 0x25, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x23, 0x2e, 0x73,
+	0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x41,
+	0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x4e, 0x6f, 0x6e, 0x63, 0x65, 0x52, 0x65, 0x63, 0x6f, 0x72,
+	0x64, 0x52, 0x10, 0x61, 0x64, 0x64, 0x72, 0x65, 0x73, 0x73, 0x4e, 0x6f, 0x6e, 0x63, 0x65, 0x4c,
+	0x69, 0x73, 0x74, 0x12, 0x3a, 0x0a, 0x09, 0x66, 0x6c, 0x65, 0x65, 0x74, 0x4c, 0x69, 0x73, 0x74,
+	0x18, 0x17, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x16, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73,
+	0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x46, 0x6c, 0x65, 0x65, 0x74, 0x42, 0x04,
+	0xc8, 0xde, 0x1f, 0x00, 0x52, 0x09, 0x66, 0x6c, 0x65, 0x65, 0x74, 0x4c, 0x69, 0x73, 0x74, 0x22,
+	0x6a, 0x0a, 0x0e, 0x49, 0x62, 0x63, 0x41, 0x6c, 0x70, 0x68, 0x61, 0x57, 0x69, 0x6e, 0x64, 0x6f,
+	0x77, 0x12, 0x1d, 0x0a, 0x0a, 0x63, 0x68, 0x61, 0x6e, 0x6e, 0x65, 0x6c, 0x5f, 0x69, 0x64, 0x18,
+	0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x09, 0x63, 0x68, 0x61, 0x6e, 0x6e, 0x65, 0x6c, 0x49, 0x64,
+	0x12, 0x1f, 0x0a, 0x0b, 0x6c, 0x61, 0x74, 0x65, 0x73, 0x74, 0x5f, 0x68, 0x6f, 0x75, 0x72, 0x18,
+	0x02, 0x20, 0x01, 0x28, 0x03, 0x52, 0x0a, 0x6c, 0x61, 0x74, 0x65, 0x73, 0x74, 0x48, 0x6f, 0x75,
+	0x72, 0x12, 0x18, 0x0a, 0x07, 0x61, 0x6d, 0x6f, 0x75, 0x6e, 0x74, 0x73, 0x18, 0x03, 0x20, 0x03,
+	0x28, 0x04, 0x52, 0x07, 0x61, 0x6d, 0x6f, 0x75, 0x6e, 0x74, 0x73, 0x42, 0xa2, 0x01, 0x0a, 0x13,
+	0x63, 0x6f, 0x6d, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73, 0x74, 0x72, 0x75,
+	0x63, 0x74, 0x73, 0x42, 0x0c, 0x47, 0x65, 0x6e, 0x65, 0x73, 0x69, 0x73, 0x50, 0x72, 0x6f, 0x74,
+	0x6f, 0x50, 0x01, 0x5a, 0x20, 0x63, 0x6f, 0x73, 0x6d, 0x6f, 0x73, 0x73, 0x64, 0x6b, 0x2e, 0x69,
+	0x6f, 0x2f, 0x61, 0x70, 0x69, 0x2f, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2f, 0x73, 0x74,
+	0x72, 0x75, 0x63, 0x74, 0x73, 0xa2, 0x02, 0x03, 0x53, 0x53, 0x58, 0xaa, 0x02, 0x0f, 0x53, 0x74,
+	0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0xca, 0x02, 0x0f,
+	0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x5c, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0xe2,
+	0x02, 0x1b, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x5c, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74,
+	0x73, 0x5c, 0x47, 0x50, 0x42, 0x4d, 0x65, 0x74, 0x61, 0x64, 0x61, 0x74, 0x61, 0xea, 0x02, 0x10,
+	0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x3a, 0x3a, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73,
+	0x62, 0x06, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x33,
 }
 
 var (
@@ -5949,68 +6810,70 @@ func file_structs_structs_genesis_proto_rawDescGZIP() []byte {
 	return file_structs_structs_genesis_proto_rawDescData
 }
 
-var file_structs_structs_genesis_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_structs_structs_genesis_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_structs_structs_genesis_proto_goTypes = []interface{}{
 	(*GenesisState)(nil),                 // 0: structs.structs.GenesisState
-	(*Params)(nil),                       // 1: structs.structs.Params
-	(*Allocation)(nil),                   // 2: structs.structs.Allocation
-	(*Agreement)(nil),                    // 3: structs.structs.Agreement
-	(*Infusion)(nil),                     // 4: structs.structs.Infusion
-	(*Guild)(nil),                        // 5: structs.structs.Guild
-	(*GuildMembershipApplication)(nil),   // 6: structs.structs.GuildMembershipApplication
-	(*Planet)(nil),                       // 7: structs.structs.Planet
-	(*PlanetAttributeRecord)(nil),        // 8: structs.structs.PlanetAttributeRecord
-	(*Player)(nil),                       // 9: structs.structs.Player
-	(*Provider)(nil),                     // 10: structs.structs.Provider
-	(*ProviderGuildAccessRecord)(nil),    // 11: structs.structs.ProviderGuildAccessRecord
-	(*Reactor)(nil),                      // 12: structs.structs.Reactor
-	(*Struct)(nil),                       // 13: structs.structs.Struct
-	(*StructAttributeRecord)(nil),        // 14: structs.structs.StructAttributeRecord
-	(*StructDefender)(nil),               // 15: structs.structs.StructDefender
-	(*StructDestructionQueueRecord)(nil), // 16: structs.structs.StructDestructionQueueRecord
-	(*Substation)(nil),                   // 17: structs.structs.Substation
-	(*PermissionRecord)(nil),             // 18: structs.structs.PermissionRecord
-	(*GuildRankPermissionRecord)(nil),    // 19: structs.structs.GuildRankPermissionRecord
-	(*ProductionClock)(nil),              // 20: structs.structs.ProductionClock
-	(*ProductionOwner)(nil),              // 21: structs.structs.ProductionOwner
-	(*ProviderRecovery)(nil),             // 22: structs.structs.ProviderRecovery
-	(*GridRecord)(nil),                   // 23: structs.structs.GridRecord
-	(*AddressRecord)(nil),                // 24: structs.structs.AddressRecord
-	(*AddressNonceRecord)(nil),           // 25: structs.structs.AddressNonceRecord
-	(*Fleet)(nil),                        // 26: structs.structs.Fleet
+	(*IbcAlphaWindow)(nil),               // 1: structs.structs.IbcAlphaWindow
+	(*Params)(nil),                       // 2: structs.structs.Params
+	(*Allocation)(nil),                   // 3: structs.structs.Allocation
+	(*Agreement)(nil),                    // 4: structs.structs.Agreement
+	(*Infusion)(nil),                     // 5: structs.structs.Infusion
+	(*Guild)(nil),                        // 6: structs.structs.Guild
+	(*GuildMembershipApplication)(nil),   // 7: structs.structs.GuildMembershipApplication
+	(*Planet)(nil),                       // 8: structs.structs.Planet
+	(*PlanetAttributeRecord)(nil),        // 9: structs.structs.PlanetAttributeRecord
+	(*Player)(nil),                       // 10: structs.structs.Player
+	(*Provider)(nil),                     // 11: structs.structs.Provider
+	(*ProviderGuildAccessRecord)(nil),    // 12: structs.structs.ProviderGuildAccessRecord
+	(*Reactor)(nil),                      // 13: structs.structs.Reactor
+	(*Struct)(nil),                       // 14: structs.structs.Struct
+	(*StructAttributeRecord)(nil),        // 15: structs.structs.StructAttributeRecord
+	(*StructDefender)(nil),               // 16: structs.structs.StructDefender
+	(*StructDestructionQueueRecord)(nil), // 17: structs.structs.StructDestructionQueueRecord
+	(*Substation)(nil),                   // 18: structs.structs.Substation
+	(*PermissionRecord)(nil),             // 19: structs.structs.PermissionRecord
+	(*GuildRankPermissionRecord)(nil),    // 20: structs.structs.GuildRankPermissionRecord
+	(*ProductionClock)(nil),              // 21: structs.structs.ProductionClock
+	(*ProductionOwner)(nil),              // 22: structs.structs.ProductionOwner
+	(*ProviderRecovery)(nil),             // 23: structs.structs.ProviderRecovery
+	(*GridRecord)(nil),                   // 24: structs.structs.GridRecord
+	(*AddressRecord)(nil),                // 25: structs.structs.AddressRecord
+	(*AddressNonceRecord)(nil),           // 26: structs.structs.AddressNonceRecord
+	(*Fleet)(nil),                        // 27: structs.structs.Fleet
 }
 var file_structs_structs_genesis_proto_depIdxs = []int32{
-	1,  // 0: structs.structs.GenesisState.params:type_name -> structs.structs.Params
-	2,  // 1: structs.structs.GenesisState.allocationList:type_name -> structs.structs.Allocation
-	3,  // 2: structs.structs.GenesisState.agreementList:type_name -> structs.structs.Agreement
-	4,  // 3: structs.structs.GenesisState.infusionList:type_name -> structs.structs.Infusion
-	5,  // 4: structs.structs.GenesisState.guildList:type_name -> structs.structs.Guild
-	6,  // 5: structs.structs.GenesisState.guildMembershipApplicationList:type_name -> structs.structs.GuildMembershipApplication
-	7,  // 6: structs.structs.GenesisState.planetList:type_name -> structs.structs.Planet
-	8,  // 7: structs.structs.GenesisState.planetAttributeList:type_name -> structs.structs.PlanetAttributeRecord
-	9,  // 8: structs.structs.GenesisState.playerList:type_name -> structs.structs.Player
-	10, // 9: structs.structs.GenesisState.providerList:type_name -> structs.structs.Provider
-	11, // 10: structs.structs.GenesisState.providerGuildAccessList:type_name -> structs.structs.ProviderGuildAccessRecord
-	12, // 11: structs.structs.GenesisState.reactorList:type_name -> structs.structs.Reactor
-	13, // 12: structs.structs.GenesisState.structList:type_name -> structs.structs.Struct
-	14, // 13: structs.structs.GenesisState.structAttributeList:type_name -> structs.structs.StructAttributeRecord
-	15, // 14: structs.structs.GenesisState.structDefenderList:type_name -> structs.structs.StructDefender
-	16, // 15: structs.structs.GenesisState.structDestructionQueue:type_name -> structs.structs.StructDestructionQueueRecord
-	17, // 16: structs.structs.GenesisState.substationList:type_name -> structs.structs.Substation
-	18, // 17: structs.structs.GenesisState.permissionList:type_name -> structs.structs.PermissionRecord
-	19, // 18: structs.structs.GenesisState.guildRankPermissionList:type_name -> structs.structs.GuildRankPermissionRecord
-	20, // 19: structs.structs.GenesisState.productionClock:type_name -> structs.structs.ProductionClock
-	21, // 20: structs.structs.GenesisState.productionOwners:type_name -> structs.structs.ProductionOwner
-	22, // 21: structs.structs.GenesisState.providerRecoveries:type_name -> structs.structs.ProviderRecovery
-	23, // 22: structs.structs.GenesisState.gridList:type_name -> structs.structs.GridRecord
-	24, // 23: structs.structs.GenesisState.addressList:type_name -> structs.structs.AddressRecord
-	25, // 24: structs.structs.GenesisState.addressNonceList:type_name -> structs.structs.AddressNonceRecord
-	26, // 25: structs.structs.GenesisState.fleetList:type_name -> structs.structs.Fleet
-	26, // [26:26] is the sub-list for method output_type
-	26, // [26:26] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	2,  // 0: structs.structs.GenesisState.params:type_name -> structs.structs.Params
+	3,  // 1: structs.structs.GenesisState.allocationList:type_name -> structs.structs.Allocation
+	4,  // 2: structs.structs.GenesisState.agreementList:type_name -> structs.structs.Agreement
+	5,  // 3: structs.structs.GenesisState.infusionList:type_name -> structs.structs.Infusion
+	6,  // 4: structs.structs.GenesisState.guildList:type_name -> structs.structs.Guild
+	7,  // 5: structs.structs.GenesisState.guildMembershipApplicationList:type_name -> structs.structs.GuildMembershipApplication
+	8,  // 6: structs.structs.GenesisState.planetList:type_name -> structs.structs.Planet
+	9,  // 7: structs.structs.GenesisState.planetAttributeList:type_name -> structs.structs.PlanetAttributeRecord
+	10, // 8: structs.structs.GenesisState.playerList:type_name -> structs.structs.Player
+	11, // 9: structs.structs.GenesisState.providerList:type_name -> structs.structs.Provider
+	12, // 10: structs.structs.GenesisState.providerGuildAccessList:type_name -> structs.structs.ProviderGuildAccessRecord
+	13, // 11: structs.structs.GenesisState.reactorList:type_name -> structs.structs.Reactor
+	14, // 12: structs.structs.GenesisState.structList:type_name -> structs.structs.Struct
+	15, // 13: structs.structs.GenesisState.structAttributeList:type_name -> structs.structs.StructAttributeRecord
+	16, // 14: structs.structs.GenesisState.structDefenderList:type_name -> structs.structs.StructDefender
+	17, // 15: structs.structs.GenesisState.structDestructionQueue:type_name -> structs.structs.StructDestructionQueueRecord
+	18, // 16: structs.structs.GenesisState.substationList:type_name -> structs.structs.Substation
+	19, // 17: structs.structs.GenesisState.permissionList:type_name -> structs.structs.PermissionRecord
+	20, // 18: structs.structs.GenesisState.guildRankPermissionList:type_name -> structs.structs.GuildRankPermissionRecord
+	21, // 19: structs.structs.GenesisState.productionClock:type_name -> structs.structs.ProductionClock
+	22, // 20: structs.structs.GenesisState.productionOwners:type_name -> structs.structs.ProductionOwner
+	23, // 21: structs.structs.GenesisState.providerRecoveries:type_name -> structs.structs.ProviderRecovery
+	1,  // 22: structs.structs.GenesisState.ibcAlphaWindows:type_name -> structs.structs.IbcAlphaWindow
+	24, // 23: structs.structs.GenesisState.gridList:type_name -> structs.structs.GridRecord
+	25, // 24: structs.structs.GenesisState.addressList:type_name -> structs.structs.AddressRecord
+	26, // 25: structs.structs.GenesisState.addressNonceList:type_name -> structs.structs.AddressNonceRecord
+	27, // 26: structs.structs.GenesisState.fleetList:type_name -> structs.structs.Fleet
+	27, // [27:27] is the sub-list for method output_type
+	27, // [27:27] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_structs_structs_genesis_proto_init() }
@@ -6048,6 +6911,18 @@ func file_structs_structs_genesis_proto_init() {
 				return nil
 			}
 		}
+		file_structs_structs_genesis_proto_msgTypes[1].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*IbcAlphaWindow); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -6055,7 +6930,7 @@ func file_structs_structs_genesis_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: file_structs_structs_genesis_proto_rawDesc,
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

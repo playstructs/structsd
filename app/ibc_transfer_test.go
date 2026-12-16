@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+	"time"
 
 	abci "github.com/cometbft/cometbft/abci/types"
 	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
@@ -12,8 +13,10 @@ import (
 	authtx "github.com/cosmos/cosmos-sdk/x/auth/tx"
 	"github.com/cosmos/cosmos-sdk/x/authz"
 	tr "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
+	client "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
+	connection "github.com/cosmos/ibc-go/v10/modules/core/03-connection/types"
 	channel "github.com/cosmos/ibc-go/v10/modules/core/04-channel/types"
-	"github.com/cosmos/ibc-go/v10/modules/core/exported"
+	tm "github.com/cosmos/ibc-go/v10/modules/light-clients/07-tendermint"
 	"github.com/stretchr/testify/require"
 
 	"structs/app"
@@ -22,12 +25,27 @@ import (
 	"structs/x/structs/types"
 )
 
+func fixtureAlphaRoute() app.TestAlphaApproval {
+	return app.TestAlphaApproval{
+		Connection: "connection-0", Client: "07-tendermint-0", Peer: "test-peer-2",
+		PeerChannel: "channel-7", EscrowLimit: 100, RollingLimit: 200,
+	}
+}
+
 func localTransferChannel(a *app.App, ctx sdk.Context) {
+	route := fixtureAlphaRoute()
+	a.SetTestAlphaRoute(ctx.ChainID(), "channel-0", route)
+	height := client.NewHeight(2, 9)
+	a.IBCKeeper.ClientKeeper.SetClientState(ctx, route.Client, &tm.ClientState{
+		ChainId: route.Peer, LatestHeight: height, TrustingPeriod: 14 * 24 * time.Hour,
+	})
+	a.IBCKeeper.ClientKeeper.SetClientConsensusState(ctx, route.Client, height, &tm.ConsensusState{Timestamp: ctx.BlockTime()})
+	a.IBCKeeper.ConnectionKeeper.SetConnection(ctx, route.Connection, connection.ConnectionEnd{State: connection.OPEN, ClientId: route.Client})
 	ch := a.IBCKeeper.ChannelKeeper
 	ch.SetChannel(ctx, tr.PortID, "channel-0", channel.Channel{
 		State: channel.OPEN, Ordering: channel.UNORDERED,
 		Counterparty:   channel.Counterparty{PortId: tr.PortID, ChannelId: "channel-7"},
-		ConnectionHops: []string{exported.LocalhostConnectionID}, Version: tr.V1,
+		ConnectionHops: []string{route.Connection}, Version: tr.V1,
 	})
 	ch.SetNextSequenceSend(ctx, tr.PortID, "channel-0", 1)
 }
@@ -210,6 +228,7 @@ func TestIBCSignedVaultRollback(t *testing.T) {
 				require.Equal(t, coin, a.BankKeeper.GetBalance(ctx, vault, coin.Denom))
 			}
 			require.Empty(t, a.IBCKeeper.ChannelKeeper.GetPacketCommitment(ctx, tr.PortID, "channel-0", 1))
+			require.Zero(t, grossAlpha(a, ctx))
 			require.True(t, a.TransferKeeper.GetTotalEscrowForDenom(ctx, coin.Denom).IsZero())
 		})
 	}

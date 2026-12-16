@@ -394,6 +394,9 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 	// =========================================================================
 
 	cc.CommitAll()
+	if err := k.InitIbcAlphaWindows(ctx, genState); err != nil {
+		panic(err)
+	}
 	if err := k.InitProduction(ctx, genState); err != nil {
 		panic(err)
 	}
@@ -522,6 +525,7 @@ func ExportGenesis(ctx sdk.Context, k keeper.Keeper) *types.GenesisState {
 	// this line is used by starport scaffolding # genesis/module/export
 
 	k.ExportProduction(ctx, genesis)
+	k.ExportIbcAlphaWindows(ctx, genesis)
 	return genesis
 }
 

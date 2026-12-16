@@ -14,6 +14,7 @@ import (
 func TestInspect(t *testing.T) {
 	pool := address(keeper.GetProviderEarningsPoolLocation("10-2"))
 	state := map[string]any{
+		"ibc":          json.RawMessage(`{"client_genesis":{"params":{"allowed_clients":["*"]},"clients":[{"client_id":"09-localhost"}]},"connection_genesis":{"connections":[{"id":"connection-localhost"}]},"channel_genesis":{"channels":[],"commitments":[]}}`),
 		"structs":      map[string]any{"providerList": []any{map[string]any{"id": "10-2", "rate": map[string]string{"denom": "ibc/RATE"}}}},
 		"bank":         map[string]any{"balances": []any{}},
 		"circuit":      map[string]any{"account_permissions": []any{}, "disabled_type_urls": []string{"/ibc.applications.transfer.v1.MsgTransfer"}},
@@ -52,4 +53,20 @@ func TestInspect(t *testing.T) {
 	require.NoError(t, err)
 	_, err = inspect(raw)
 	require.ErrorContains(t, err, "missing distribution.validator_historical_rewards")
+}
+
+func TestInspectPaths(t *testing.T) {
+	var r report
+	require.Error(t, r.inspectPaths([]byte("{}")))
+	require.NoError(t, r.inspectPaths([]byte(`{
+		"client_genesis":{"params":{"allowed_clients":["*"]},"clients":[{"client_id":"06-solomachine-1"},{"client_id":"07-tendermint-2"}]},
+		"connection_genesis":{"connections":[{"id":"connection-0"}]},
+		"channel_genesis":{"channels":[{"port_id":"transfer","channel_id":"channel-1"}],"commitments":[{}]}
+	}`)))
+	require.True(t, r.needsReview())
+	require.Equal(t, []string{"*"}, r.AllowedClients)
+	require.Equal(t, []string{"06-solomachine-1", "07-tendermint-2"}, r.ExternalClients)
+	require.Equal(t, []string{"connection-0"}, r.ExternalConnections)
+	require.Equal(t, []string{"channel-1"}, r.TransferChannels)
+	require.Equal(t, 1, r.PendingPackets)
 }

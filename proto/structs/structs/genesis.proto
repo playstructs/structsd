@@ -97,6 +97,7 @@ message GenesisState {
   repeated ProductionOwner productionOwners = 48;
   uint32 productionVersion = 49;
   repeated ProviderRecovery providerRecoveries = 50 [(gogoproto.nullable) = false];
+  repeated IbcAlphaWindow ibcAlphaWindows = 51 [(gogoproto.nullable) = false];
   repeated  GridRecord                 gridList               = 21;
   repeated  string              gridCascadeQueue = 30;
 
@@ -106,4 +107,12 @@ message GenesisState {
   repeated  Fleet               fleetList       = 23 [(gogoproto.nullable) = false];
 
 
+}
+
+// Gross native exports by UTC hour, newest first. Route approvals and caps
+// are release policy and cannot be supplied by a genesis file.
+message IbcAlphaWindow {
+  string channel_id = 1;
+  int64 latest_hour = 2;
+  repeated uint64 amounts = 3;
 }

@@ -363,6 +363,7 @@ const (
 	ProductionClockKey       = "Production/clock"
 	ProductionVersionKey     = "Production/version"
 	ProductionOwnerKeyPrefix = "Production/owner/"
+	IbcAlphaWindowKeyPrefix = "IBC/alpha-window/"
 )
 
 const (

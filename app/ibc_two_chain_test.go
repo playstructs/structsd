@@ -29,6 +29,13 @@ func (a ibcTestApp) GetTxConfig() client.TxConfig {
 	return authtx.NewTxConfig(a.AppCodec(), authtx.DefaultSignModes)
 }
 
+func approveAlphaEndpoint(e *ibctesting.Endpoint) {
+	e.Chain.App.(ibcTestApp).SetTestAlphaRoute(e.Chain.ChainID, e.ChannelID, app.TestAlphaApproval{
+		Connection: e.ConnectionID, Client: e.ClientID, Peer: e.Counterparty.Chain.ChainID,
+		PeerChannel: e.Counterparty.ChannelID, EscrowLimit: 1000, RollingLimit: 2000,
+	})
+}
+
 func TestIBCTwoChain(t *testing.T) {
 	coord := ibctesting.NewCustomAppCoordinator(t, 2, func() (ibctesting.TestingApp, map[string]json.RawMessage) {
 		a, err := app.New(log.NewNopLogger(), dbm.NewMemDB(), nil, true, sim.AppOptionsMap{flags.FlagHome: t.TempDir()})
@@ -38,6 +45,8 @@ func TestIBCTwoChain(t *testing.T) {
 	local, remote := coord.GetChain(ibctesting.GetChainID(1)), coord.GetChain(ibctesting.GetChainID(2))
 	path := ibctesting.NewTransferPath(local, remote)
 	path.Setup()
+	approveAlphaEndpoint(path.EndpointA)
+	approveAlphaEndpoint(path.EndpointB)
 	a, b := local.App.(ibcTestApp), remote.App.(ibcTestApp)
 	addr := local.SenderAccount.GetAddress()
 	destination := remote.SenderAccount.GetAddress()
@@ -162,4 +171,8 @@ func TestIBCTwoChain(t *testing.T) {
 		}
 		t.Logf("round trip and refunds succeeded for source %s (owner %q)", source, owner)
 	}
+	// Each owner sent twice, both vaults also timed out. Foreign vouchers
+	// with a ualpha base denomination must not charge the native budget.
+	require.Equal(t, uint64(8*7), grossAlpha(a.App, local.GetContext()))
+	require.Equal(t, uint64(3*19), grossAlpha(b.App, remote.GetContext()))
 }

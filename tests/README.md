@@ -7,6 +7,7 @@ Run the [two-chain test](../app/ibc_two_chain_test.go) from the repository root.
 ```sh
 go test -mod=readonly ./app -run '^TestIBCTwoChain$' -count=1 -v
 go test -mod=readonly ./app ./cmd/structsd/cmd -run '^TestIBC' -count=1 -v
+go test -mod=readonly ./x/structs/keeper ./tools/ibc_preflight -count=1 -run 'Test(AlphaWindow|Inspect)'
 ```
 
 Both are part of `make test`. The first starts two independent in-memory
@@ -14,8 +15,10 @@ Structs applications with temporary homes and separate validators. IBC-Go's
 in-process relayer opens Tendermint clients, a connection and an unordered
 ICS-20 channel, and relays packets, acknowledgements and timeout proofs.
 The counterparty uses a test-only copy of the SDK transfer keeper with
-ordinary bank policy to originate foreign coins. The Structs side uses
-production wiring and signed transfers. This exercises local consensus
+ordinary bank policy to originate foreign coins. Test-only route approvals
+are scoped to the two applications. The Structs side uses production wiring
+and signed transfers. A separate test verifies a fresh channel cannot export
+native Alpha without approval. This exercises local consensus
 state and proof verification without external RPC, a relayer daemon,
 live keys or public networks.
 
@@ -66,7 +69,10 @@ fresh homes and disposable keys and stops only its own processes.
 The first binary uses a Go overlay to reduce the minimum upgrade notice
 from 100,000 blocks to 10. Each proposal schedules 60 blocks ahead with a
 six-second voting period. Only the peer chain can originate the fixture
-denominations `uosmo` and `uatom`. The second overlay registers a
+denominations `uosmo` and `uatom`. Both overlays approve exactly one native
+Alpha route on the first chain. The fixture caps escrow at 32 and gross sends
+at 39 `ualpha` to test exact boundaries and rejection above them. The peer
+returns vouchers but cannot export native Alpha. The second overlay registers a
 [local handler](fixtures/hermes_recovery.go.tmpl) with the exact peer
 checkpoints compiled in. The release handler and public rules stay unchanged.
 Never deploy either fixture binary.
@@ -84,7 +90,8 @@ Never deploy either fixture binary.
 4. Relay the timeout, check the refund and run a second clearing pass. Send
    fresh Alpha over the same channel, then return all vouchers to their
    original owners. Restart both nodes again. Check balances, native supply,
-   voucher burn, escrow, commitments and stored consensus records.
+   voucher burn, escrow, commitments and stored consensus records. The gross
+   limit must still bind after the refund, returns and database restart.
 
 Find the result in `build/ibc-recovery/hermes-*/status.json`. The directory
 includes private test keys. Keep it local. For failures inspect `monitor.log`,

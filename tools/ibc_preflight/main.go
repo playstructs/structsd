@@ -15,6 +15,7 @@ import (
 	"github.com/cosmos/cosmos-sdk/types/bech32"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
+	"github.com/cosmos/ibc-go/v10/modules/core/exported"
 
 	"structs/app/ibcpolicy"
 	"structs/x/structs/keeper"
@@ -27,10 +28,78 @@ type report struct {
 	// Occurrences, including repeated historical reward periods.
 	VoucherEntries       map[string]int
 	UnexpectedPoolDenoms map[string]int
+	AllowedClients       []string
+	ExternalClients      []string
+	ExternalConnections  []string
+	TransferChannels     []string
+	PendingPackets       int
 }
 
 func (r report) needsReview() bool {
-	return r.CircuitGrants+len(r.LegacyPauses)+len(r.VoucherEntries)+len(r.UnexpectedPoolDenoms) != 0
+	return r.CircuitGrants+len(r.LegacyPauses)+len(r.VoucherEntries)+len(r.UnexpectedPoolDenoms)+
+		len(r.ExternalClients)+len(r.ExternalConnections)+len(r.TransferChannels)+r.PendingPackets != 0
+}
+
+// v0.24.0 ships with no native export approvals. Inventory any pre-existing
+// paths for human review before selecting an upgrade height. The presence
+// of a client or channel never approves it.
+func (r *report) inspectPaths(raw json.RawMessage) error {
+	var g struct {
+		Clients struct {
+			Params struct {
+				Allowed []string `json:"allowed_clients"`
+			} `json:"params"`
+			Clients []struct {
+				ID string `json:"client_id"`
+			} `json:"clients"`
+		} `json:"client_genesis"`
+		Connections struct {
+			Connections []struct {
+				ID string `json:"id"`
+			} `json:"connections"`
+		} `json:"connection_genesis"`
+		Channels struct {
+			Channels []struct {
+				Port string `json:"port_id"`
+				ID   string `json:"channel_id"`
+			} `json:"channels"`
+			Commitments []json.RawMessage `json:"commitments"`
+		} `json:"channel_genesis"`
+	}
+	if err := json.Unmarshal(raw, &g); err != nil {
+		return fmt.Errorf("ibc: %w", err)
+	}
+	if g.Clients.Params.Allowed == nil || g.Clients.Clients == nil || g.Connections.Connections == nil ||
+		g.Channels.Channels == nil || g.Channels.Commitments == nil {
+		return fmt.Errorf("incomplete IBC client, connection or channel genesis")
+	}
+	r.AllowedClients = g.Clients.Params.Allowed
+	for _, c := range g.Clients.Clients {
+		if c.ID == "" {
+			return fmt.Errorf("missing IBC client ID")
+		}
+		if c.ID != exported.LocalhostClientID {
+			r.ExternalClients = append(r.ExternalClients, c.ID)
+		}
+	}
+	for _, c := range g.Connections.Connections {
+		if c.ID == "" {
+			return fmt.Errorf("missing IBC connection ID")
+		}
+		if c.ID != exported.LocalhostConnectionID {
+			r.ExternalConnections = append(r.ExternalConnections, c.ID)
+		}
+	}
+	for _, ch := range g.Channels.Channels {
+		if ch.ID == "" || ch.Port == "" {
+			return fmt.Errorf("missing IBC port or channel ID")
+		}
+		if ch.Port == "transfer" {
+			r.TransferChannels = append(r.TransferChannels, ch.ID)
+		}
+	}
+	r.PendingPackets = len(g.Channels.Commitments)
+	return nil
 }
 
 func address(b sdk.AccAddress) string {
@@ -67,6 +136,9 @@ func inspect(data []byte) (report, error) {
 				return r, fmt.Errorf("missing %s.%s in SDK export", module, field)
 			}
 		}
+	}
+	if err := r.inspectPaths(state["ibc"]); err != nil {
+		return r, err
 	}
 	var feePool struct {
 		FeePool struct {

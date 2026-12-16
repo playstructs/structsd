@@ -62,6 +62,15 @@ def build(directory, peer, reviews=None):
         replace[str(source)] = str(out / name)
 
     patch("governance.go", "MinimumUpgradeLeadBlocks int64 = 100_000", "MinimumUpgradeLeadBlocks int64 = 10")
+    # Exactly one reviewed route exists in the fixture. The reverse path may
+    # return vouchers but cannot export its domestic Alpha.
+    host = f"structs-{directory.name}-1"
+    check(peer == f"structs-{directory.name}-2", "unexpected fixture peer")
+    patch("ibc_alpha.go", "return map[alphaPath]alphaApproval{}",
+          'return map[alphaPath]alphaApproval{'
+          f'{{Host: {json.dumps(host)}, Channel: "channel-0"}}: '
+          f'{{Connection: "connection-0", Client: "{CLIENT}", Peer: {json.dumps(peer)}, '
+          'PeerChannel: "channel-0", EscrowLimit: 32, RollingLimit: 39}}')
     patch("ibc_transfer.go", 'if coin.Denom == "ualpha" {',
           f'if coin.Denom == "ualpha" || (sdk.UnwrapSDKContext(ctx).ChainID() == "{peer}" && (coin.Denom == "uosmo" || coin.Denom == "uatom")) {{')
     if reviews:
@@ -360,6 +369,8 @@ def test_assets(a, b, owners):
     for owner, denom in [(guild, guild_coin), (None, "ore"), (None, "structs"), (None, "uosmo")]:
         a.transfer(b.address, "1" + denom, owner, reject="only ualpha and IBC vouchers")
     check(not a.commitments(), "blocked send committed a packet")
+    b.transfer(a.address, "1ualpha", reject="unapproved native Alpha IBC route")
+    check(not b.commitments(), "unapproved peer committed an Alpha packet")
     for denom in ("uosmo", "uatom"):
         for address in owners.values():
             b.transfer(address, "19" + denom)
@@ -534,6 +545,8 @@ def exercise(chains):
     outstanding = a.commitments()
     check(len(outstanding) == 1, "expected one outstanding packet")
     escrow(a, 32)
+    a.transfer(b.address, "1ualpha", reject="Alpha channel escrow limit exceeded")
+    check(a.commitments() == outstanding, "escrow rejection changed commitments")
     wait_expiry(chains)
     check(a.commitments() == outstanding and a.balance(source) == held - 11, "unexpected refund during outage")
     for c in chains:
@@ -552,6 +565,8 @@ def exercise(chains):
     a.transfer(b.address, "7ualpha")
     relay(a, b)
     escrow(a, 28)
+    a.transfer(b.address, "1ualpha", "1-1", reject="Alpha rolling export limit exceeded")
+    check(not a.commitments(), "timeout or restart restored gross capacity")
     check(b.balance(b.address, voucher("ualpha")) == 28, "different vouchers after recovery")
     for owner, address in owners.items():
         b.transfer(address, ("7" if owner else "14") + voucher("ualpha"))
@@ -567,6 +582,8 @@ def exercise(chains):
     for key, address in owners.items():
         check(a.balance(address) == balances[key], f"Alpha did not return to {key}")
     escrow(a, 0)
+    a.transfer(b.address, "1ualpha", reject="Alpha rolling export limit exceeded")
+    check(not a.commitments(), "returns or restart restored gross capacity")
     check(before == [supply(c) for c in chains], "supply drift")
     checked += audit_clients(chains, [CLIENT, "07-tendermint-1"], "after")
     daemon_logs = [path.read_text() for path in a.directory.glob("hermes-*.log")]
@@ -576,6 +593,7 @@ def exercise(chains):
     return dict(upgrades=heights, timeout_sequence=outstanding[0]["sequence"], refunded_ualpha=11,
                 hermes_reported_misbehaviour_disabled=disabled, verified_history_and_live_both_chains=True,
                 stalled_workers_detected_both_chains=True, consensus_records_checked=checked,
+                alpha_route_and_caps_verified=True,
                 final_heights={c.id: c.height() for c in chains}, supplies=before)
 
 

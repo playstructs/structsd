@@ -108,6 +108,7 @@ func runRecovery(t *testing.T, coord *ibctesting.Coordinator, restart restartCha
 	supply := a.BankKeeper.GetSupply(local.GetContext(), "ualpha")
 	escrow := tr.GetEscrowAddress(tr.PortID, path.EndpointA.ChannelID)
 	send := func() channel.Packet {
+		approveAlphaEndpoint(path.EndpointA)
 		t.Helper()
 		result, err := local.SendMsgs(tr.NewMsgTransfer(tr.PortID, path.EndpointA.ChannelID, coin, from.String(), to.String(), remote.GetTimeoutHeight(), 0, ""))
 		require.NoError(t, err)
@@ -126,6 +127,7 @@ func runRecovery(t *testing.T, coord *ibctesting.Coordinator, restart restartCha
 	}
 	require.NoError(t, path.RelayPacket(send()))
 	inFlight := send()
+	require.Equal(t, uint64(14), grossAlpha(a.App, local.GetContext()))
 	reconcile(7, 14)
 
 	coord.IncrementTimeBy(ibctesting.TrustingPeriod + time.Hour)
@@ -195,6 +197,10 @@ func runRecovery(t *testing.T, coord *ibctesting.Coordinator, restart restartCha
 	require.True(t, k.GetClientLatestHeight(local.GetContext(), review.Subject).GT(review.Height))
 	require.Empty(t, a.IBCKeeper.ChannelKeeper.GetPacketCommitment(local.GetContext(), tr.PortID, path.EndpointA.ChannelID, inFlight.Sequence))
 	reconcile(21, 0)
+	// The coordinator advanced by an entire trusting period. The first
+	// two exports aged out before the post-recovery send.
+	require.Equal(t, uint64(7), grossAlpha(a.App, local.GetContext()))
+	require.Zero(t, grossAlpha(b.App, remote.GetContext()))
 	require.True(t, b.BankKeeper.GetSupply(remote.GetContext(), voucher.Denom).IsZero())
 }
 

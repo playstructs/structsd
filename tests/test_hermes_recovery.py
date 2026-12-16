@@ -85,6 +85,11 @@ class HermesRehearsalTest(unittest.TestCase):
                 gate = (out / "ibc_transfer.go").read_text()
                 self.assertIn(f'ChainID() == "{b.id}"', gate)
                 self.assertNotIn(a.id, gate)
+                routes = (out / "ibc_alpha.go").read_text()
+                self.assertIn(f'Host: "{a.id}"', routes)
+                self.assertIn(f'Peer: "{b.id}"', routes)
+                self.assertNotIn(f'Host: "{b.id}"', routes)
+                self.assertIn('EscrowLimit: 32, RollingLimit: 39', routes)
                 handler = out / "local_recovery.go"
                 self.assertEqual(handler.exists(), bool(reviews))
                 if reviews:

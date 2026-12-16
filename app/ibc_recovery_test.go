@@ -197,6 +197,7 @@ func TestIBCPauseRefund(t *testing.T) {
 	local, remote := coord.GetChain(ibctesting.GetChainID(1)), coord.GetChain(ibctesting.GetChainID(2))
 	path := ibctesting.NewTransferPath(local, remote)
 	path.Setup()
+	approveAlphaEndpoint(path.EndpointA)
 	coin := sdk.NewInt64Coin("ualpha", 7)
 	from, to := local.SenderAccount.GetAddress(), remote.SenderAccount.GetAddress()
 	fundRedelegationAccount(t, local.App.(ibcTestApp).App, local.GetContext(), from, sdk.NewCoins(sdk.NewInt64Coin("ualpha", 21)))
