@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 
+	circuittypes "cosmossdk.io/x/circuit/types"
 	abci "github.com/cometbft/cometbft/abci/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	genutiltypes "github.com/cosmos/cosmos-sdk/x/genutil/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
+	"structs/app/ibcpolicy"
 	"structs/x/structs/types"
 )
 
@@ -21,6 +23,15 @@ func (app *App) initChainerWithEconomyGenesis(ctx sdk.Context, req *abci.Request
 	var modules map[string]json.RawMessage
 	if err := json.Unmarshal(req.AppStateBytes, &modules); err != nil {
 		return nil, err
+	}
+	if raw := modules[circuittypes.ModuleName]; raw != nil {
+		var circuit circuittypes.GenesisState
+		if err := app.appCodec.UnmarshalJSON(raw, &circuit); err != nil {
+			return nil, err
+		}
+		if err := ibcpolicy.ValidateCircuit(circuit); err != nil {
+			return nil, err
+		}
 	}
 	var genesis types.GenesisState
 	if raw := modules[types.ModuleName]; raw != nil {

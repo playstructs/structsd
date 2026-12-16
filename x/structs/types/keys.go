@@ -375,6 +375,7 @@ const (
 	ProviderCountKey    = "Provider/count/"
 
 	ProviderGuildAccessKey    = "Provider/guild/"
+	ProviderRecoveryKey       = "Provider/recovery/"
 	ProviderPoolAddressKey    = "Provider/poolAddress/"
 
 	ProviderCollateralPool  = "structs/Provider/Collateral/"

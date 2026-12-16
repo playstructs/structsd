@@ -384,3 +384,10 @@ message EventProductionRepair {
   uint32 kind = 3;
   string reason = 4;
 }
+
+message EventSweepIncomplete {
+  string operation = 1;
+  string source = 2;
+  string destination = 3;
+  string providerId = 4;
+}

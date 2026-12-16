@@ -51,7 +51,7 @@ def expected_state(before, header, fixture):
     require(len(raw) == 32, 'invalid upgrade header hash')
     day = int(datetime.fromisoformat(block['time'].replace('Z', '+00:00')).timestamp()) // 86400
     clock = dict(version=1, chainId=before['chain_id'], day=str(day), rules=RULES)
-    state.update(productionClock=clock, productionVersion=1, productionOwners=[])
+    state.update(productionClock=clock, productionVersion=1, productionOwners=[], providerRecoveries=[])
     state['params']['production'] = RULES
     owner = fixture['players']['alice']
     grid = {r['attributeId']: r for r in state['gridList']}
@@ -95,6 +95,12 @@ def verify_transition(before, after, blocks, header, fixture):
     new = after['app_state']['structs']
     changed = sorted(k for k in new.keys() | expected.keys() if new.get(k) != expected.get(k))
     require(expected == new, f'unexpected Structs changes {changed}')
+    allowed = {'/ibc.applications.transfer.v1.MsgTransfer', '/ibc.core.channel.v1.MsgRecvPacket'}
+    old_circuit = before['app_state']['circuit']
+    circuit = after['app_state']['circuit']
+    require(circuit['account_permissions'] == [], 'circuit operator survived upgrade')
+    require(sorted(circuit['disabled_type_urls']) == sorted(allowed.intersection(old_circuit['disabled_type_urls'])),
+            'unexpected circuit pauses')
     start = int(before['initial_height'])
     require(before['chain_id'] == after['chain_id'] and int(after['initial_height']) == start + 4 and
             [int(b['height']) for b in blocks] == list(range(start, start + 4)), 'wrong comparison window')

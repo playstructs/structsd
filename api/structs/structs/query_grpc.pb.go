@@ -21,6 +21,8 @@ const _ = grpc.SupportPackageIsVersion9
 const (
 	Query_OwnerReactorDiversity_FullMethodName               = "/structs.structs.Query/OwnerReactorDiversity"
 	Query_ReactorStakeShare_FullMethodName                   = "/structs.structs.Query/ReactorStakeShare"
+	Query_SweepPreview_FullMethodName                        = "/structs.structs.Query/SweepPreview"
+	Query_ProviderRecovery_FullMethodName                    = "/structs.structs.Query/ProviderRecovery"
 	Query_Vault_FullMethodName                               = "/structs.structs.Query/Vault"
 	Query_BuildWork_FullMethodName                           = "/structs.structs.Query/BuildWork"
 	Query_RaidWork_FullMethodName                            = "/structs.structs.Query/RaidWork"
@@ -94,6 +96,8 @@ const (
 type QueryClient interface {
 	OwnerReactorDiversity(ctx context.Context, in *QueryOwnerReactorDiversityRequest, opts ...grpc.CallOption) (*QueryOwnerReactorDiversityResponse, error)
 	ReactorStakeShare(ctx context.Context, in *QueryReactorStakeShareRequest, opts ...grpc.CallOption) (*QueryReactorStakeShareResponse, error)
+	SweepPreview(ctx context.Context, in *QuerySweepPreviewRequest, opts ...grpc.CallOption) (*QuerySweepPreviewResponse, error)
+	ProviderRecovery(ctx context.Context, in *QueryProviderRecoveryRequest, opts ...grpc.CallOption) (*QueryProviderRecoveryResponse, error)
 	Vault(ctx context.Context, in *QueryVaultRequest, opts ...grpc.CallOption) (*QueryVaultResponse, error)
 	BuildWork(ctx context.Context, in *QueryBuildWorkRequest, opts ...grpc.CallOption) (*WorkView, error)
 	RaidWork(ctx context.Context, in *QueryRaidWorkRequest, opts ...grpc.CallOption) (*WorkView, error)
@@ -210,6 +214,26 @@ func (c *queryClient) ReactorStakeShare(ctx context.Context, in *QueryReactorSta
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(QueryReactorStakeShareResponse)
 	err := c.cc.Invoke(ctx, Query_ReactorStakeShare_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) SweepPreview(ctx context.Context, in *QuerySweepPreviewRequest, opts ...grpc.CallOption) (*QuerySweepPreviewResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QuerySweepPreviewResponse)
+	err := c.cc.Invoke(ctx, Query_SweepPreview_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) ProviderRecovery(ctx context.Context, in *QueryProviderRecoveryRequest, opts ...grpc.CallOption) (*QueryProviderRecoveryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryProviderRecoveryResponse)
+	err := c.cc.Invoke(ctx, Query_ProviderRecovery_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -854,6 +878,8 @@ func (c *queryClient) ValidateSignature(ctx context.Context, in *QueryValidateSi
 type QueryServer interface {
 	OwnerReactorDiversity(context.Context, *QueryOwnerReactorDiversityRequest) (*QueryOwnerReactorDiversityResponse, error)
 	ReactorStakeShare(context.Context, *QueryReactorStakeShareRequest) (*QueryReactorStakeShareResponse, error)
+	SweepPreview(context.Context, *QuerySweepPreviewRequest) (*QuerySweepPreviewResponse, error)
+	ProviderRecovery(context.Context, *QueryProviderRecoveryRequest) (*QueryProviderRecoveryResponse, error)
 	Vault(context.Context, *QueryVaultRequest) (*QueryVaultResponse, error)
 	BuildWork(context.Context, *QueryBuildWorkRequest) (*WorkView, error)
 	RaidWork(context.Context, *QueryRaidWorkRequest) (*WorkView, error)
@@ -961,6 +987,12 @@ func (UnimplementedQueryServer) OwnerReactorDiversity(context.Context, *QueryOwn
 }
 func (UnimplementedQueryServer) ReactorStakeShare(context.Context, *QueryReactorStakeShareRequest) (*QueryReactorStakeShareResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReactorStakeShare not implemented")
+}
+func (UnimplementedQueryServer) SweepPreview(context.Context, *QuerySweepPreviewRequest) (*QuerySweepPreviewResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SweepPreview not implemented")
+}
+func (UnimplementedQueryServer) ProviderRecovery(context.Context, *QueryProviderRecoveryRequest) (*QueryProviderRecoveryResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ProviderRecovery not implemented")
 }
 func (UnimplementedQueryServer) Vault(context.Context, *QueryVaultRequest) (*QueryVaultResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Vault not implemented")
@@ -1204,6 +1236,42 @@ func _Query_ReactorStakeShare_Handler(srv interface{}, ctx context.Context, dec 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(QueryServer).ReactorStakeShare(ctx, req.(*QueryReactorStakeShareRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_SweepPreview_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QuerySweepPreviewRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).SweepPreview(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_SweepPreview_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).SweepPreview(ctx, req.(*QuerySweepPreviewRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_ProviderRecovery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryProviderRecoveryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).ProviderRecovery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_ProviderRecovery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).ProviderRecovery(ctx, req.(*QueryProviderRecoveryRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -2356,6 +2424,14 @@ var Query_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReactorStakeShare",
 			Handler:    _Query_ReactorStakeShare_Handler,
+		},
+		{
+			MethodName: "SweepPreview",
+			Handler:    _Query_SweepPreview_Handler,
+		},
+		{
+			MethodName: "ProviderRecovery",
+			Handler:    _Query_ProviderRecovery_Handler,
 		},
 		{
 			MethodName: "Vault",

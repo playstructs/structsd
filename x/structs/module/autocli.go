@@ -26,6 +26,21 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "reactorId"}},
                 },
 
+                {
+                    RpcMethod: "SweepPreview",
+                    Use: "sweep-preview [address]",
+                    Short: "Preview one bounded sweep at current balances, before staking settlement",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "priorityDenoms": {Name: "priority-denoms", Usage: "Up to 100 distinct denominations to rescue after ualpha"},
+                    },
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "address"}},
+                },
+                {
+                    RpcMethod: "ProviderRecovery",
+                    Use: "provider-recovery [provider-id]",
+                    Short: "Show the owner and pools of an unfinished provider deletion payout",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "providerId"}},
+                },
 				{
 					RpcMethod: "Vault",
 					Use: "vault [owner-id]",
@@ -383,6 +398,9 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                 },
                 {
                     RpcMethod:      "AddressRevoke",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "priorityDenoms": {Name: "priority-denoms", Usage: "Up to 100 distinct denominations to rescue after ualpha"},
+                    },
                     Use:            "address-revoke [address]",
                     Short:          "Remove an address from a player account",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "address"}},
@@ -808,6 +826,12 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     Use:            "provider-update-duration-minimum [provider id] [new minimum duration]",
                     Short:          "Update the Minimum Duration of a Provider",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "providerId"},{ProtoField: "newMinimumDuration"}},
+                 },
+                 {
+                    RpcMethod: "ProviderRecoverBalance",
+                    Use: "provider-recover-balance [provider-id]",
+                    Short: "Return the next batch from a deleted provider to its owner vault",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "providerId"}},
                  },
                  {
                     RpcMethod:      "ProviderWithdrawBalance",

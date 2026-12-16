@@ -87,7 +87,7 @@ func RegisterInterfaces(registry cdctypes.InterfaceRegistry) {
     registry.RegisterImplementations((*sdk.Msg)(nil), &MsgPlayerSend{},)
 
     registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderCreate{},)
-    registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderWithdrawBalance{},)
+    registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderWithdrawBalance{}, &MsgProviderRecoverBalance{},)
     registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderUpdateCapacityMinimum{},)
     registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderUpdateCapacityMaximum{},)
     registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderUpdateDurationMinimum{},)

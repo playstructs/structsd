@@ -140,7 +140,7 @@ func TestIBCGovernanceScope(t *testing.T) {
 		{"pause refunds", &circuittypes.MsgTripCircuitBreaker{Authority: authority, MsgTypeUrls: []string{ack}}, "cannot be paused"},
 		{"pause voting", &circuittypes.MsgTripCircuitBreaker{Authority: authority, MsgTypeUrls: []string{"/cosmos.gov.v1.MsgVote"}}, "cannot be paused"},
 		{"empty reset", &circuittypes.MsgResetCircuitBreaker{Authority: authority}, "name the IBC messages"},
-		{"same client", &clienttypes.MsgRecoverClient{Signer: authority, SubjectClientId: "07-tendermint-0", SubstituteClientId: "07-tendermint-0"}, "must be different"},
+		{"client substitution", &clienttypes.MsgRecoverClient{Signer: authority, SubjectClientId: "07-tendermint-0", SubstituteClientId: "07-tendermint-1"}, "only signaling"},
 		{"client upgrade", clientUpgrade, "only signaling"},
 		{"client parameters", &clienttypes.MsgUpdateParams{Signer: authority}, "only signaling"},
 		{"transfer parameters", &tr.MsgUpdateParams{Signer: authority}, "only signaling"},
@@ -156,19 +156,44 @@ func TestIBCGovernanceScope(t *testing.T) {
 			require.ErrorContains(t, err, tc.reason)
 		})
 	}
-	p := voteThrough(t, a, ctx, &clienttypes.MsgRecoverClient{Signer: authority, SubjectClientId: "07-tendermint-0", SubstituteClientId: "07-tendermint-1"})
-	require.Equal(t, v1.StatusFailed, p.Status, "admitted, but there is no such client to recover")
-	require.Contains(t, p.FailedReason, "client recovery failed")
 }
 
-// An expired client freezes a channel. Recovering it by proposal must bring the
-// same channel, and the vouchers issued over it, back into use.
-func TestIBCRecoverExpiredClient(t *testing.T) {
-	coord := ibctesting.NewCustomAppCoordinator(t, 2, func() (ibctesting.TestingApp, map[string]json.RawMessage) {
+func ibcTestCoordinator(t *testing.T) *ibctesting.Coordinator {
+	t.Helper()
+	return ibctesting.NewCustomAppCoordinator(t, 2, func() (ibctesting.TestingApp, map[string]json.RawMessage) {
 		a, err := app.New(log.NewNopLogger(), dbm.NewMemDB(), nil, true, sim.AppOptionsMap{flags.FlagHome: t.TempDir()})
 		require.NoError(t, err)
 		return ibcTestApp{a}, a.DefaultGenesis()
 	})
+}
+
+// Even when the SDK could recover an expired client with a newer client,
+// governance must leave the existing channel's trust relationship untouched.
+func TestIBCExpiredClientCannotBeReplacedByVote(t *testing.T) {
+	coord := ibcTestCoordinator(t)
+	local, remote := coord.GetChain(ibctesting.GetChainID(1)), coord.GetChain(ibctesting.GetChainID(2))
+	path := ibctesting.NewTransferPath(local, remote)
+	path.Setup()
+	coord.IncrementTimeBy(ibctesting.TrustingPeriod + time.Hour)
+	coord.CommitBlock(local, remote)
+	replacement := ibctesting.NewTransferPath(local, remote)
+	replacement.SetupClients()
+	a := local.App.(ibcTestApp)
+	ctx := local.GetContext()
+	msg := &clienttypes.MsgRecoverClient{
+		Signer:             a.GovKeeper.GetAuthority(),
+		SubjectClientId:    path.EndpointA.ClientID,
+		SubstituteClientId: replacement.EndpointA.ClientID,
+	}
+	require.Equal(t, exported.Expired, a.IBCKeeper.ClientKeeper.GetClientStatus(ctx, msg.SubjectClientId))
+	require.Equal(t, exported.Active, a.IBCKeeper.ClientKeeper.GetClientStatus(ctx, msg.SubstituteClientId))
+	_, err := a.GovKeeper.Router().Handler(msg)(ctx, msg)
+	require.ErrorContains(t, err, "only signaling")
+	require.Equal(t, exported.Expired, a.IBCKeeper.ClientKeeper.GetClientStatus(ctx, msg.SubjectClientId))
+}
+
+func TestIBCPauseRefund(t *testing.T) {
+	coord := ibcTestCoordinator(t)
 	local, remote := coord.GetChain(ibctesting.GetChainID(1)), coord.GetChain(ibctesting.GetChainID(2))
 	path := ibctesting.NewTransferPath(local, remote)
 	path.Setup()
@@ -190,27 +215,6 @@ func TestIBCRecoverExpiredClient(t *testing.T) {
 		require.NoError(t, path.RelayPacket(packet))
 	}
 	transfer()
-
-	coord.IncrementTimeBy(ibctesting.TrustingPeriod + time.Hour)
-	coord.CommitBlock(local, remote)
-	replacement := ibctesting.NewTransferPath(local, remote)
-	replacement.SetupClients()
-	for _, side := range []struct{ old, fresh *ibctesting.Endpoint }{{path.EndpointA, replacement.EndpointA}, {path.EndpointB, replacement.EndpointB}} {
-		a := side.old.Chain.App.(ibcTestApp)
-		ctx := side.old.Chain.GetContext()
-		require.Equal(t, exported.Expired, a.IBCKeeper.ClientKeeper.GetClientStatus(ctx, side.old.ClientID))
-		recover := &clienttypes.MsgRecoverClient{Signer: a.GovKeeper.GetAuthority(), SubjectClientId: side.old.ClientID, SubstituteClientId: side.fresh.ClientID}
-		_, err := a.GovKeeper.Router().Handler(recover)(ctx, recover)
-		require.NoError(t, err)
-		require.Equal(t, exported.Active, a.IBCKeeper.ClientKeeper.GetClientStatus(ctx, side.old.ClientID))
-		// An active client may not be swapped out from under its channels.
-		recover.SubjectClientId, recover.SubstituteClientId = recover.SubstituteClientId, recover.SubjectClientId
-		_, err = a.GovKeeper.Router().Handler(recover)(ctx, recover)
-		require.ErrorContains(t, err, "cannot recover subject client")
-	}
-	coord.CommitBlock(local, remote)
-	require.NoError(t, path.EndpointA.UpdateClient())
-	require.NoError(t, path.EndpointB.UpdateClient())
 	transfer()
 	voucher := tr.NewDenom("ualpha", tr.NewHop(tr.PortID, path.EndpointB.ChannelID)).IBCDenom()
 	b := remote.App.(ibcTestApp)

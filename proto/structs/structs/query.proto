@@ -5,6 +5,7 @@ import "structs/structs/work.proto";
 
 import "structs/structs/production.proto";
 import "amino/amino.proto";
+import "cosmos/base/v1beta1/coin.proto";
 import "gogoproto/gogo.proto";
 import "google/api/annotations.proto";
 import "cosmos/base/query/v1beta1/pagination.proto";
@@ -39,6 +40,14 @@ service Query {
   }
 
 
+
+  rpc SweepPreview (QuerySweepPreviewRequest) returns (QuerySweepPreviewResponse) {
+    option (google.api.http).get = "/structs/sweep-preview/{address}";
+  }
+
+  rpc ProviderRecovery (QueryProviderRecoveryRequest) returns (QueryProviderRecoveryResponse) {
+    option (google.api.http).get = "/structs/provider-recovery/{providerId}";
+  }
 
   rpc Vault (QueryVaultRequest) returns (QueryVaultResponse) {
     option (google.api.http).get = "/structs/vault/{ownerId}";
@@ -894,4 +903,26 @@ message QueryReactorStakeShareResponse {
   uint64 slashRevision = 9;
   uint64 reconciledSlashRevision = 10;
   bool commissionRepairPending = 11;
+}
+
+message QuerySweepPreviewRequest {
+  string address = 1;
+  repeated string priorityDenoms = 2;
+}
+
+message QuerySweepPreviewResponse {
+  repeated cosmos.base.v1beta1.Coin coins = 1 [(gogoproto.nullable) = false, (gogoproto.castrepeated) = "github.com/cosmos/cosmos-sdk/types.Coins"];
+  bool incomplete = 2;
+  string ownerId = 3;
+  string providerId = 4;
+}
+
+message QueryProviderRecoveryRequest {
+  string providerId = 1;
+}
+
+message QueryProviderRecoveryResponse {
+  ProviderRecovery recovery = 1 [(gogoproto.nullable) = false];
+  string collateralAddress = 2;
+  string earningsAddress = 3;
 }

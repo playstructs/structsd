@@ -9,7 +9,7 @@ import (
 
 func (k msgServer) ProviderDelete(goCtx context.Context, msg *types.MsgProviderDelete) (*types.MsgProviderResponse, error) {
     emptyResponse := &types.MsgProviderResponse{}
-	ctx := sdk.UnwrapSDKContext(goCtx)
+	ctx, write := sdk.UnwrapSDKContext(goCtx).CacheContext()
     cc := k.NewCurrentContext(ctx)
 
     // Add an Active Address record to the
@@ -36,5 +36,6 @@ func (k msgServer) ProviderDelete(goCtx context.Context, msg *types.MsgProviderD
     }
 
 	cc.CommitAll()
+	write()
 	return &types.MsgProviderResponse{}, nil
 }

@@ -128,8 +128,8 @@ never heard of it and the path where only `Destroy`'s re-read notices. `Expire()
 return for future paths, but no live one can strand today. `agreement-expiry-liveness` is the
 standing check — the solvency invariant cannot see this, because it clamps every span to the
 agreement's own window and so reads an overdue agreement as a fully served one. Deleting a provider
-drains both of its pools for the same reason: their addresses are derived from the provider id, so
-whatever is left when the record goes is unreachable for good.
+pays the owner from both pools. Retain the recovery row and pool indexes until both pools
+are empty so a bounded payout never loses the link to the owner vault.
 
 **A brownout is a normal state, so never subtract load from capacity unguarded.** Grid load is
 allowed to exceed capacity: an allocation feeding a substation can shrink or disappear mid-block,
@@ -496,23 +496,23 @@ policy and the full guild-denominated agreement lifecycle.
 lets anyone mint worthless vouchers and send them to any address, and a free Structs message has a
 20M ceiling, so `SpendableCoins` or `GetAllBalances` on a path somebody needs is a switch for
 turning that path off. Revocation is the case that matters: the response to a compromised key may
-not be blockable. Sweeps go through `sweepableCoins`, which names the denominations that must move
-and reads at most `MaxSweepDenoms` others. It reads them in reverse because the bank orders by
-denomination and `ibc/` sorts ahead of `ualpha` and `uguild.`, so a forward page would fill with
-junk and strand guild tokens. Bounding our own loops is not enough, because staking settles rewards
-for every denomination a validator was ever paid in. `VoucherSendRestriction` therefore keeps
-vouchers out of fees, distribution and provider pools. Its exemption for the fee collector paying
-distribution is load-bearing: distribution empties the collector in BeginBlock, and refusing that
-would halt the chain. `app/ibc_balances_test.go` covers both halves.
+not be blockable. `planSweep` reserves Alpha and the rate currency, then selects at most
+`MaxSweepDenoms` more including revocation priorities. Reverse bank order puts guild tokens
+ahead of unsolicited `ibc/` vouchers in the remaining slots. Bounding our own loops is not
+enough, because staking settles rewards for every denomination a validator was ever paid in.
+`VoucherSendRestriction` therefore keeps vouchers out of fees and distribution and limits
+provider pools to Alpha and their price currency. Distribution empties the fee collector in
+BeginBlock, so refusing a transfer from the collector to distribution would halt the chain.
+`app/ibc_balances_test.go` covers both halves.
 
 **Governance is an allowlist, and an emergency control must fail open for refunds.**
-`checkProposalAction` in `app/governance.go` admits signaling, upgrades, IBC client recovery and the
-IBC pause, at submission and again at execution, and denies everything else by default. Other
-parameters change only with a release. The pause is the circuit breaker cut down to
-`pausableMessages`, and only a vote can use it. `MsgAuthorizeCircuitBreaker` stays denied on purpose,
-so that no account can be handed a switch over other people's transfers. Never add an
-acknowledgement, timeout or client update to that map, since pausing one strands packets in flight
-instead of refunding them. Native exports are limited to `ualpha` by `transferBank` in
+`checkProposalAction` in `app/governance.go` admits signaling, upgrades and the IBC pause at
+submission and again at execution. Other parameters and client substitution require a reviewed
+release. Only a vote can pause or resume the messages in `app/ibcpolicy`. The upgrade removes
+legacy circuit grants and out-of-scope pauses. Genesis rejects them. Keep
+`MsgAuthorizeCircuitBreaker` denied so that no account gets control over other people's transfers.
+Pausing acknowledgements, timeouts or client updates would strand packets in flight.
+Native exports are limited to `ualpha` by `transferBank` in
 `app/ibc_transfer.go`. `app/governance_test.go` and `app/ibc_recovery_test.go` hold the policy.
 
 **Guild creation has one paid path.** The signing player is the founder and pays from

@@ -45501,6 +45501,618 @@ func (x *fastReflection_EventProductionRepair) ProtoMethods() *protoiface.Method
 	}
 }
 
+var (
+	md_EventSweepIncomplete             protoreflect.MessageDescriptor
+	fd_EventSweepIncomplete_operation   protoreflect.FieldDescriptor
+	fd_EventSweepIncomplete_source      protoreflect.FieldDescriptor
+	fd_EventSweepIncomplete_destination protoreflect.FieldDescriptor
+	fd_EventSweepIncomplete_providerId  protoreflect.FieldDescriptor
+)
+
+func init() {
+	file_structs_structs_events_proto_init()
+	md_EventSweepIncomplete = File_structs_structs_events_proto.Messages().ByName("EventSweepIncomplete")
+	fd_EventSweepIncomplete_operation = md_EventSweepIncomplete.Fields().ByName("operation")
+	fd_EventSweepIncomplete_source = md_EventSweepIncomplete.Fields().ByName("source")
+	fd_EventSweepIncomplete_destination = md_EventSweepIncomplete.Fields().ByName("destination")
+	fd_EventSweepIncomplete_providerId = md_EventSweepIncomplete.Fields().ByName("providerId")
+}
+
+var _ protoreflect.Message = (*fastReflection_EventSweepIncomplete)(nil)
+
+type fastReflection_EventSweepIncomplete EventSweepIncomplete
+
+func (x *EventSweepIncomplete) ProtoReflect() protoreflect.Message {
+	return (*fastReflection_EventSweepIncomplete)(x)
+}
+
+func (x *EventSweepIncomplete) slowProtoReflect() protoreflect.Message {
+	mi := &file_structs_structs_events_proto_msgTypes[85]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+var _fastReflection_EventSweepIncomplete_messageType fastReflection_EventSweepIncomplete_messageType
+var _ protoreflect.MessageType = fastReflection_EventSweepIncomplete_messageType{}
+
+type fastReflection_EventSweepIncomplete_messageType struct{}
+
+func (x fastReflection_EventSweepIncomplete_messageType) Zero() protoreflect.Message {
+	return (*fastReflection_EventSweepIncomplete)(nil)
+}
+func (x fastReflection_EventSweepIncomplete_messageType) New() protoreflect.Message {
+	return new(fastReflection_EventSweepIncomplete)
+}
+func (x fastReflection_EventSweepIncomplete_messageType) Descriptor() protoreflect.MessageDescriptor {
+	return md_EventSweepIncomplete
+}
+
+// Descriptor returns message descriptor, which contains only the protobuf
+// type information for the message.
+func (x *fastReflection_EventSweepIncomplete) Descriptor() protoreflect.MessageDescriptor {
+	return md_EventSweepIncomplete
+}
+
+// Type returns the message type, which encapsulates both Go and protobuf
+// type information. If the Go type information is not needed,
+// it is recommended that the message descriptor be used instead.
+func (x *fastReflection_EventSweepIncomplete) Type() protoreflect.MessageType {
+	return _fastReflection_EventSweepIncomplete_messageType
+}
+
+// New returns a newly allocated and mutable empty message.
+func (x *fastReflection_EventSweepIncomplete) New() protoreflect.Message {
+	return new(fastReflection_EventSweepIncomplete)
+}
+
+// Interface unwraps the message reflection interface and
+// returns the underlying ProtoMessage interface.
+func (x *fastReflection_EventSweepIncomplete) Interface() protoreflect.ProtoMessage {
+	return (*EventSweepIncomplete)(x)
+}
+
+// Range iterates over every populated field in an undefined order,
+// calling f for each field descriptor and value encountered.
+// Range returns immediately if f returns false.
+// While iterating, mutating operations may only be performed
+// on the current field descriptor.
+func (x *fastReflection_EventSweepIncomplete) Range(f func(protoreflect.FieldDescriptor, protoreflect.Value) bool) {
+	if x.Operation != "" {
+		value := protoreflect.ValueOfString(x.Operation)
+		if !f(fd_EventSweepIncomplete_operation, value) {
+			return
+		}
+	}
+	if x.Source != "" {
+		value := protoreflect.ValueOfString(x.Source)
+		if !f(fd_EventSweepIncomplete_source, value) {
+			return
+		}
+	}
+	if x.Destination != "" {
+		value := protoreflect.ValueOfString(x.Destination)
+		if !f(fd_EventSweepIncomplete_destination, value) {
+			return
+		}
+	}
+	if x.ProviderId != "" {
+		value := protoreflect.ValueOfString(x.ProviderId)
+		if !f(fd_EventSweepIncomplete_providerId, value) {
+			return
+		}
+	}
+}
+
+// Has reports whether a field is populated.
+//
+// Some fields have the property of nullability where it is possible to
+// distinguish between the default value of a field and whether the field
+// was explicitly populated with the default value. Singular message fields,
+// member fields of a oneof, and proto2 scalar fields are nullable. Such
+// fields are populated only if explicitly set.
+//
+// In other cases (aside from the nullable cases above),
+// a proto3 scalar field is populated if it contains a non-zero value, and
+// a repeated field is populated if it is non-empty.
+func (x *fastReflection_EventSweepIncomplete) Has(fd protoreflect.FieldDescriptor) bool {
+	switch fd.FullName() {
+	case "structs.structs.EventSweepIncomplete.operation":
+		return x.Operation != ""
+	case "structs.structs.EventSweepIncomplete.source":
+		return x.Source != ""
+	case "structs.structs.EventSweepIncomplete.destination":
+		return x.Destination != ""
+	case "structs.structs.EventSweepIncomplete.providerId":
+		return x.ProviderId != ""
+	default:
+		if fd.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.EventSweepIncomplete"))
+		}
+		panic(fmt.Errorf("message structs.structs.EventSweepIncomplete does not contain field %s", fd.FullName()))
+	}
+}
+
+// Clear clears the field such that a subsequent Has call reports false.
+//
+// Clearing an extension field clears both the extension type and value
+// associated with the given field number.
+//
+// Clear is a mutating operation and unsafe for concurrent use.
+func (x *fastReflection_EventSweepIncomplete) Clear(fd protoreflect.FieldDescriptor) {
+	switch fd.FullName() {
+	case "structs.structs.EventSweepIncomplete.operation":
+		x.Operation = ""
+	case "structs.structs.EventSweepIncomplete.source":
+		x.Source = ""
+	case "structs.structs.EventSweepIncomplete.destination":
+		x.Destination = ""
+	case "structs.structs.EventSweepIncomplete.providerId":
+		x.ProviderId = ""
+	default:
+		if fd.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.EventSweepIncomplete"))
+		}
+		panic(fmt.Errorf("message structs.structs.EventSweepIncomplete does not contain field %s", fd.FullName()))
+	}
+}
+
+// Get retrieves the value for a field.
+//
+// For unpopulated scalars, it returns the default value, where
+// the default value of a bytes scalar is guaranteed to be a copy.
+// For unpopulated composite types, it returns an empty, read-only view
+// of the value; to obtain a mutable reference, use Mutable.
+func (x *fastReflection_EventSweepIncomplete) Get(descriptor protoreflect.FieldDescriptor) protoreflect.Value {
+	switch descriptor.FullName() {
+	case "structs.structs.EventSweepIncomplete.operation":
+		value := x.Operation
+		return protoreflect.ValueOfString(value)
+	case "structs.structs.EventSweepIncomplete.source":
+		value := x.Source
+		return protoreflect.ValueOfString(value)
+	case "structs.structs.EventSweepIncomplete.destination":
+		value := x.Destination
+		return protoreflect.ValueOfString(value)
+	case "structs.structs.EventSweepIncomplete.providerId":
+		value := x.ProviderId
+		return protoreflect.ValueOfString(value)
+	default:
+		if descriptor.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.EventSweepIncomplete"))
+		}
+		panic(fmt.Errorf("message structs.structs.EventSweepIncomplete does not contain field %s", descriptor.FullName()))
+	}
+}
+
+// Set stores the value for a field.
+//
+// For a field belonging to a oneof, it implicitly clears any other field
+// that may be currently set within the same oneof.
+// For extension fields, it implicitly stores the provided ExtensionType.
+// When setting a composite type, it is unspecified whether the stored value
+// aliases the source's memory in any way. If the composite value is an
+// empty, read-only value, then it panics.
+//
+// Set is a mutating operation and unsafe for concurrent use.
+func (x *fastReflection_EventSweepIncomplete) Set(fd protoreflect.FieldDescriptor, value protoreflect.Value) {
+	switch fd.FullName() {
+	case "structs.structs.EventSweepIncomplete.operation":
+		x.Operation = value.Interface().(string)
+	case "structs.structs.EventSweepIncomplete.source":
+		x.Source = value.Interface().(string)
+	case "structs.structs.EventSweepIncomplete.destination":
+		x.Destination = value.Interface().(string)
+	case "structs.structs.EventSweepIncomplete.providerId":
+		x.ProviderId = value.Interface().(string)
+	default:
+		if fd.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.EventSweepIncomplete"))
+		}
+		panic(fmt.Errorf("message structs.structs.EventSweepIncomplete does not contain field %s", fd.FullName()))
+	}
+}
+
+// Mutable returns a mutable reference to a composite type.
+//
+// If the field is unpopulated, it may allocate a composite value.
+// For a field belonging to a oneof, it implicitly clears any other field
+// that may be currently set within the same oneof.
+// For extension fields, it implicitly stores the provided ExtensionType
+// if not already stored.
+// It panics if the field does not contain a composite type.
+//
+// Mutable is a mutating operation and unsafe for concurrent use.
+func (x *fastReflection_EventSweepIncomplete) Mutable(fd protoreflect.FieldDescriptor) protoreflect.Value {
+	switch fd.FullName() {
+	case "structs.structs.EventSweepIncomplete.operation":
+		panic(fmt.Errorf("field operation of message structs.structs.EventSweepIncomplete is not mutable"))
+	case "structs.structs.EventSweepIncomplete.source":
+		panic(fmt.Errorf("field source of message structs.structs.EventSweepIncomplete is not mutable"))
+	case "structs.structs.EventSweepIncomplete.destination":
+		panic(fmt.Errorf("field destination of message structs.structs.EventSweepIncomplete is not mutable"))
+	case "structs.structs.EventSweepIncomplete.providerId":
+		panic(fmt.Errorf("field providerId of message structs.structs.EventSweepIncomplete is not mutable"))
+	default:
+		if fd.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.EventSweepIncomplete"))
+		}
+		panic(fmt.Errorf("message structs.structs.EventSweepIncomplete does not contain field %s", fd.FullName()))
+	}
+}
+
+// NewField returns a new value that is assignable to the field
+// for the given descriptor. For scalars, this returns the default value.
+// For lists, maps, and messages, this returns a new, empty, mutable value.
+func (x *fastReflection_EventSweepIncomplete) NewField(fd protoreflect.FieldDescriptor) protoreflect.Value {
+	switch fd.FullName() {
+	case "structs.structs.EventSweepIncomplete.operation":
+		return protoreflect.ValueOfString("")
+	case "structs.structs.EventSweepIncomplete.source":
+		return protoreflect.ValueOfString("")
+	case "structs.structs.EventSweepIncomplete.destination":
+		return protoreflect.ValueOfString("")
+	case "structs.structs.EventSweepIncomplete.providerId":
+		return protoreflect.ValueOfString("")
+	default:
+		if fd.IsExtension() {
+			panic(fmt.Errorf("proto3 declared messages do not support extensions: structs.structs.EventSweepIncomplete"))
+		}
+		panic(fmt.Errorf("message structs.structs.EventSweepIncomplete does not contain field %s", fd.FullName()))
+	}
+}
+
+// WhichOneof reports which field within the oneof is populated,
+// returning nil if none are populated.
+// It panics if the oneof descriptor does not belong to this message.
+func (x *fastReflection_EventSweepIncomplete) WhichOneof(d protoreflect.OneofDescriptor) protoreflect.FieldDescriptor {
+	switch d.FullName() {
+	default:
+		panic(fmt.Errorf("%s is not a oneof field in structs.structs.EventSweepIncomplete", d.FullName()))
+	}
+	panic("unreachable")
+}
+
+// GetUnknown retrieves the entire list of unknown fields.
+// The caller may only mutate the contents of the RawFields
+// if the mutated bytes are stored back into the message with SetUnknown.
+func (x *fastReflection_EventSweepIncomplete) GetUnknown() protoreflect.RawFields {
+	return x.unknownFields
+}
+
+// SetUnknown stores an entire list of unknown fields.
+// The raw fields must be syntactically valid according to the wire format.
+// An implementation may panic if this is not the case.
+// Once stored, the caller must not mutate the content of the RawFields.
+// An empty RawFields may be passed to clear the fields.
+//
+// SetUnknown is a mutating operation and unsafe for concurrent use.
+func (x *fastReflection_EventSweepIncomplete) SetUnknown(fields protoreflect.RawFields) {
+	x.unknownFields = fields
+}
+
+// IsValid reports whether the message is valid.
+//
+// An invalid message is an empty, read-only value.
+//
+// An invalid message often corresponds to a nil pointer of the concrete
+// message type, but the details are implementation dependent.
+// Validity is not part of the protobuf data model, and may not
+// be preserved in marshaling or other operations.
+func (x *fastReflection_EventSweepIncomplete) IsValid() bool {
+	return x != nil
+}
+
+// ProtoMethods returns optional fastReflectionFeature-path implementations of various operations.
+// This method may return nil.
+//
+// The returned methods type is identical to
+// "google.golang.org/protobuf/runtime/protoiface".Methods.
+// Consult the protoiface package documentation for details.
+func (x *fastReflection_EventSweepIncomplete) ProtoMethods() *protoiface.Methods {
+	size := func(input protoiface.SizeInput) protoiface.SizeOutput {
+		x := input.Message.Interface().(*EventSweepIncomplete)
+		if x == nil {
+			return protoiface.SizeOutput{
+				NoUnkeyedLiterals: input.NoUnkeyedLiterals,
+				Size:              0,
+			}
+		}
+		options := runtime.SizeInputToOptions(input)
+		_ = options
+		var n int
+		var l int
+		_ = l
+		l = len(x.Operation)
+		if l > 0 {
+			n += 1 + l + runtime.Sov(uint64(l))
+		}
+		l = len(x.Source)
+		if l > 0 {
+			n += 1 + l + runtime.Sov(uint64(l))
+		}
+		l = len(x.Destination)
+		if l > 0 {
+			n += 1 + l + runtime.Sov(uint64(l))
+		}
+		l = len(x.ProviderId)
+		if l > 0 {
+			n += 1 + l + runtime.Sov(uint64(l))
+		}
+		if x.unknownFields != nil {
+			n += len(x.unknownFields)
+		}
+		return protoiface.SizeOutput{
+			NoUnkeyedLiterals: input.NoUnkeyedLiterals,
+			Size:              n,
+		}
+	}
+
+	marshal := func(input protoiface.MarshalInput) (protoiface.MarshalOutput, error) {
+		x := input.Message.Interface().(*EventSweepIncomplete)
+		if x == nil {
+			return protoiface.MarshalOutput{
+				NoUnkeyedLiterals: input.NoUnkeyedLiterals,
+				Buf:               input.Buf,
+			}, nil
+		}
+		options := runtime.MarshalInputToOptions(input)
+		_ = options
+		size := options.Size(x)
+		dAtA := make([]byte, size)
+		i := len(dAtA)
+		_ = i
+		var l int
+		_ = l
+		if x.unknownFields != nil {
+			i -= len(x.unknownFields)
+			copy(dAtA[i:], x.unknownFields)
+		}
+		if len(x.ProviderId) > 0 {
+			i -= len(x.ProviderId)
+			copy(dAtA[i:], x.ProviderId)
+			i = runtime.EncodeVarint(dAtA, i, uint64(len(x.ProviderId)))
+			i--
+			dAtA[i] = 0x22
+		}
+		if len(x.Destination) > 0 {
+			i -= len(x.Destination)
+			copy(dAtA[i:], x.Destination)
+			i = runtime.EncodeVarint(dAtA, i, uint64(len(x.Destination)))
+			i--
+			dAtA[i] = 0x1a
+		}
+		if len(x.Source) > 0 {
+			i -= len(x.Source)
+			copy(dAtA[i:], x.Source)
+			i = runtime.EncodeVarint(dAtA, i, uint64(len(x.Source)))
+			i--
+			dAtA[i] = 0x12
+		}
+		if len(x.Operation) > 0 {
+			i -= len(x.Operation)
+			copy(dAtA[i:], x.Operation)
+			i = runtime.EncodeVarint(dAtA, i, uint64(len(x.Operation)))
+			i--
+			dAtA[i] = 0xa
+		}
+		if input.Buf != nil {
+			input.Buf = append(input.Buf, dAtA...)
+		} else {
+			input.Buf = dAtA
+		}
+		return protoiface.MarshalOutput{
+			NoUnkeyedLiterals: input.NoUnkeyedLiterals,
+			Buf:               input.Buf,
+		}, nil
+	}
+	unmarshal := func(input protoiface.UnmarshalInput) (protoiface.UnmarshalOutput, error) {
+		x := input.Message.Interface().(*EventSweepIncomplete)
+		if x == nil {
+			return protoiface.UnmarshalOutput{
+				NoUnkeyedLiterals: input.NoUnkeyedLiterals,
+				Flags:             input.Flags,
+			}, nil
+		}
+		options := runtime.UnmarshalInputToOptions(input)
+		_ = options
+		dAtA := input.Buf
+		l := len(dAtA)
+		iNdEx := 0
+		for iNdEx < l {
+			preIndex := iNdEx
+			var wire uint64
+			for shift := uint(0); ; shift += 7 {
+				if shift >= 64 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+				}
+				if iNdEx >= l {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+				}
+				b := dAtA[iNdEx]
+				iNdEx++
+				wire |= uint64(b&0x7F) << shift
+				if b < 0x80 {
+					break
+				}
+			}
+			fieldNum := int32(wire >> 3)
+			wireType := int(wire & 0x7)
+			if wireType == 4 {
+				return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: EventSweepIncomplete: wiretype end group for non-group")
+			}
+			if fieldNum <= 0 {
+				return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: EventSweepIncomplete: illegal tag %d (wire type %d)", fieldNum, wire)
+			}
+			switch fieldNum {
+			case 1:
+				if wireType != 2 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: wrong wireType = %d for field Operation", wireType)
+				}
+				var stringLen uint64
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+					}
+					if iNdEx >= l {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					stringLen |= uint64(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				intStringLen := int(stringLen)
+				if intStringLen < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				postIndex := iNdEx + intStringLen
+				if postIndex < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				if postIndex > l {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+				}
+				x.Operation = string(dAtA[iNdEx:postIndex])
+				iNdEx = postIndex
+			case 2:
+				if wireType != 2 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: wrong wireType = %d for field Source", wireType)
+				}
+				var stringLen uint64
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+					}
+					if iNdEx >= l {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					stringLen |= uint64(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				intStringLen := int(stringLen)
+				if intStringLen < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				postIndex := iNdEx + intStringLen
+				if postIndex < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				if postIndex > l {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+				}
+				x.Source = string(dAtA[iNdEx:postIndex])
+				iNdEx = postIndex
+			case 3:
+				if wireType != 2 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: wrong wireType = %d for field Destination", wireType)
+				}
+				var stringLen uint64
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+					}
+					if iNdEx >= l {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					stringLen |= uint64(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				intStringLen := int(stringLen)
+				if intStringLen < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				postIndex := iNdEx + intStringLen
+				if postIndex < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				if postIndex > l {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+				}
+				x.Destination = string(dAtA[iNdEx:postIndex])
+				iNdEx = postIndex
+			case 4:
+				if wireType != 2 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, fmt.Errorf("proto: wrong wireType = %d for field ProviderId", wireType)
+				}
+				var stringLen uint64
+				for shift := uint(0); ; shift += 7 {
+					if shift >= 64 {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrIntOverflow
+					}
+					if iNdEx >= l {
+						return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+					}
+					b := dAtA[iNdEx]
+					iNdEx++
+					stringLen |= uint64(b&0x7F) << shift
+					if b < 0x80 {
+						break
+					}
+				}
+				intStringLen := int(stringLen)
+				if intStringLen < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				postIndex := iNdEx + intStringLen
+				if postIndex < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				if postIndex > l {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+				}
+				x.ProviderId = string(dAtA[iNdEx:postIndex])
+				iNdEx = postIndex
+			default:
+				iNdEx = preIndex
+				skippy, err := runtime.Skip(dAtA[iNdEx:])
+				if err != nil {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, err
+				}
+				if (skippy < 0) || (iNdEx+skippy) < 0 {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, runtime.ErrInvalidLength
+				}
+				if (iNdEx + skippy) > l {
+					return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+				}
+				if !options.DiscardUnknown {
+					x.unknownFields = append(x.unknownFields, dAtA[iNdEx:iNdEx+skippy]...)
+				}
+				iNdEx += skippy
+			}
+		}
+
+		if iNdEx > l {
+			return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, io.ErrUnexpectedEOF
+		}
+		return protoiface.UnmarshalOutput{NoUnkeyedLiterals: input.NoUnkeyedLiterals, Flags: input.Flags}, nil
+	}
+	return &protoiface.Methods{
+		NoUnkeyedLiterals: struct{}{},
+		Flags:             protoiface.SupportMarshalDeterministic | protoiface.SupportUnmarshalDiscardUnknown,
+		Size:              size,
+		Marshal:           marshal,
+		Unmarshal:         unmarshal,
+		Merge:             nil,
+		CheckInitialized:  nil,
+	}
+}
+
 // Code generated by protoc-gen-go. DO NOT EDIT.
 // versions:
 // 	protoc-gen-go v1.27.0
@@ -49784,6 +50396,65 @@ func (x *EventProductionRepair) GetReason() string {
 	return ""
 }
 
+type EventSweepIncomplete struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	Operation   string `protobuf:"bytes,1,opt,name=operation,proto3" json:"operation,omitempty"`
+	Source      string `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
+	Destination string `protobuf:"bytes,3,opt,name=destination,proto3" json:"destination,omitempty"`
+	ProviderId  string `protobuf:"bytes,4,opt,name=providerId,proto3" json:"providerId,omitempty"`
+}
+
+func (x *EventSweepIncomplete) Reset() {
+	*x = EventSweepIncomplete{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_structs_structs_events_proto_msgTypes[85]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *EventSweepIncomplete) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EventSweepIncomplete) ProtoMessage() {}
+
+// Deprecated: Use EventSweepIncomplete.ProtoReflect.Descriptor instead.
+func (*EventSweepIncomplete) Descriptor() ([]byte, []int) {
+	return file_structs_structs_events_proto_rawDescGZIP(), []int{85}
+}
+
+func (x *EventSweepIncomplete) GetOperation() string {
+	if x != nil {
+		return x.Operation
+	}
+	return ""
+}
+
+func (x *EventSweepIncomplete) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *EventSweepIncomplete) GetDestination() string {
+	if x != nil {
+		return x.Destination
+	}
+	return ""
+}
+
+func (x *EventSweepIncomplete) GetProviderId() string {
+	if x != nil {
+		return x.ProviderId
+	}
+	return ""
+}
+
 var File_structs_structs_events_proto protoreflect.FileDescriptor
 
 var file_structs_structs_events_proto_rawDesc = []byte{
@@ -50787,18 +51458,27 @@ var file_structs_structs_events_proto_rawDesc = []byte{
 	0x28, 0x09, 0x52, 0x08, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x49, 0x64, 0x12, 0x12, 0x0a, 0x04,
 	0x6b, 0x69, 0x6e, 0x64, 0x18, 0x03, 0x20, 0x01, 0x28, 0x0d, 0x52, 0x04, 0x6b, 0x69, 0x6e, 0x64,
 	0x12, 0x16, 0x0a, 0x06, 0x72, 0x65, 0x61, 0x73, 0x6f, 0x6e, 0x18, 0x04, 0x20, 0x01, 0x28, 0x09,
-	0x52, 0x06, 0x72, 0x65, 0x61, 0x73, 0x6f, 0x6e, 0x42, 0xa1, 0x01, 0x0a, 0x13, 0x63, 0x6f, 0x6d,
-	0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73,
-	0x42, 0x0b, 0x45, 0x76, 0x65, 0x6e, 0x74, 0x73, 0x50, 0x72, 0x6f, 0x74, 0x6f, 0x50, 0x01, 0x5a,
-	0x20, 0x63, 0x6f, 0x73, 0x6d, 0x6f, 0x73, 0x73, 0x64, 0x6b, 0x2e, 0x69, 0x6f, 0x2f, 0x61, 0x70,
-	0x69, 0x2f, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2f, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74,
-	0x73, 0xa2, 0x02, 0x03, 0x53, 0x53, 0x58, 0xaa, 0x02, 0x0f, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74,
-	0x73, 0x2e, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0xca, 0x02, 0x0f, 0x53, 0x74, 0x72, 0x75,
-	0x63, 0x74, 0x73, 0x5c, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0xe2, 0x02, 0x1b, 0x53, 0x74,
-	0x72, 0x75, 0x63, 0x74, 0x73, 0x5c, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x5c, 0x47, 0x50,
-	0x42, 0x4d, 0x65, 0x74, 0x61, 0x64, 0x61, 0x74, 0x61, 0xea, 0x02, 0x10, 0x53, 0x74, 0x72, 0x75,
-	0x63, 0x74, 0x73, 0x3a, 0x3a, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x62, 0x06, 0x70, 0x72,
-	0x6f, 0x74, 0x6f, 0x33,
+	0x52, 0x06, 0x72, 0x65, 0x61, 0x73, 0x6f, 0x6e, 0x22, 0x8e, 0x01, 0x0a, 0x14, 0x45, 0x76, 0x65,
+	0x6e, 0x74, 0x53, 0x77, 0x65, 0x65, 0x70, 0x49, 0x6e, 0x63, 0x6f, 0x6d, 0x70, 0x6c, 0x65, 0x74,
+	0x65, 0x12, 0x1c, 0x0a, 0x09, 0x6f, 0x70, 0x65, 0x72, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x18, 0x01,
+	0x20, 0x01, 0x28, 0x09, 0x52, 0x09, 0x6f, 0x70, 0x65, 0x72, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x12,
+	0x16, 0x0a, 0x06, 0x73, 0x6f, 0x75, 0x72, 0x63, 0x65, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52,
+	0x06, 0x73, 0x6f, 0x75, 0x72, 0x63, 0x65, 0x12, 0x20, 0x0a, 0x0b, 0x64, 0x65, 0x73, 0x74, 0x69,
+	0x6e, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x18, 0x03, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0b, 0x64, 0x65,
+	0x73, 0x74, 0x69, 0x6e, 0x61, 0x74, 0x69, 0x6f, 0x6e, 0x12, 0x1e, 0x0a, 0x0a, 0x70, 0x72, 0x6f,
+	0x76, 0x69, 0x64, 0x65, 0x72, 0x49, 0x64, 0x18, 0x04, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0a, 0x70,
+	0x72, 0x6f, 0x76, 0x69, 0x64, 0x65, 0x72, 0x49, 0x64, 0x42, 0xa1, 0x01, 0x0a, 0x13, 0x63, 0x6f,
+	0x6d, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2e, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74,
+	0x73, 0x42, 0x0b, 0x45, 0x76, 0x65, 0x6e, 0x74, 0x73, 0x50, 0x72, 0x6f, 0x74, 0x6f, 0x50, 0x01,
+	0x5a, 0x20, 0x63, 0x6f, 0x73, 0x6d, 0x6f, 0x73, 0x73, 0x64, 0x6b, 0x2e, 0x69, 0x6f, 0x2f, 0x61,
+	0x70, 0x69, 0x2f, 0x73, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x2f, 0x73, 0x74, 0x72, 0x75, 0x63,
+	0x74, 0x73, 0xa2, 0x02, 0x03, 0x53, 0x53, 0x58, 0xaa, 0x02, 0x0f, 0x53, 0x74, 0x72, 0x75, 0x63,
+	0x74, 0x73, 0x2e, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0xca, 0x02, 0x0f, 0x53, 0x74, 0x72,
+	0x75, 0x63, 0x74, 0x73, 0x5c, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0xe2, 0x02, 0x1b, 0x53,
+	0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x5c, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x5c, 0x47,
+	0x50, 0x42, 0x4d, 0x65, 0x74, 0x61, 0x64, 0x61, 0x74, 0x61, 0xea, 0x02, 0x10, 0x53, 0x74, 0x72,
+	0x75, 0x63, 0x74, 0x73, 0x3a, 0x3a, 0x53, 0x74, 0x72, 0x75, 0x63, 0x74, 0x73, 0x62, 0x06, 0x70,
+	0x72, 0x6f, 0x74, 0x6f, 0x33,
 }
 
 var (
@@ -50813,7 +51493,7 @@ func file_structs_structs_events_proto_rawDescGZIP() []byte {
 	return file_structs_structs_events_proto_rawDescData
 }
 
-var file_structs_structs_events_proto_msgTypes = make([]protoimpl.MessageInfo, 85)
+var file_structs_structs_events_proto_msgTypes = make([]protoimpl.MessageInfo, 86)
 var file_structs_structs_events_proto_goTypes = []interface{}{
 	(*EventOwnerReactorDiversity)(nil),            // 0: structs.structs.EventOwnerReactorDiversity
 	(*EventOwnerReactorDiversityReset)(nil),       // 1: structs.structs.EventOwnerReactorDiversityReset
@@ -50900,85 +51580,86 @@ var file_structs_structs_events_proto_goTypes = []interface{}{
 	(*EventProductionOwner)(nil),                  // 82: structs.structs.EventProductionOwner
 	(*EventProductionDay)(nil),                    // 83: structs.structs.EventProductionDay
 	(*EventProductionRepair)(nil),                 // 84: structs.structs.EventProductionRepair
-	(*OwnerReactorDiversity)(nil),                 // 85: structs.structs.OwnerReactorDiversity
-	(*VaultVestingAccount)(nil),                   // 86: structs.structs.VaultVestingAccount
-	(*Allocation)(nil),                            // 87: structs.structs.Allocation
-	(*Agreement)(nil),                             // 88: structs.structs.Agreement
-	(*Fleet)(nil),                                 // 89: structs.structs.Fleet
-	(*Guild)(nil),                                 // 90: structs.structs.Guild
-	(*Infusion)(nil),                              // 91: structs.structs.Infusion
-	(*Planet)(nil),                                // 92: structs.structs.Planet
-	(*PlanetAttributeRecord)(nil),                 // 93: structs.structs.PlanetAttributeRecord
-	(*Player)(nil),                                // 94: structs.structs.Player
-	(*Provider)(nil),                              // 95: structs.structs.Provider
-	(*Reactor)(nil),                               // 96: structs.structs.Reactor
-	(*Struct)(nil),                                // 97: structs.structs.Struct
-	(*StructAttributeRecord)(nil),                 // 98: structs.structs.StructAttributeRecord
-	(*StructDefender)(nil),                        // 99: structs.structs.StructDefender
-	(*StructType)(nil),                            // 100: structs.structs.StructType
-	(*Substation)(nil),                            // 101: structs.structs.Substation
-	(*timestamppb.Timestamp)(nil),                 // 102: google.protobuf.Timestamp
-	(*PermissionRecord)(nil),                      // 103: structs.structs.PermissionRecord
-	(*GuildRankPermissionRecord)(nil),             // 104: structs.structs.GuildRankPermissionRecord
-	(*GridRecord)(nil),                            // 105: structs.structs.GridRecord
-	(*AddressAssociation)(nil),                    // 106: structs.structs.AddressAssociation
-	(*AddressActivity)(nil),                       // 107: structs.structs.AddressActivity
-	(*v1beta1.UnbondingDelegation)(nil),           // 108: cosmos.staking.v1beta1.UnbondingDelegation
-	(*v1beta1.Redelegation)(nil),                  // 109: cosmos.staking.v1beta1.Redelegation
-	(*GuildMembershipApplication)(nil),            // 110: structs.structs.GuildMembershipApplication
-	(ObjectType)(0),                               // 111: structs.structs.objectType
-	(Ambit)(0),                                    // 112: structs.structs.ambit
-	(TechWeaponSystem)(0),                         // 113: structs.structs.techWeaponSystem
-	(TechWeaponControl)(0),                        // 114: structs.structs.techWeaponControl
-	(TechActiveWeaponry)(0),                       // 115: structs.structs.techActiveWeaponry
-	(TechUnitDefenses)(0),                         // 116: structs.structs.techUnitDefenses
-	(TechPlanetaryDefenses)(0),                    // 117: structs.structs.techPlanetaryDefenses
-	(TechPassiveWeaponry)(0),                      // 118: structs.structs.techPassiveWeaponry
-	(RaidStatus)(0),                               // 119: structs.structs.raidStatus
-	(*WorkView)(nil),                              // 120: structs.structs.WorkView
-	(*ProductionResult)(nil),                      // 121: structs.structs.ProductionResult
-	(*ProductionSnapshot)(nil),                    // 122: structs.structs.ProductionSnapshot
-	(*ProductionClock)(nil),                       // 123: structs.structs.ProductionClock
+	(*EventSweepIncomplete)(nil),                  // 85: structs.structs.EventSweepIncomplete
+	(*OwnerReactorDiversity)(nil),                 // 86: structs.structs.OwnerReactorDiversity
+	(*VaultVestingAccount)(nil),                   // 87: structs.structs.VaultVestingAccount
+	(*Allocation)(nil),                            // 88: structs.structs.Allocation
+	(*Agreement)(nil),                             // 89: structs.structs.Agreement
+	(*Fleet)(nil),                                 // 90: structs.structs.Fleet
+	(*Guild)(nil),                                 // 91: structs.structs.Guild
+	(*Infusion)(nil),                              // 92: structs.structs.Infusion
+	(*Planet)(nil),                                // 93: structs.structs.Planet
+	(*PlanetAttributeRecord)(nil),                 // 94: structs.structs.PlanetAttributeRecord
+	(*Player)(nil),                                // 95: structs.structs.Player
+	(*Provider)(nil),                              // 96: structs.structs.Provider
+	(*Reactor)(nil),                               // 97: structs.structs.Reactor
+	(*Struct)(nil),                                // 98: structs.structs.Struct
+	(*StructAttributeRecord)(nil),                 // 99: structs.structs.StructAttributeRecord
+	(*StructDefender)(nil),                        // 100: structs.structs.StructDefender
+	(*StructType)(nil),                            // 101: structs.structs.StructType
+	(*Substation)(nil),                            // 102: structs.structs.Substation
+	(*timestamppb.Timestamp)(nil),                 // 103: google.protobuf.Timestamp
+	(*PermissionRecord)(nil),                      // 104: structs.structs.PermissionRecord
+	(*GuildRankPermissionRecord)(nil),             // 105: structs.structs.GuildRankPermissionRecord
+	(*GridRecord)(nil),                            // 106: structs.structs.GridRecord
+	(*AddressAssociation)(nil),                    // 107: structs.structs.AddressAssociation
+	(*AddressActivity)(nil),                       // 108: structs.structs.AddressActivity
+	(*v1beta1.UnbondingDelegation)(nil),           // 109: cosmos.staking.v1beta1.UnbondingDelegation
+	(*v1beta1.Redelegation)(nil),                  // 110: cosmos.staking.v1beta1.Redelegation
+	(*GuildMembershipApplication)(nil),            // 111: structs.structs.GuildMembershipApplication
+	(ObjectType)(0),                               // 112: structs.structs.objectType
+	(Ambit)(0),                                    // 113: structs.structs.ambit
+	(TechWeaponSystem)(0),                         // 114: structs.structs.techWeaponSystem
+	(TechWeaponControl)(0),                        // 115: structs.structs.techWeaponControl
+	(TechActiveWeaponry)(0),                       // 116: structs.structs.techActiveWeaponry
+	(TechUnitDefenses)(0),                         // 117: structs.structs.techUnitDefenses
+	(TechPlanetaryDefenses)(0),                    // 118: structs.structs.techPlanetaryDefenses
+	(TechPassiveWeaponry)(0),                      // 119: structs.structs.techPassiveWeaponry
+	(RaidStatus)(0),                               // 120: structs.structs.raidStatus
+	(*WorkView)(nil),                              // 121: structs.structs.WorkView
+	(*ProductionResult)(nil),                      // 122: structs.structs.ProductionResult
+	(*ProductionSnapshot)(nil),                    // 123: structs.structs.ProductionSnapshot
+	(*ProductionClock)(nil),                       // 124: structs.structs.ProductionClock
 }
 var file_structs_structs_events_proto_depIdxs = []int32{
-	85,  // 0: structs.structs.EventOwnerReactorDiversity.diversity:type_name -> structs.structs.OwnerReactorDiversity
-	86,  // 1: structs.structs.EventVaultVestingMigration.vault:type_name -> structs.structs.VaultVestingAccount
-	87,  // 2: structs.structs.EventAllocation.allocation:type_name -> structs.structs.Allocation
-	88,  // 3: structs.structs.EventAgreement.agreement:type_name -> structs.structs.Agreement
-	89,  // 4: structs.structs.EventFleet.fleet:type_name -> structs.structs.Fleet
-	90,  // 5: structs.structs.EventGuild.guild:type_name -> structs.structs.Guild
-	91,  // 6: structs.structs.EventInfusion.infusion:type_name -> structs.structs.Infusion
-	92,  // 7: structs.structs.EventPlanet.planet:type_name -> structs.structs.Planet
-	93,  // 8: structs.structs.EventPlanetAttribute.planetAttributeRecord:type_name -> structs.structs.PlanetAttributeRecord
-	94,  // 9: structs.structs.EventPlayer.player:type_name -> structs.structs.Player
-	95,  // 10: structs.structs.EventProvider.provider:type_name -> structs.structs.Provider
-	96,  // 11: structs.structs.EventReactor.reactor:type_name -> structs.structs.Reactor
-	97,  // 12: structs.structs.EventStruct.structure:type_name -> structs.structs.Struct
-	98,  // 13: structs.structs.EventStructAttribute.structAttributeRecord:type_name -> structs.structs.StructAttributeRecord
-	99,  // 14: structs.structs.EventStructDefender.structDefender:type_name -> structs.structs.StructDefender
-	100, // 15: structs.structs.EventStructType.structType:type_name -> structs.structs.StructType
-	101, // 16: structs.structs.EventSubstation.substation:type_name -> structs.structs.Substation
+	86,  // 0: structs.structs.EventOwnerReactorDiversity.diversity:type_name -> structs.structs.OwnerReactorDiversity
+	87,  // 1: structs.structs.EventVaultVestingMigration.vault:type_name -> structs.structs.VaultVestingAccount
+	88,  // 2: structs.structs.EventAllocation.allocation:type_name -> structs.structs.Allocation
+	89,  // 3: structs.structs.EventAgreement.agreement:type_name -> structs.structs.Agreement
+	90,  // 4: structs.structs.EventFleet.fleet:type_name -> structs.structs.Fleet
+	91,  // 5: structs.structs.EventGuild.guild:type_name -> structs.structs.Guild
+	92,  // 6: structs.structs.EventInfusion.infusion:type_name -> structs.structs.Infusion
+	93,  // 7: structs.structs.EventPlanet.planet:type_name -> structs.structs.Planet
+	94,  // 8: structs.structs.EventPlanetAttribute.planetAttributeRecord:type_name -> structs.structs.PlanetAttributeRecord
+	95,  // 9: structs.structs.EventPlayer.player:type_name -> structs.structs.Player
+	96,  // 10: structs.structs.EventProvider.provider:type_name -> structs.structs.Provider
+	97,  // 11: structs.structs.EventReactor.reactor:type_name -> structs.structs.Reactor
+	98,  // 12: structs.structs.EventStruct.structure:type_name -> structs.structs.Struct
+	99,  // 13: structs.structs.EventStructAttribute.structAttributeRecord:type_name -> structs.structs.StructAttributeRecord
+	100, // 14: structs.structs.EventStructDefender.structDefender:type_name -> structs.structs.StructDefender
+	101, // 15: structs.structs.EventStructType.structType:type_name -> structs.structs.StructType
+	102, // 16: structs.structs.EventSubstation.substation:type_name -> structs.structs.Substation
 	22,  // 17: structs.structs.EventTime.eventTimeDetail:type_name -> structs.structs.EventTimeDetail
-	102, // 18: structs.structs.EventTimeDetail.blockTime:type_name -> google.protobuf.Timestamp
-	103, // 19: structs.structs.EventPermission.permissionRecord:type_name -> structs.structs.PermissionRecord
-	104, // 20: structs.structs.EventGuildRankPermission.guildRankPermissionRecord:type_name -> structs.structs.GuildRankPermissionRecord
-	105, // 21: structs.structs.EventGrid.gridRecord:type_name -> structs.structs.GridRecord
+	103, // 18: structs.structs.EventTimeDetail.blockTime:type_name -> google.protobuf.Timestamp
+	104, // 19: structs.structs.EventPermission.permissionRecord:type_name -> structs.structs.PermissionRecord
+	105, // 20: structs.structs.EventGuildRankPermission.guildRankPermissionRecord:type_name -> structs.structs.GuildRankPermissionRecord
+	106, // 21: structs.structs.EventGrid.gridRecord:type_name -> structs.structs.GridRecord
 	27,  // 22: structs.structs.EventProviderAddress.eventProviderAddressDetail:type_name -> structs.structs.EventProviderAddressDetail
 	29,  // 23: structs.structs.EventProviderGrantGuild.eventProviderGrantGuildDetail:type_name -> structs.structs.EventProviderGrantGuildDetail
 	31,  // 24: structs.structs.EventProviderRevokeGuild.eventProviderRevokeGuildDetail:type_name -> structs.structs.EventProviderRevokeGuildDetail
 	33,  // 25: structs.structs.EventProviderRevenueShortfall.eventProviderRevenueShortfallDetail:type_name -> structs.structs.EventProviderRevenueShortfallDetail
-	106, // 26: structs.structs.EventAddressAssociation.addressAssociation:type_name -> structs.structs.AddressAssociation
-	107, // 27: structs.structs.EventAddressActivity.addressActivity:type_name -> structs.structs.AddressActivity
+	107, // 26: structs.structs.EventAddressAssociation.addressAssociation:type_name -> structs.structs.AddressAssociation
+	108, // 27: structs.structs.EventAddressActivity.addressActivity:type_name -> structs.structs.AddressActivity
 	40,  // 28: structs.structs.EventVaultAddress.eventVaultAddressDetail:type_name -> structs.structs.EventVaultAddressDetail
-	108, // 29: structs.structs.EventVaultUnbondingMigration.destination:type_name -> cosmos.staking.v1beta1.UnbondingDelegation
-	109, // 30: structs.structs.EventVaultRedelegationMigration.destination:type_name -> cosmos.staking.v1beta1.Redelegation
+	109, // 29: structs.structs.EventVaultUnbondingMigration.destination:type_name -> cosmos.staking.v1beta1.UnbondingDelegation
+	110, // 30: structs.structs.EventVaultRedelegationMigration.destination:type_name -> cosmos.staking.v1beta1.Redelegation
 	45,  // 31: structs.structs.EventGuildBankAddress.eventGuildBankAddressDetail:type_name -> structs.structs.EventGuildBankAddressDetail
 	47,  // 32: structs.structs.EventGuildBankMint.eventGuildBankMintDetail:type_name -> structs.structs.EventGuildBankMintDetail
 	49,  // 33: structs.structs.EventGuildBankRedeem.eventGuildBankRedeemDetail:type_name -> structs.structs.EventGuildBankRedeemDetail
 	51,  // 34: structs.structs.EventGuildBankConfiscateAndBurn.eventGuildBankConfiscateAndBurnDetail:type_name -> structs.structs.EventGuildBankConfiscateAndBurnDetail
 	53,  // 35: structs.structs.EventGuildBankConvert.eventGuildBankConvertDetail:type_name -> structs.structs.EventGuildBankConvertDetail
 	55,  // 36: structs.structs.EventGuildBankConvertToken.eventGuildBankConvertTokenDetail:type_name -> structs.structs.EventGuildBankConvertTokenDetail
-	110, // 37: structs.structs.EventGuildMembershipApplication.guildMembershipApplication:type_name -> structs.structs.GuildMembershipApplication
+	111, // 37: structs.structs.EventGuildMembershipApplication.guildMembershipApplication:type_name -> structs.structs.GuildMembershipApplication
 	58,  // 38: structs.structs.EventOreMine.eventOreMineDetail:type_name -> structs.structs.EventOreMineDetail
 	60,  // 39: structs.structs.EventAlphaRefine.eventAlphaRefineDetail:type_name -> structs.structs.EventAlphaRefineDetail
 	62,  // 40: structs.structs.EventAlphaInfuse.eventAlphaInfuseDetail:type_name -> structs.structs.EventAlphaInfuseDetail
@@ -50987,37 +51668,37 @@ var file_structs_structs_events_proto_depIdxs = []int32{
 	68,  // 43: structs.structs.EventOreMigrate.eventOreMigrateDetail:type_name -> structs.structs.EventOreMigrateDetail
 	70,  // 44: structs.structs.EventStructDefenderClear.structDefenderClearDetail:type_name -> structs.structs.EventStructDefenderClearDetail
 	72,  // 45: structs.structs.EventAttack.eventAttackDetail:type_name -> structs.structs.EventAttackDetail
-	111, // 46: structs.structs.EventAttackDetail.attackerStructLocationType:type_name -> structs.structs.objectType
-	112, // 47: structs.structs.EventAttackDetail.attackerStructOperatingAmbit:type_name -> structs.structs.ambit
-	113, // 48: structs.structs.EventAttackDetail.weaponSystem:type_name -> structs.structs.techWeaponSystem
-	114, // 49: structs.structs.EventAttackDetail.weaponControl:type_name -> structs.structs.techWeaponControl
-	115, // 50: structs.structs.EventAttackDetail.activeWeaponry:type_name -> structs.structs.techActiveWeaponry
+	112, // 46: structs.structs.EventAttackDetail.attackerStructLocationType:type_name -> structs.structs.objectType
+	113, // 47: structs.structs.EventAttackDetail.attackerStructOperatingAmbit:type_name -> structs.structs.ambit
+	114, // 48: structs.structs.EventAttackDetail.weaponSystem:type_name -> structs.structs.techWeaponSystem
+	115, // 49: structs.structs.EventAttackDetail.weaponControl:type_name -> structs.structs.techWeaponControl
+	116, // 50: structs.structs.EventAttackDetail.activeWeaponry:type_name -> structs.structs.techActiveWeaponry
 	73,  // 51: structs.structs.EventAttackDetail.eventAttackShotDetail:type_name -> structs.structs.EventAttackShotDetail
-	111, // 52: structs.structs.EventAttackShotDetail.targetStructLocationType:type_name -> structs.structs.objectType
-	112, // 53: structs.structs.EventAttackShotDetail.targetStructOperatingAmbit:type_name -> structs.structs.ambit
-	116, // 54: structs.structs.EventAttackShotDetail.evadedCause:type_name -> structs.structs.techUnitDefenses
-	117, // 55: structs.structs.EventAttackShotDetail.evadedByPlanetaryDefensesCause:type_name -> structs.structs.techPlanetaryDefenses
-	111, // 56: structs.structs.EventAttackShotDetail.blockedByStructLocationType:type_name -> structs.structs.objectType
-	112, // 57: structs.structs.EventAttackShotDetail.blockedByStructOperatingAmbit:type_name -> structs.structs.ambit
+	112, // 52: structs.structs.EventAttackShotDetail.targetStructLocationType:type_name -> structs.structs.objectType
+	113, // 53: structs.structs.EventAttackShotDetail.targetStructOperatingAmbit:type_name -> structs.structs.ambit
+	117, // 54: structs.structs.EventAttackShotDetail.evadedCause:type_name -> structs.structs.techUnitDefenses
+	118, // 55: structs.structs.EventAttackShotDetail.evadedByPlanetaryDefensesCause:type_name -> structs.structs.techPlanetaryDefenses
+	112, // 56: structs.structs.EventAttackShotDetail.blockedByStructLocationType:type_name -> structs.structs.objectType
+	113, // 57: structs.structs.EventAttackShotDetail.blockedByStructOperatingAmbit:type_name -> structs.structs.ambit
 	74,  // 58: structs.structs.EventAttackShotDetail.eventAttackDefenderCounterDetail:type_name -> structs.structs.EventAttackDefenderCounterDetail
-	116, // 59: structs.structs.EventAttackShotDetail.damageReductionCause:type_name -> structs.structs.techUnitDefenses
-	118, // 60: structs.structs.EventAttackShotDetail.targetCounterPassiveWeaponry:type_name -> structs.structs.techPassiveWeaponry
-	113, // 61: structs.structs.EventAttackShotDetail.targetCounterWeaponSystem:type_name -> structs.structs.techWeaponSystem
-	114, // 62: structs.structs.EventAttackShotDetail.targetCounterWeaponControl:type_name -> structs.structs.techWeaponControl
-	115, // 63: structs.structs.EventAttackShotDetail.targetCounterActiveWeaponry:type_name -> structs.structs.techActiveWeaponry
-	118, // 64: structs.structs.EventAttackShotDetail.postDestructionDamagePassiveWeaponry:type_name -> structs.structs.techPassiveWeaponry
-	111, // 65: structs.structs.EventAttackDefenderCounterDetail.counterByStructLocationType:type_name -> structs.structs.objectType
-	112, // 66: structs.structs.EventAttackDefenderCounterDetail.counterByStructOperatingAmbit:type_name -> structs.structs.ambit
-	113, // 67: structs.structs.EventAttackDefenderCounterDetail.counterByStructWeaponSystem:type_name -> structs.structs.techWeaponSystem
-	114, // 68: structs.structs.EventAttackDefenderCounterDetail.counterByStructWeaponControl:type_name -> structs.structs.techWeaponControl
-	115, // 69: structs.structs.EventAttackDefenderCounterDetail.counterByStructActiveWeaponry:type_name -> structs.structs.techActiveWeaponry
+	117, // 59: structs.structs.EventAttackShotDetail.damageReductionCause:type_name -> structs.structs.techUnitDefenses
+	119, // 60: structs.structs.EventAttackShotDetail.targetCounterPassiveWeaponry:type_name -> structs.structs.techPassiveWeaponry
+	114, // 61: structs.structs.EventAttackShotDetail.targetCounterWeaponSystem:type_name -> structs.structs.techWeaponSystem
+	115, // 62: structs.structs.EventAttackShotDetail.targetCounterWeaponControl:type_name -> structs.structs.techWeaponControl
+	116, // 63: structs.structs.EventAttackShotDetail.targetCounterActiveWeaponry:type_name -> structs.structs.techActiveWeaponry
+	119, // 64: structs.structs.EventAttackShotDetail.postDestructionDamagePassiveWeaponry:type_name -> structs.structs.techPassiveWeaponry
+	112, // 65: structs.structs.EventAttackDefenderCounterDetail.counterByStructLocationType:type_name -> structs.structs.objectType
+	113, // 66: structs.structs.EventAttackDefenderCounterDetail.counterByStructOperatingAmbit:type_name -> structs.structs.ambit
+	114, // 67: structs.structs.EventAttackDefenderCounterDetail.counterByStructWeaponSystem:type_name -> structs.structs.techWeaponSystem
+	115, // 68: structs.structs.EventAttackDefenderCounterDetail.counterByStructWeaponControl:type_name -> structs.structs.techWeaponControl
+	116, // 69: structs.structs.EventAttackDefenderCounterDetail.counterByStructActiveWeaponry:type_name -> structs.structs.techActiveWeaponry
 	76,  // 70: structs.structs.EventRaid.eventRaidDetail:type_name -> structs.structs.EventRaidDetail
-	119, // 71: structs.structs.EventRaidDetail.status:type_name -> structs.structs.raidStatus
+	120, // 71: structs.structs.EventRaidDetail.status:type_name -> structs.structs.raidStatus
 	78,  // 72: structs.structs.EventHashSuccess.eventHashSuccessDetail:type_name -> structs.structs.EventHashSuccessDetail
-	120, // 73: structs.structs.EventWork.job:type_name -> structs.structs.WorkView
-	121, // 74: structs.structs.EventProduction.production:type_name -> structs.structs.ProductionResult
-	122, // 75: structs.structs.EventProductionOwner.snapshot:type_name -> structs.structs.ProductionSnapshot
-	123, // 76: structs.structs.EventProductionDay.clock:type_name -> structs.structs.ProductionClock
+	121, // 73: structs.structs.EventWork.job:type_name -> structs.structs.WorkView
+	122, // 74: structs.structs.EventProduction.production:type_name -> structs.structs.ProductionResult
+	123, // 75: structs.structs.EventProductionOwner.snapshot:type_name -> structs.structs.ProductionSnapshot
+	124, // 76: structs.structs.EventProductionDay.clock:type_name -> structs.structs.ProductionClock
 	77,  // [77:77] is the sub-list for method output_type
 	77,  // [77:77] is the sub-list for method input_type
 	77,  // [77:77] is the sub-list for extension type_name
@@ -52071,6 +52752,18 @@ func file_structs_structs_events_proto_init() {
 				return nil
 			}
 		}
+		file_structs_structs_events_proto_msgTypes[85].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*EventSweepIncomplete); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -52078,7 +52771,7 @@ func file_structs_structs_events_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: file_structs_structs_events_proto_rawDesc,
 			NumEnums:      0,
-			NumMessages:   85,
+			NumMessages:   86,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

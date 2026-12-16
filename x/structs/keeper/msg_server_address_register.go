@@ -125,7 +125,7 @@ func (k msgServer) AddressRegister(goCtx context.Context, msg *types.MsgAddressR
 
     // Transfer, bounded so that unsolicited IBC vouchers cannot price this out
     // of the free gas cap. Anything past the bound stays at the address.
-    err = k.sweepAddress(ctx, newAcc, vaultAcc)
+    err = k.sweepAddress(ctx, newAcc, vaultAcc, "register", nil)
     if err != nil {
         return emptyResponse, err
     }

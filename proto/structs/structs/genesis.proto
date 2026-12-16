@@ -96,6 +96,7 @@ message GenesisState {
   ProductionClock productionClock = 47;
   repeated ProductionOwner productionOwners = 48;
   uint32 productionVersion = 49;
+  repeated ProviderRecovery providerRecoveries = 50 [(gogoproto.nullable) = false];
   repeated  GridRecord                 gridList               = 21;
   repeated  string              gridCascadeQueue = 30;
 

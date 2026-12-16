@@ -394,6 +394,7 @@ func (app *App) setAnteHandler(txConfig client.TxConfig, appOpts servertypes.App
 // and configures the store loader for any pending upgrade that requires store key changes.
 func (app *App) RegisterUpgradeHandlers() {
 	upgradeKeepers := &upgrades.Keepers{
+		CircuitKeeper: &app.CircuitBreakerKeeper,
 		UpgradeKeeper: app.UpgradeKeeper,
 		StructsKeeper: app.StructsKeeper,
 		AccountKeeper: app.AccountKeeper,

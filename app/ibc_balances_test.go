@@ -25,7 +25,8 @@ import (
 // every ibc/ voucher.
 func expectedSweep(coins sdk.Coins) sdk.Coins {
 	moved := sdk.NewCoins(sdk.NewCoin("ualpha", coins.AmountOf("ualpha")))
-	for _, coin := range coins[len(coins)-keeper.MaxSweepDenoms:] {
+	for i := len(coins) - 1; i >= 0 && len(moved) <= keeper.MaxSweepDenoms; i-- {
+		coin := coins[i]
 		if coin.Denom != "ualpha" {
 			moved = moved.Add(coin)
 		}
@@ -78,7 +79,10 @@ func TestIBCAddressManagementIsBounded(t *testing.T) {
 				}
 				fundRedelegationAccount(t, a, branch, source, coins)
 				metered := branch.WithGasMeter(storetypes.NewGasMeter(ante.DefaultFreeGasCap))
-				var err error
+				preview, err := k.SweepPreview(branch, &types.QuerySweepPreviewRequest{Address: source.String()})
+				require.NoError(t, err)
+				require.True(t, preview.Incomplete)
+				require.Equal(t, expectedSweep(coins), preview.Coins)
 				switch op {
 				case "register":
 					_, err = ms.AddressRegister(metered, &types.MsgAddressRegister{Creator: primary.String(), PlayerId: player.Id, Address: other.String(), Permissions: uint64(types.PermAll), ProofPubKey: hex.EncodeToString(key.PubKey().Bytes()), ProofSignature: hex.EncodeToString(signature)})
@@ -90,6 +94,7 @@ func TestIBCAddressManagementIsBounded(t *testing.T) {
 					require.Zero(t, k.GetPermissionsByBytes(branch, keeper.GetAddressPermissionIDBytes(other.String())))
 				}
 				require.NoError(t, err)
+				require.Len(t, incompleteEvents(t, metered), 1)
 				moved := expectedSweep(coins)
 				require.Equal(t, sdk.NewInt64Coin("ualpha", 7), sdk.NewCoin("ualpha", moved.AmountOf("ualpha")))
 				require.Equal(t, moved, a.BankKeeper.GetAllBalances(branch, vault))
@@ -179,12 +184,9 @@ func TestIBCProviderPools(t *testing.T) {
 			require.NoError(t, receive(addr, "ujunk"), "ordinary addresses still receive any voucher")
 
 			// Recreate junk delivered before the restriction existed.
-			a.BankKeeper.ClearSendRestriction()
 			for _, pool := range []sdk.AccAddress{earnings, collateral} {
-				fundRedelegationAccount(t, a, ctx, pool, junkVouchers(3000).Add(sdk.NewInt64Coin("ualpha", 11)))
+				fundLegacyPool(t, a, ctx, pool, junkVouchers(3000).Add(sdk.NewInt64Coin("ualpha", 11)))
 			}
-			a.BankKeeper.AppendSendRestriction(k.GuildBankDenomSendRestriction)
-			a.BankKeeper.AppendSendRestriction(k.VoucherSendRestriction)
 
 			metered := func() sdk.Context { return ctx.WithGasMeter(storetypes.NewGasMeter(ante.DefaultFreeGasCap)) }
 			c := metered()
@@ -202,6 +204,47 @@ func TestIBCProviderPools(t *testing.T) {
 			}
 			_, found := k.GetProvider(ctx, provider)
 			require.False(t, found)
+			require.Len(t, incompleteEvents(t, c), 3)
+			recovery, err := k.ProviderRecovery(ctx, &types.QueryProviderRecoveryRequest{ProviderId: provider})
+			require.NoError(t, err)
+			require.Equal(t, player.Id, recovery.Recovery.OwnerId)
+			require.Equal(t, currency, recovery.Recovery.RateDenom)
+			require.Equal(t, collateral.String(), recovery.CollateralAddress)
+			require.Equal(t, earnings.String(), recovery.EarningsAddress)
+			require.Error(t, receive(collateral, "uosmo"))
+			outsider, _, _ := newTransferPlayer(t, a, ctx)
+			request := &types.MsgProviderRecoverBalance{ProviderId: provider, Creator: outsider.String()}
+			_, err = ms.ProviderRecoverBalance(metered(), request)
+			require.Error(t, err)
+			request.Creator = player.Creator
+			k.SetPermissionsByBytes(ctx, keeper.GetAddressPermissionIDBytes(player.Creator), types.PermProviderAll)
+			_, err = ms.ProviderRecoverBalance(metered(), request)
+			require.Error(t, err, "old provider permissions are insufficient")
+			k.SetPermissionsByBytes(ctx, keeper.GetAddressPermissionIDBytes(player.Creator), types.PermAll)
+
+			for batch := 1; batch <= 29; batch++ {
+				c = metered().WithEventManager(sdk.NewEventManager())
+				resp, err := ms.ProviderRecoverBalance(c, request)
+				require.NoError(t, err)
+				require.Equal(t, batch < 29, resp.Incomplete)
+				_, pending := k.GetProviderRecovery(ctx, provider)
+				require.Equal(t, resp.Incomplete, pending)
+				for _, pool := range []sdk.AccAddress{collateral, earnings} {
+					_, _, indexed := k.GetProviderPoolAddress(ctx, pool.String())
+					require.Equal(t, pending, indexed)
+				}
+				require.Equal(t, pending, len(incompleteEvents(t, c)) > 0)
+			}
+			_, err = ms.ProviderRecoverBalance(metered(), request)
+			require.Error(t, err)
+			for _, pool := range []sdk.AccAddress{collateral, earnings} {
+				require.Empty(t, a.BankKeeper.GetAllBalances(ctx, pool))
+			}
+			want := junkVouchers(3000).Add(junkVouchers(3000)...).Add(sdk.NewInt64Coin("ualpha", 22))
+			if currency == rate {
+				want = want.Add(sdk.NewInt64Coin(rate, 6))
+			}
+			require.Equal(t, want, a.BankKeeper.GetAllBalances(ctx, vault))
 		})
 	}
 }
@@ -238,4 +281,121 @@ func TestIBCVouchersStayOutOfRewards(t *testing.T) {
 	a.BankKeeper.AppendSendRestriction(a.StructsKeeper.VoucherSendRestriction)
 	require.NoError(t, a.DistrKeeper.AllocateTokens(ctx, 0, nil))
 	require.True(t, a.BankKeeper.GetAllBalances(ctx, authtypes.NewModuleAddress(authtypes.FeeCollectorName)).IsZero())
+}
+
+func incompleteEvents(t *testing.T, ctx sdk.Context) (out []*types.EventSweepIncomplete) {
+	t.Helper()
+	for _, event := range ctx.EventManager().ABCIEvents() {
+		if event.Type == "structs.structs.EventSweepIncomplete" {
+			msg, err := sdk.ParseTypedEvent(event)
+			require.NoError(t, err)
+			out = append(out, msg.(*types.EventSweepIncomplete))
+		}
+	}
+	return out
+}
+
+func TestIBCRevokePriorities(t *testing.T) {
+	a, ctx := setupJailGateApp(t)
+	k := a.StructsKeeper
+	ms := keeper.NewMsgServerImpl(k)
+	primary, compromised, owner := newTransferPlayer(t, a, ctx)
+	vault, err := types.VaultAddress(owner)
+	require.NoError(t, err)
+	coins := junkVouchers(5000).Add(sdk.NewInt64Coin("ualpha", 9), sdk.NewInt64Coin("uguild.0-1", 6))
+	fundRedelegationAccount(t, a, ctx, compromised, coins)
+	req := &types.MsgAddressRevoke{Creator: primary.String(), Address: compromised.String()}
+	preview := func(c sdk.Context) (*types.QuerySweepPreviewResponse, error) {
+		return k.SweepPreview(c, &types.QuerySweepPreviewRequest{Address: req.Address, PriorityDenoms: req.PriorityDenoms})
+	}
+	for _, invalid := range [][]string{{""}, {"$bad"}, {"ualpha", "ualpha"}, make([]string, keeper.MaxSweepDenoms+1)} {
+		req.PriorityDenoms = invalid
+		_, err = preview(ctx)
+		require.Error(t, err)
+		_, err = ms.AddressRevoke(ctx, req)
+		require.Error(t, err)
+		require.NotZero(t, k.GetPlayerIndexFromAddress(ctx, req.Address))
+	}
+	for _, count := range []int{1, keeper.MaxSweepDenoms} {
+		c, _ := ctx.CacheContext()
+		req.PriorityDenoms = nil
+		for _, coin := range coins[:count] {
+			req.PriorityDenoms = append(req.PriorityDenoms, coin.Denom)
+		}
+		if count == 1 {
+			req.PriorityDenoms = append(req.PriorityDenoms, "ualpha", "umissing")
+		}
+		before, err := preview(c)
+		require.NoError(t, err)
+		require.True(t, before.Incomplete)
+		require.Equal(t, owner, before.OwnerId)
+		require.Len(t, before.Coins, keeper.MaxSweepDenoms+1)
+		require.Equal(t, coins.AmountOf("ualpha"), before.Coins.AmountOf("ualpha"))
+		for _, coin := range coins[:count] {
+			require.Equal(t, coin.Amount, before.Coins.AmountOf(coin.Denom))
+		}
+		require.Equal(t, count == 1, before.Coins.AmountOf("uguild.0-1").IsPositive())
+		require.Empty(t, a.BankKeeper.GetAllBalances(c, vault))
+		metered := c.WithGasMeter(storetypes.NewGasMeter(ante.DefaultFreeGasCap))
+		_, err = ms.AddressRevoke(metered, req)
+		require.NoError(t, err)
+		require.Zero(t, k.GetPlayerIndexFromAddress(c, req.Address))
+		require.Equal(t, before.Coins, a.BankKeeper.GetAllBalances(c, vault))
+		require.Equal(t, coins.Sub(before.Coins...), a.BankKeeper.GetAllBalances(c, compromised))
+		require.Equal(t, []*types.EventSweepIncomplete{{Operation: "revoke", Source: req.Address, Destination: vault.String()}}, incompleteEvents(t, c))
+	}
+}
+
+func TestIBCSweepExactLimit(t *testing.T) {
+	a, ctx := setupJailGateApp(t)
+	primary, old, _ := newTransferPlayer(t, a, ctx)
+	coins := junkVouchers(keeper.MaxSweepDenoms).Add(sdk.NewInt64Coin("ualpha", 9))
+	fundRedelegationAccount(t, a, ctx, old, coins)
+	view, err := a.StructsKeeper.SweepPreview(ctx, &types.QuerySweepPreviewRequest{Address: old.String()})
+	require.NoError(t, err)
+	require.False(t, view.Incomplete)
+	require.Equal(t, coins, view.Coins)
+	_, err = keeper.NewMsgServerImpl(a.StructsKeeper).AddressRevoke(ctx, &types.MsgAddressRevoke{Creator: primary.String(), Address: old.String()})
+	require.NoError(t, err)
+	require.Empty(t, incompleteEvents(t, ctx))
+	require.Empty(t, a.BankKeeper.GetAllBalances(ctx, old))
+}
+
+// Consumer collateral is settled before a recovery row is created. A guild
+// must retain its ordinary clawback authority over any remaining guild tokens.
+func TestIBCRecoveryKeepsGuildClawback(t *testing.T) {
+	a, ctx, id, _, _ := setupFundedAgreements(t, 0)
+	k := a.StructsKeeper
+	p, ok := k.GetProvider(ctx, id)
+	require.True(t, ok)
+	guild := types.CreateEmptyGuild()
+	guild.Id, guild.Index, guild.Owner = "0-1000", 1000, p.Owner
+	k.SetGuild(ctx, guild)
+	pool := keeper.GetProviderCollateralPoolLocation(id)
+	coins := sdk.Coins{}
+	for i := 0; i <= keeper.MaxSweepDenoms; i++ {
+		coins = append(coins, sdk.NewInt64Coin(fmt.Sprintf("uguild.0-%d", 1000+i), 1))
+	}
+	// Pre-upgrade, a registered provider pool was eligible for every guild
+	// currency. Keep the guild restriction enabled for this fixture.
+	a.BankKeeper.ClearSendRestriction()
+	a.BankKeeper.AppendSendRestriction(k.GuildBankDenomSendRestriction)
+	fundRedelegationAccount(t, a, ctx, pool, coins)
+	a.BankKeeper.AppendSendRestriction(k.VoucherSendRestriction)
+	ms := keeper.NewMsgServerImpl(k)
+	_, err := ms.ProviderDelete(ctx, &types.MsgProviderDelete{Creator: p.Creator, ProviderId: id})
+	require.NoError(t, err)
+	require.Equal(t, coins[:1], a.BankKeeper.GetAllBalances(ctx, pool))
+	cc := k.NewCurrentContext(ctx)
+	require.NoError(t, cc.GetGuild(guild.Id).BankConfiscateAndBurn(math.OneInt(), pool.String()))
+	cc.CommitAll()
+	require.Empty(t, a.BankKeeper.GetAllBalances(ctx, pool))
+	resp, err := ms.ProviderRecoverBalance(ctx, &types.MsgProviderRecoverBalance{Creator: p.Creator, ProviderId: id})
+	require.NoError(t, err)
+	require.False(t, resp.Incomplete)
+	_, _, indexed := k.GetProviderPoolAddress(ctx, pool.String())
+	require.False(t, indexed)
+	vault, err := types.VaultAddress(p.Owner)
+	require.NoError(t, err)
+	require.Equal(t, coins[1:], a.BankKeeper.GetAllBalances(ctx, vault))
 }

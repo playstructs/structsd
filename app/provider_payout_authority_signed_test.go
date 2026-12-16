@@ -65,8 +65,8 @@ func TestSignedProviderPayoutAuthorityAndRollback(t *testing.T) {
 					collateral, earnings := provider.GetCollateralPoolLocation(), provider.GetEarningsPoolLocation()
 					collateralCoins := sdk.NewCoins(sdk.NewInt64Coin("ualpha", 11), sdk.NewInt64Coin("ubonus", 3))
 					earningsCoins := sdk.NewCoins(sdk.NewInt64Coin("ualpha", 7), sdk.NewInt64Coin("ubonus", 5))
-					fundRedelegationAccount(t, bApp, ctx, collateral, collateralCoins)
-					fundRedelegationAccount(t, bApp, ctx, earnings, earningsCoins)
+					fundLegacyPool(t, bApp, ctx, collateral, collateralCoins)
+					fundLegacyPool(t, bApp, ctx, earnings, earningsCoins)
 					vault, err := types.VaultAddress(ownerID)
 					require.NoError(t, err)
 					require.Nil(t, bApp.AccountKeeper.GetAccount(ctx, vault))
@@ -144,7 +144,8 @@ func TestSignedProviderPayoutAuthorityAndRollback(t *testing.T) {
 								require.True(t, found, "vault provisioning precedes the failed send")
 								if operation == "delete" {
 									require.Empty(t, bApp.BankKeeper.GetAllBalances(goCtx, collateral), "the first transfer must already have executed")
-									require.Equal(t, collateralCoins.Add(earningsCoins...), coins)
+									require.Equal(t, collateralCoins, bApp.BankKeeper.GetAllBalances(goCtx, vault))
+									require.Equal(t, earningsCoins, coins)
 								}
 								return to, errors.New("forced payout failure")
 							}
@@ -317,9 +318,9 @@ func TestSignedProviderPayoutAuthorityAndRollback(t *testing.T) {
 						}
 						delete(expectedBalances, earnings.String())
 						expectedBalances[recipient.String()] = payout.String()
-						expectedTransfers := []string{earnings.String() + ">" + recipient.String() + ":" + payout.String()}
+						expectedTransfers := []string{earnings.String() + ">" + recipient.String() + ":" + earningsCoins.String()}
 						if deleted {
-							expectedTransfers = append([]string{collateral.String() + ">" + earnings.String() + ":" + collateralCoins.String()}, expectedTransfers...)
+							expectedTransfers = append([]string{collateral.String() + ">" + recipient.String() + ":" + collateralCoins.String()}, expectedTransfers...)
 						}
 						if scenario == "repeat_withdraw" {
 							expectedTransfers = append(expectedTransfers, earnings.String()+">"+recipient.String()+":")

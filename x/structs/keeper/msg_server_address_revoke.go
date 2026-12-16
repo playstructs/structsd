@@ -36,6 +36,8 @@ func (k msgServer) AddressRevoke(goCtx context.Context, msg *types.MsgAddressRev
         return emptyResponse, types.NewAddressValidationError(msg.Address, "primary_address")
     }
 
+    if err := validatePriorities(msg.PriorityDenoms); err != nil { return emptyResponse, err }
+
     /* Got this far, make it so... */
     // Move Funds
     // Provision the owner index before staking hooks resolve the destination.
@@ -63,7 +65,7 @@ func (k msgServer) AddressRevoke(goCtx context.Context, msg *types.MsgAddressRev
 
     // Transfer, bounded so that unsolicited IBC vouchers cannot price this out
     // of the free gas cap. Anything past the bound stays at the address.
-    err = k.sweepAddress(ctx, oldAcc, vaultAcc)
+    err = k.sweepAddress(ctx, oldAcc, vaultAcc, "revoke", msg.PriorityDenoms)
     if err != nil {
         return emptyResponse, err
     }

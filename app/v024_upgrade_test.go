@@ -1,7 +1,11 @@
 package app_test
 
 import (
+	circuittypes "cosmossdk.io/x/circuit/types"
 	upgradetypes "cosmossdk.io/x/upgrade/types"
+	sdk "github.com/cosmos/cosmos-sdk/types"
+	tr "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
+	channel "github.com/cosmos/ibc-go/v10/modules/core/04-channel/types"
 	"github.com/stretchr/testify/require"
 	"testing"
 	"time"
@@ -104,6 +108,13 @@ func TestV24LegacyProductionConversion(t *testing.T) {
 	header := ctx.HeaderInfo()
 	header.Height, header.Time = plan.Height, ctx.BlockTime()
 	ctx = ctx.WithBlockHeight(plan.Height).WithHeaderInfo(header)
+	operator, _, _ := newTransferPlayer(t, b, ctx)
+	circuit := b.CircuitBreakerKeeper
+	grant := circuittypes.Permissions{Level: circuittypes.Permissions_LEVEL_SUPER_ADMIN}
+	require.NoError(t, circuit.Permissions.Set(ctx, operator, grant))
+	send, ack := sdk.MsgTypeURL(&tr.MsgTransfer{}), sdk.MsgTypeURL(&channel.MsgAcknowledgement{})
+	require.NoError(t, circuit.DisableList.Set(ctx, send))
+	require.NoError(t, circuit.DisableList.Set(ctx, ack))
 	// Never assign a partial load when a source record cannot be classified.
 	for _, tc := range []struct {
 		owner  string
@@ -118,6 +129,12 @@ func TestV24LegacyProductionConversion(t *testing.T) {
 		require.Equal(t, uint64(types.PlayerPassiveDraw+1500000), k.GetGridAttribute(ctx, "4-1-900"))
 		require.NotZero(t, k.GetStructAttribute(ctx, "1-5-910")&uint64(types.StructStateOnline))
 		require.False(t, store.Has([]byte(types.ProductionClockKey)))
+		unchangedGrant, err := circuit.Permissions.Get(ctx, operator)
+		require.NoError(t, err)
+		require.Equal(t, grant, unchangedGrant)
+		paused, err := circuit.DisableList.Has(ctx, ack)
+		require.NoError(t, err)
+		require.True(t, paused)
 		unchanged, ok := k.GetStructType(ctx, types.CommandStructTypeId)
 		require.True(t, ok)
 		require.Equal(t, command, unchanged)
@@ -143,6 +160,20 @@ func TestV24LegacyProductionConversion(t *testing.T) {
 	// conversion assigns the structs' figure less the producers' 1,000,000.
 	k.SetGridAttribute(ctx, "4-1-900", types.PlayerPassiveDraw+1)
 	require.NoError(t, b.UpgradeKeeper.ApplyUpgrade(ctx, plan))
+	granted, err := circuit.Permissions.Has(ctx, operator)
+	require.NoError(t, err)
+	require.False(t, granted)
+	for url, want := range map[string]bool{send: true, ack: false, sdk.MsgTypeURL(&channel.MsgRecvPacket{}): false} {
+		paused, err := circuit.DisableList.Has(ctx, url)
+		require.NoError(t, err)
+		require.Equal(t, want, paused)
+	}
+	reset := &circuittypes.MsgResetCircuitBreaker{Authority: operator.String(), MsgTypeUrls: []string{send}}
+	_, err = b.MsgServiceRouter().Handler(reset)(ctx, reset)
+	require.ErrorContains(t, err, "does not have permission")
+	reset.Authority = b.GovKeeper.GetAuthority()
+	_, err = b.GovKeeper.Router().Handler(reset)(ctx, reset)
+	require.NoError(t, err)
 	updated, ok := k.GetStructType(ctx, types.CommandStructTypeId)
 	require.True(t, ok)
 	command.BuildDifficulty = 160

@@ -172,6 +172,11 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 		cc.GenesisImportPlayer(player)
 	}
 
+	for _, recovery := range genState.ProviderRecoveries {
+		k.SetProviderRecovery(ctx, recovery)
+		k.IndexProviderPoolAddresses(ctx, recovery.ProviderId)
+	}
+
 	// Providers
 	for _, provider := range genState.ProviderList {
 		cc.GenesisImportProvider(provider)
@@ -487,6 +492,7 @@ func ExportGenesis(ctx sdk.Context, k keeper.Keeper) *types.GenesisState {
 	genesis.PlayerList = k.GetAllPlayer(ctx)
 	genesis.PlayerCount = k.GetPlayerCount(ctx)
 
+	genesis.ProviderRecoveries = k.GetAllProviderRecoveries(ctx)
 	genesis.ProviderList = k.GetAllProvider(ctx)
 	genesis.ProviderCount = k.GetProviderCount(ctx)
 	genesis.ProviderGuildAccessList = k.GetAllProviderGuildAccessExport(ctx)

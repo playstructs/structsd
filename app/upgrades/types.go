@@ -5,6 +5,7 @@ import (
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 
+	circuitkeeper "cosmossdk.io/x/circuit/keeper"
 	upgradekeeper "cosmossdk.io/x/upgrade/keeper"
 	authkeeper "github.com/cosmos/cosmos-sdk/x/auth/keeper"
 	bankkeeper "github.com/cosmos/cosmos-sdk/x/bank/keeper"
@@ -17,6 +18,7 @@ import (
 
 // Keepers holds references to keepers that upgrade handlers may need.
 type Keepers struct {
+	CircuitKeeper  *circuitkeeper.Keeper
 	UpgradeKeeper  *upgradekeeper.Keeper
 	StructsKeeper  structsmodulekeeper.Keeper
 	AccountKeeper  authkeeper.AccountKeeper

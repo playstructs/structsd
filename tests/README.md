@@ -21,7 +21,9 @@ live keys or public networks.
 
 The second command adds asset restrictions, signing and permission failures,
 transaction rollback, first-use vault withdrawals, address sweep gas,
-IBC v2 rejection and offline AutoCLI transaction generation.
+IBC v2 rejection, provider recovery, governance limits, paused refunds and
+offline AutoCLI transaction generation. The [release preflight](../docs/upgrades/v0.24.0.md#upgrade-preflight)
+checks historical vouchers, provider pools and circuit permissions in an offline export.
 
 ## Focused v0.23.0 to v0.24.0 upgrade rehearsal
 

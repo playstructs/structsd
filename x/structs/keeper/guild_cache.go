@@ -648,16 +648,16 @@ func (cache *GuildCache) BankConfiscateAndBurn(amountToken math.Int, address str
 	providerId, poolKind, isProviderPool := cache.CC.k.GetProviderPoolAddress(cache.CC.ctx, canonicalAddress)
 	if isProviderPool && poolKind == ProviderPoolKindCollateral {
 		providerCache := cache.CC.GetProvider(providerId)
-		if !providerCache.LoadProvider() {
+		protected := math.ZeroInt()
+		if providerCache.LoadProvider() {
+			provider := providerCache.GetProvider()
+			if provider.Rate.Denom == cache.GetBankDenom() {
+				protected = cache.CC.k.ProviderCollateralObligation(cache.CC.ctx, provider)
+			}
+		} else if _, recovering := cache.CC.k.GetProviderRecovery(cache.CC.ctx, providerId); !recovering {
 			return types.NewGuildBankConfiscationError(
 				cache.GetGuildId(), cache.GetBankDenom(), canonicalAddress, "provider_not_found",
 			)
-		}
-		provider := providerCache.GetProvider()
-
-		protected := math.ZeroInt()
-		if provider.Rate.Denom == cache.GetBankDenom() {
-			protected = cache.CC.k.ProviderCollateralObligation(cache.CC.ctx, provider)
 		}
 
 		held := cache.CC.k.bankKeeper.SpendableCoin(cache.CC.ctx, playerAcc, cache.GetBankDenom()).Amount

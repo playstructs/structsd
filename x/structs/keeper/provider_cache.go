@@ -15,6 +15,7 @@ type ProviderCache struct {
 
 	Changed bool
 	Deleted bool
+    Recovery *types.ProviderRecovery
 	Ready bool
 
 	ProviderLoaded  bool
@@ -29,6 +30,9 @@ func (cache *ProviderCache) Commit() {
         cache.CC.k.logger.Info("Updating Provider From Cache", "providerId", cache.ProviderId)
         if cache.Deleted {
             cache.CC.k.RemoveProvider(cache.CC.ctx, cache.ProviderId)
+            if cache.Recovery != nil {
+                cache.CC.k.SetProviderRecovery(cache.CC.ctx, *cache.Recovery)
+            }
         } else {
             cache.CC.k.SetProvider(cache.CC.ctx, cache.Provider)
         }
@@ -314,18 +318,18 @@ func (cache *ProviderCache) WithdrawBalanceAndCommit(destinationAddress string) 
 
     // Now handle the value available in the Earnings pool
     // Get Balance, bounded so that dust cannot make a withdrawal unaffordable.
-    earningsBalances, err := cache.CC.k.sweepableCoins(cache.CC.ctx, cache.GetEarningsPoolLocation(), cache.GetRate().Denom, "ualpha")
+    plan, err := cache.CC.k.planSweep(cache.CC.ctx, cache.GetEarningsPoolLocation(), cache.GetRate().Denom, nil)
     if err != nil {
         return err
     }
     // SendCoins does not enforce governance's per-denom send-enabled policy.
     // Check the complete payout, including non-rate assets donated to the pool.
     // An empty withdrawal remains a valid settlement-only operation.
-    if err := cache.CC.k.bankKeeper.IsSendEnabledCoins(cache.CC.ctx, earningsBalances...); err != nil {
+    if err := cache.CC.k.bankKeeper.IsSendEnabledCoins(cache.CC.ctx, plan.coins...); err != nil {
         return err
     }
     // Transfer
-    errSend := cache.CC.k.bankKeeper.SendCoins(cache.CC.ctx, cache.GetEarningsPoolLocation(), destinationAcc, earningsBalances)
+    errSend := cache.CC.k.paySweep(cache.CC.ctx, plan, cache.GetEarningsPoolLocation(), destinationAcc, "withdraw", cache.ID())
     if errSend != nil {
         return errSend
     }
@@ -351,10 +355,16 @@ func (cache *ProviderCache) Delete() (error) {
         }
     }
 
-    if err := cache.drainPoolsToOwner(); err != nil {
+    recovery := types.ProviderRecovery{ProviderId: cache.ID(), OwnerId: cache.GetOwnerId(), RateDenom: cache.GetRate().Denom}
+    incomplete, err := cache.CC.drainProviderPools(recovery, "delete")
+    if err != nil {
         return err
     }
-    cache.CC.k.RemoveProviderPoolAddresses(cache.CC.ctx, cache.GetProviderId())
+    if incomplete {
+        cache.Recovery = &recovery
+    } else {
+        cache.CC.k.RemoveProviderPoolAddresses(cache.CC.ctx, cache.ID())
+    }
 
     cache.CC.ClearGridAttribute(cache.CheckpointBlockAttributeId)
     cache.CC.ClearGridAttribute(cache.AgreementLoadAttributeId)
@@ -365,65 +375,6 @@ func (cache *ProviderCache) Delete() (error) {
     cache.Changed = true
     return nil
 }
-
-// drainPoolsToOwner empties the provider's collateral and earnings pools into
-// the owner's vault, for either a player or a guild.
-//
-// It runs only from Delete, after the loop above has settled every agreement, so
-// every consumer has already been made whole and what is left belongs to the
-// provider. It has to run there and nowhere else: both pool addresses are
-// derived from the provider id, and once the provider record is gone
-// WithdrawBalanceAndCommit can no longer load it to reach them, so anything left
-// behind is unreachable for good. There is normally something left — every
-// Checkpoint and every penalty payout truncates, and the remainder stays in the
-// collateral pool.
-//
-// The destination is resolved before any coins move, because a drain that failed
-// half way through would leave the rest stranded with no second attempt. It is
-// only demanded when there is something to send, so that an owner record that
-// cannot be paid does not make an already empty provider undeletable.
-func (cache *ProviderCache) drainPoolsToOwner() error {
-    collateralPool := cache.GetCollateralPoolLocation()
-    earningsPool := cache.GetEarningsPoolLocation()
-
-    // Bounded like every sweep. VoucherSendRestriction keeps stray vouchers
-    // out, so in practice the limit is never what decides what is left behind.
-    rate := cache.GetRate().Denom
-    collateral, err := cache.CC.k.sweepableCoins(cache.CC.ctx, collateralPool, rate, "ualpha")
-    if err != nil {
-        return err
-    }
-    earnings, err := cache.CC.k.sweepableCoins(cache.CC.ctx, earningsPool, rate, "ualpha")
-    if err != nil {
-        return err
-    }
-    if collateral.IsZero() && earnings.IsZero() {
-        return nil
-    }
-
-    // Deleting an offering must not bypass the withdrawal freeze by draining
-    // its pools. This is the owner's voluntary payout, after consumer reserves
-    // have been excluded; mandatory settlement uses its separate payment path.
-    payout := collateral.Add(earnings...)
-    if err := cache.CC.k.bankKeeper.IsSendEnabledCoins(cache.CC.ctx, payout...); err != nil {
-        return err
-    }
-
-    destinations, errParam := cache.CC.EnsureVaults(cache.GetOwnerId())
-    if errParam != nil {
-        return errParam
-    }
-
-    // Collateral first, so that whatever it still holds leaves with the earnings.
-    if !collateral.IsZero() {
-        if errSend := cache.CC.k.bankKeeper.SendCoins(cache.CC.ctx, collateralPool, earningsPool, collateral); errSend != nil {
-            return errSend
-        }
-    }
-
-    return cache.CC.k.bankKeeper.SendCoins(cache.CC.ctx, earningsPool, destinations[0], payout)
-}
-
 
 func (cache *ProviderCache) ResetCheckpointBlock() {
     uctx := sdk.UnwrapSDKContext(cache.CC.ctx)

@@ -17,6 +17,7 @@ const (
 // set is rejected by the StructsDecorator (deny-by-default).
 var KnownStructsMessages = map[string]bool{
 	"/structs.structs.MsgVaultIBCTransfer": true,
+	"/structs.structs.MsgProviderRecoverBalance": true,
 	"/structs.structs.MsgVaultSend": true,
 	"/structs.structs.MsgGuildUpdateRankPurchase": true,
 	"/structs.structs.MsgGuildRankPurchase": true,
@@ -126,6 +127,7 @@ var KnownStructsMessages = map[string]bool{
 // on handler-level enforcement.
 var PermissionMap = map[string]types.Permission{
 	"/structs.structs.MsgVaultIBCTransfer": types.PermTokenTransfer,
+	"/structs.structs.MsgProviderRecoverBalance": types.PermTokenTransfer,
 	"/structs.structs.MsgVaultSend": types.PermTokenTransfer,
 	"/structs.structs.MsgGuildUpdateRankPurchase": types.PermAdmin,
 	"/structs.structs.MsgGuildRankPurchase": types.PermTokenTransfer | types.PermGuildMembership,

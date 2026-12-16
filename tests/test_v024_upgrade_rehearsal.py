@@ -20,11 +20,15 @@ def fixture():
                planetAttributeList=rows([('10-2-2', 3)] + [(str(i) + '-2-1', 1) for i in range(12, 16)]))
     chain = 'structs-local-v024-rehearsal'
     before = dict(initial_height='100', chain_id=chain, app_state=dict(structs=old,
+        circuit=dict(account_permissions=[{'address': 'operator'}],
+                     disabled_type_urls=['/ibc.applications.transfer.v1.MsgTransfer', '/cosmos.gov.v1.MsgVote']),
         bank=dict(balances=[]), staking=dict(delegations=[], unbonding_delegations=[], redelegations=[])))
     header = dict(block_id=dict(hash='01' * 32),
                   block=dict(header=dict(height='100', time='2026-12-15T00:00:00Z', chain_id=chain)))
     after = copy.deepcopy(before)
     after['initial_height'] = '104'
+    after['app_state']['circuit'] = dict(account_permissions=[],
+                                       disabled_type_urls=['/ibc.applications.transfer.v1.MsgTransfer'])
     state, seeds = expected_state(before, header, data)
     after['app_state']['structs'] = state
     blocks = [dict(height=str(i), finalize_block_events=[]) for i in range(100, 104)]
@@ -51,6 +55,22 @@ class TestV24Rehearsal(unittest.TestCase):
         self.assertEqual(state['structAttributeList'][0]['value'], '3')
         self.assertEqual(state['structList'][2]['buildOpening']['startHeight'], '2')
         self.assertEqual(state['planetList'][0]['raidOpening']['startHeight'], '3')
+
+    def test_reject_legacy_operator_pauses_and_unearned_recovery(self):
+        for case in ('grant', 'pause', 'unpause', 'recovery'):
+            with self.subTest(case=case):
+                args = fixture()
+                state = args[1]['app_state']
+                if case == 'grant':
+                    state['circuit']['account_permissions'].append({'address': 'operator'})
+                elif case == 'pause':
+                    state['circuit']['disabled_type_urls'].append('/cosmos.gov.v1.MsgVote')
+                elif case == 'unpause':
+                    state['circuit']['disabled_type_urls'].clear()
+                else:
+                    state['structs']['providerRecoveries'].append({'providerId': '10-1'})
+                with self.assertRaises(ValueError):
+                    verify_transition(*args)
 
     def test_unexpected_changes(self):
         for key in ('gridList', 'structAttributeList', 'planetList', 'structList', 'planetAttributeList'):

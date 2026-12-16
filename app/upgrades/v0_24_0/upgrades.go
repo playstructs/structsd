@@ -9,6 +9,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 
+	"structs/app/ibcpolicy"
 	"structs/app/upgrades"
 	"structs/x/structs/types"
 )
@@ -24,6 +25,9 @@ func CreateUpgradeHandler(
 		cached, commit := sdk.UnwrapSDKContext(ctx).CacheContext()
 		vm, err := mm.RunMigrations(cached, configurator, fromVM)
 		if err != nil {
+			return nil, err
+		}
+		if err := ibcpolicy.MigrateCircuit(cached, keepers.CircuitKeeper); err != nil {
 			return nil, err
 		}
 		// The catalog is persisted. Price in-flight Command builds with

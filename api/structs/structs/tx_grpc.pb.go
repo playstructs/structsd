@@ -84,6 +84,7 @@ const (
 	Msg_PlayerUpdatePfpClientRenderAttributes_FullMethodName         = "/structs.structs.Msg/PlayerUpdatePfpClientRenderAttributes"
 	Msg_PlayerSend_FullMethodName                                    = "/structs.structs.Msg/PlayerSend"
 	Msg_ProviderCreate_FullMethodName                                = "/structs.structs.Msg/ProviderCreate"
+	Msg_ProviderRecoverBalance_FullMethodName                        = "/structs.structs.Msg/ProviderRecoverBalance"
 	Msg_ProviderWithdrawBalance_FullMethodName                       = "/structs.structs.Msg/ProviderWithdrawBalance"
 	Msg_ProviderUpdateCapacityMinimum_FullMethodName                 = "/structs.structs.Msg/ProviderUpdateCapacityMinimum"
 	Msg_ProviderUpdateCapacityMaximum_FullMethodName                 = "/structs.structs.Msg/ProviderUpdateCapacityMaximum"
@@ -197,6 +198,7 @@ type MsgClient interface {
 	PlayerUpdatePfpClientRenderAttributes(ctx context.Context, in *MsgPlayerUpdatePfpClientRenderAttributes, opts ...grpc.CallOption) (*MsgPlayerUpdateResponse, error)
 	PlayerSend(ctx context.Context, in *MsgPlayerSend, opts ...grpc.CallOption) (*MsgPlayerSendResponse, error)
 	ProviderCreate(ctx context.Context, in *MsgProviderCreate, opts ...grpc.CallOption) (*MsgProviderResponse, error)
+	ProviderRecoverBalance(ctx context.Context, in *MsgProviderRecoverBalance, opts ...grpc.CallOption) (*MsgProviderRecoverBalanceResponse, error)
 	ProviderWithdrawBalance(ctx context.Context, in *MsgProviderWithdrawBalance, opts ...grpc.CallOption) (*MsgProviderResponse, error)
 	ProviderUpdateCapacityMinimum(ctx context.Context, in *MsgProviderUpdateCapacityMinimum, opts ...grpc.CallOption) (*MsgProviderResponse, error)
 	ProviderUpdateCapacityMaximum(ctx context.Context, in *MsgProviderUpdateCapacityMaximum, opts ...grpc.CallOption) (*MsgProviderResponse, error)
@@ -895,6 +897,16 @@ func (c *msgClient) ProviderCreate(ctx context.Context, in *MsgProviderCreate, o
 	return out, nil
 }
 
+func (c *msgClient) ProviderRecoverBalance(ctx context.Context, in *MsgProviderRecoverBalance, opts ...grpc.CallOption) (*MsgProviderRecoverBalanceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MsgProviderRecoverBalanceResponse)
+	err := c.cc.Invoke(ctx, Msg_ProviderRecoverBalance_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *msgClient) ProviderWithdrawBalance(ctx context.Context, in *MsgProviderWithdrawBalance, opts ...grpc.CallOption) (*MsgProviderResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(MsgProviderResponse)
@@ -1348,6 +1360,7 @@ type MsgServer interface {
 	PlayerUpdatePfpClientRenderAttributes(context.Context, *MsgPlayerUpdatePfpClientRenderAttributes) (*MsgPlayerUpdateResponse, error)
 	PlayerSend(context.Context, *MsgPlayerSend) (*MsgPlayerSendResponse, error)
 	ProviderCreate(context.Context, *MsgProviderCreate) (*MsgProviderResponse, error)
+	ProviderRecoverBalance(context.Context, *MsgProviderRecoverBalance) (*MsgProviderRecoverBalanceResponse, error)
 	ProviderWithdrawBalance(context.Context, *MsgProviderWithdrawBalance) (*MsgProviderResponse, error)
 	ProviderUpdateCapacityMinimum(context.Context, *MsgProviderUpdateCapacityMinimum) (*MsgProviderResponse, error)
 	ProviderUpdateCapacityMaximum(context.Context, *MsgProviderUpdateCapacityMaximum) (*MsgProviderResponse, error)
@@ -1590,6 +1603,9 @@ func (UnimplementedMsgServer) PlayerSend(context.Context, *MsgPlayerSend) (*MsgP
 }
 func (UnimplementedMsgServer) ProviderCreate(context.Context, *MsgProviderCreate) (*MsgProviderResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ProviderCreate not implemented")
+}
+func (UnimplementedMsgServer) ProviderRecoverBalance(context.Context, *MsgProviderRecoverBalance) (*MsgProviderRecoverBalanceResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ProviderRecoverBalance not implemented")
 }
 func (UnimplementedMsgServer) ProviderWithdrawBalance(context.Context, *MsgProviderWithdrawBalance) (*MsgProviderResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ProviderWithdrawBalance not implemented")
@@ -2896,6 +2912,24 @@ func _Msg_ProviderCreate_Handler(srv interface{}, ctx context.Context, dec func(
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Msg_ProviderRecoverBalance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgProviderRecoverBalance)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).ProviderRecoverBalance(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Msg_ProviderRecoverBalance_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).ProviderRecoverBalance(ctx, req.(*MsgProviderRecoverBalance))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Msg_ProviderWithdrawBalance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(MsgProviderWithdrawBalance)
 	if err := dec(in); err != nil {
@@ -3846,6 +3880,10 @@ var Msg_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ProviderCreate",
 			Handler:    _Msg_ProviderCreate_Handler,
+		},
+		{
+			MethodName: "ProviderRecoverBalance",
+			Handler:    _Msg_ProviderRecoverBalance_Handler,
 		},
 		{
 			MethodName: "ProviderWithdrawBalance",

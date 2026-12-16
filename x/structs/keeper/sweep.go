@@ -6,58 +6,117 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/query"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+
+	"structs/x/structs/types"
 )
 
-// MaxSweepDenoms bounds how many denominations one sweep moves beyond those it
-// names. Anyone can send an address any number of IBC vouchers, so a sweep of
-// everything has a cost a stranger chooses, and past the free gas cap that is a
-// revocation or a payout somebody else can block.
+// MaxSweepDenoms bounds both caller-selected lookups and extra denominations
+// moved, independent of how much dust a third party has sent the account.
 const MaxSweepDenoms = 100
 
-// sweepableCoins returns what a bounded sweep of from should move: the named
-// denominations, then up to MaxSweepDenoms others. Balances are stored in denomination
-// order, which puts every "ibc/" voucher ahead of "ualpha" and "uguild.", so the
-// page is read in reverse. Otherwise worthless vouchers would fill the limit and
-// leave guild tokens behind.
-func (k Keeper) sweepableCoins(ctx context.Context, from sdk.AccAddress, first ...string) (sdk.Coins, error) {
-	seen := make(map[string]bool, len(first))
-	var held []sdk.Coin
-	for _, denom := range first {
-		// Legacy provider rates can name a denomination the bank panics on.
+type sweepPlan struct {
+	coins      sdk.Coins
+	incomplete bool
+}
+
+func validatePriorities(priority []string) error {
+	if len(priority) > MaxSweepDenoms {
+		return types.NewParameterValidationError("priorityDenoms", uint64(len(priority)), "too_many")
+	}
+	seen := make(map[string]bool, len(priority))
+	for i, denom := range priority {
+		if sdk.ValidateDenom(denom) != nil || seen[denom] {
+			return types.NewParameterValidationError("priorityDenoms", uint64(i), "invalid_or_duplicate")
+		}
+		seen[denom] = true
+	}
+	return nil
+}
+
+// planSweep always includes spendable Alpha and a provider's valid rate.
+// Priority selections count against the same budget as automatic selections.
+// Reverse bank order puts guild balances ahead of ibc/ vouchers. A single
+// lookahead beyond the maximum payout detects overflow without a second scan.
+func (k Keeper) planSweep(ctx context.Context, from sdk.AccAddress, rate string, priority []string) (sweepPlan, error) {
+	var plan sweepPlan
+	if err := validatePriorities(priority); err != nil {
+		return plan, err
+	}
+	locked := k.bankKeeper.LockedCoins(ctx, from)
+	seen := make(map[string]bool)
+	remaining := MaxSweepDenoms
+	add := func(coin sdk.Coin, mandatory bool) {
+		if seen[coin.Denom] {
+			return
+		}
+		seen[coin.Denom] = true
+		lock := locked.AmountOf(coin.Denom)
+		if lock.IsPositive() && coin.Amount.IsPositive() {
+			// A locked balance is still held. In particular, never discard
+			// the last recovery record for a vesting pool at import.
+			plan.incomplete = true
+		}
+		if !coin.Amount.GT(lock) {
+			return
+		}
+		if !mandatory {
+			if remaining == 0 {
+				plan.incomplete = true
+				return
+			}
+			remaining--
+		}
+		plan.coins = append(plan.coins, coin.SubAmount(lock))
+	}
+	for _, denom := range []string{"ualpha", rate} {
+		// A malformed legacy rate must never reach bank.GetBalance.
 		if !seen[denom] && sdk.ValidateDenom(denom) == nil {
-			seen[denom] = true
-			held = append(held, k.bankKeeper.GetBalance(ctx, from, denom))
+			add(k.bankKeeper.GetBalance(ctx, from, denom), true)
+		}
+	}
+	for _, denom := range priority {
+		if !seen[denom] {
+			add(k.bankKeeper.GetBalance(ctx, from, denom), false)
 		}
 	}
 	page, err := k.bankKeeper.AllBalances(ctx, &banktypes.QueryAllBalancesRequest{
-		Address: from.String(), Pagination: &query.PageRequest{Limit: MaxSweepDenoms, Reverse: true},
+		Address: from.String(), Pagination: &query.PageRequest{Limit: MaxSweepDenoms + 3, Reverse: true},
 	})
 	if err != nil {
-		return nil, err
+		return sweepPlan{}, err
 	}
 	for _, coin := range page.Balances {
-		if !seen[coin.Denom] {
-			held = append(held, coin)
-		}
+		add(coin, false)
 	}
-
-	// Vesting can lock more than the account still holds, so compare first.
-	locked := k.bankKeeper.LockedCoins(ctx, from)
-	var coins sdk.Coins
-	for _, coin := range held {
-		if lock := locked.AmountOf(coin.Denom); coin.Amount.GT(lock) {
-			coins = append(coins, coin.SubAmount(lock))
-		}
+	// Locked balances can consume the page. Report unexamined balances
+	// conservatively instead of scanning farther at someone else's expense.
+	if page.Pagination != nil && len(page.Pagination.NextKey) != 0 {
+		plan.incomplete = true
 	}
-	return coins.Sort(), nil
+	plan.coins = plan.coins.Sort()
+	return plan, nil
 }
 
-// sweepAddress moves a player address's Alpha and up to MaxSweepDenoms other
-// balances to its vault. Whatever is left stays where it was, under the same key.
-func (k Keeper) sweepAddress(ctx context.Context, from, vault sdk.AccAddress) error {
-	coins, err := k.sweepableCoins(ctx, from, "ualpha")
+func (k Keeper) paySweep(ctx context.Context, plan sweepPlan, from, to sdk.AccAddress, operation, providerID string) error {
+	// Preserve the bank transfer event on an empty settlement-only
+	// withdrawal or address sweep. Do not pay an empty recovery pool.
+	if providerID == "" || operation == "withdraw" || !plan.coins.IsZero() {
+		if err := k.bankKeeper.SendCoins(ctx, from, to, plan.coins); err != nil {
+			return err
+		}
+	}
+	if plan.incomplete {
+		return sdk.UnwrapSDKContext(ctx).EventManager().EmitTypedEvent(&types.EventSweepIncomplete{
+			Operation: operation, Source: from.String(), Destination: to.String(), ProviderId: providerID,
+		})
+	}
+	return nil
+}
+
+func (k Keeper) sweepAddress(ctx context.Context, from, vault sdk.AccAddress, operation string, priority []string) error {
+	plan, err := k.planSweep(ctx, from, "", priority)
 	if err != nil {
 		return err
 	}
-	return k.bankKeeper.SendCoins(ctx, from, vault, coins)
+	return k.paySweep(ctx, plan, from, vault, operation, "")
 }

@@ -18,32 +18,20 @@ import (
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 	"github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
-	transfer "github.com/cosmos/ibc-go/v10/modules/apps/transfer/types"
-	ibcclient "github.com/cosmos/ibc-go/v10/modules/core/02-client/types"
-	channel "github.com/cosmos/ibc-go/v10/modules/core/04-channel/types"
+
+	"structs/app/ibcpolicy"
 )
 
 // MinimumUpgradeLeadBlocks must still remain at the block that passes the
 // proposal. It is a consensus rule, independent of block speed and node config.
 const MinimumUpgradeLeadBlocks int64 = 100_000
 
-// pausableMessages are the only messages a vote may stop. Together they halt new
-// IBC transfers in both directions. Nobody can stop anything without a vote: the
-// circuit module's own operators are appointed by a message this policy denies. Acknowledgements,
-// timeouts and client updates are deliberately absent: a pause that blocked them
-// would strand packets in flight instead of refunding them. Vault transfers check
-// MsgTransfer too, so they need no entry of their own.
-var pausableMessages = map[string]bool{
-	sdk.MsgTypeURL(&transfer.MsgTransfer{}):  true,
-	sdk.MsgTypeURL(&channel.MsgRecvPacket{}): true,
-}
-
 func checkPausable(urls []string) error {
 	if len(urls) == 0 {
 		return govtypes.ErrInvalidProposalMsg.Wrap("name the IBC messages to pause or resume")
 	}
 	for _, url := range urls {
-		if !pausableMessages[url] {
+		if !ibcpolicy.Pausable(url) {
 			return govtypes.ErrInvalidProposalMsg.Wrapf("%s cannot be paused", url)
 		}
 	}
@@ -83,10 +71,6 @@ func (r GovernanceRouter) checkProposalAction(ctx sdk.Context, msg sdk.Msg) erro
 		return nil
 	case *upgradetypes.MsgCancelUpgrade:
 		return nil
-	case *ibcclient.MsgRecoverClient:
-		// ibc-go requires a stopped subject, an active substitute and matching
-		// parameters when the proposal executes.
-		return m.ValidateBasic()
 	case *circuittypes.MsgTripCircuitBreaker:
 		return checkPausable(m.MsgTypeUrls)
 	case *circuittypes.MsgResetCircuitBreaker:
@@ -98,7 +82,7 @@ func (r GovernanceRouter) checkProposalAction(ctx sdk.Context, msg sdk.Msg) erro
 			}
 		}
 	}
-	return govtypes.ErrInvalidProposalMsg.Wrap("only signaling, software upgrades, IBC client recovery and IBC pause controls are permitted")
+	return govtypes.ErrInvalidProposalMsg.Wrap("only signaling, software upgrades and IBC pause controls are permitted")
 }
 
 // GovernanceRouter also checks proposals already in the queue when a node

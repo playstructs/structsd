@@ -73,8 +73,8 @@ func TestSignedProviderDeletionSettlesConsumersBeforeOwner(t *testing.T) {
 					require.True(t, found)
 					allocations[claimID] = a.AllocationId
 				}
-				fundRedelegationAccount(t, bApp, ctx, collateral, sdk.NewCoins(sdk.NewInt64Coin("ualpha", 11), sdk.NewInt64Coin("ubonus", 3)))
-				fundRedelegationAccount(t, bApp, ctx, earnings, sdk.NewCoins(sdk.NewInt64Coin("ualpha", 7), sdk.NewInt64Coin("ubonus", 5)))
+				fundLegacyPool(t, bApp, ctx, collateral, sdk.NewCoins(sdk.NewInt64Coin("ualpha", 11), sdk.NewInt64Coin("ubonus", 3)))
+				fundLegacyPool(t, bApp, ctx, earnings, sdk.NewCoins(sdk.NewInt64Coin("ualpha", 7), sdk.NewInt64Coin("ubonus", 5)))
 				_, associated := k.GetVaultOwner(ctx, vault)
 				require.False(t, associated)
 				if scenario == "send_disabled" {
@@ -206,6 +206,58 @@ func TestSignedProviderDeletionSettlesConsumersBeforeOwner(t *testing.T) {
 					require.NotContains(t, []string{"transfer", "coin_spent", "coin_received", "structs.structs.EventDelete"}, event.Type)
 				}
 			})
+		}
+	}
+}
+
+// Exercise both free messages through the actual ante and transaction cache.
+// The second recovery in a batch has no record and must roll back the first.
+func TestSignedProviderRecoveryAtomicity(t *testing.T) {
+	for _, replay := range []bool{false, true} {
+		a, ctx, id, _, _ := setupFundedAgreements(t, 0)
+		k := a.StructsKeeper
+		p, ok := k.GetProvider(ctx, id)
+		require.True(t, ok)
+		key := secp256k1.GenPrivKey()
+		addr := sdk.AccAddress(key.PubKey().Address())
+		require.NoError(t, k.SetPlayerIndexForAddress(ctx, addr.String(), k.NewCurrentContext(ctx).GetPlayer(p.Owner).GetIndex()))
+		k.SetPermissionsByBytes(ctx, keeperlib.GetAddressPermissionIDBytes(addr.String()), types.PermDelete|types.PermTokenTransfer)
+		coins := junkVouchers(keeperlib.MaxSweepDenoms + 1)
+		pool := keeperlib.GetProviderEarningsPoolLocation(id)
+		fundLegacyPool(t, a, ctx, pool, coins)
+		vault, err := types.VaultAddress(p.Owner)
+		require.NoError(t, err)
+		signer := a.AccountKeeper.GetAccount(ctx, addr)
+		cfg := authtx.NewTxConfig(a.AppCodec(), authtx.DefaultSignModes)
+		recoverMsg := &types.MsgProviderRecoverBalance{Creator: addr.String(), ProviderId: id}
+		msgs := []sdk.Msg{&types.MsgProviderDelete{Creator: addr.String(), ProviderId: id}, recoverMsg}
+		if replay {
+			msgs = append(msgs, recoverMsg)
+		}
+		tx, err := simtestutil.GenSignedMockTx(rand.New(rand.NewSource(1)), cfg, msgs, nil, ante.DefaultFreeGasCap, jailGateChainID, []uint64{signer.GetAccountNumber()}, []uint64{signer.GetSequence()}, key)
+		require.NoError(t, err)
+		wire, err := cfg.TxEncoder()(tx)
+		require.NoError(t, err)
+		block, err := a.FinalizeBlock(&abci.RequestFinalizeBlock{Height: 1, Time: ctx.BlockTime(), Txs: [][]byte{wire}})
+		require.NoError(t, err)
+		require.Len(t, block.TxResults, 1)
+		result := block.TxResults[0]
+		current := a.NewContext(false).WithBlockTime(ctx.BlockTime())
+		_, live := k.GetProvider(current, id)
+		_, pending := k.GetProviderRecovery(current, id)
+		_, _, indexed := k.GetProviderPoolAddress(current, pool.String())
+		require.False(t, pending)
+		if replay {
+			require.NotZero(t, result.Code)
+			require.Contains(t, result.Log, "message index: 2")
+			require.True(t, live && indexed)
+			require.Equal(t, coins, a.BankKeeper.GetAllBalances(current, pool))
+			require.Empty(t, a.BankKeeper.GetAllBalances(current, vault))
+		} else {
+			require.Zero(t, result.Code, result.Log)
+			require.False(t, live || indexed)
+			require.Equal(t, coins, a.BankKeeper.GetAllBalances(current, vault))
+			require.Empty(t, a.BankKeeper.GetAllBalances(current, pool))
 		}
 	}
 }

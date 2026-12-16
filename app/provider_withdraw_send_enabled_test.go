@@ -39,7 +39,7 @@ func TestProviderWithdrawalHonorsSendEnabled(t *testing.T) {
 					}
 					earnings := keeperlib.GetProviderEarningsPoolLocation(providerID)
 					coins := sdk.NewCoins(sdk.NewInt64Coin("ualpha", 7), sdk.NewInt64Coin("ufrozen", 5))
-					fundRedelegationAccount(t, bApp, ctx, earnings, coins)
+					fundLegacyPool(t, bApp, ctx, earnings, coins)
 					vault, err := types.VaultAddress(provider.Owner)
 					require.NoError(t, err)
 					recipient := vault
