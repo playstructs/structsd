@@ -45,17 +45,11 @@ func (provider *Provider) SetCapacityRange(minimum uint64, maximum uint64) error
         return NewParameterValidationError("capacity_minimum", minimum, "exceeds_maximum").WithRange(0, maximum)
     }
 
-    if minimum == 0 {
-        provider.CapacityMinimum = 1
-    } else {
-        provider.CapacityMinimum = minimum
+    minimum, maximum = max(1, minimum), max(1, maximum)
+    if err := provider.validatePricingRange(minimum, maximum); err != nil {
+        return err
     }
-
-    if maximum == 0 {
-        provider.CapacityMaximum = 1
-    } else {
-        provider.CapacityMaximum = maximum
-    }
+    provider.CapacityMinimum, provider.CapacityMaximum = minimum, maximum
 
     return nil
 }
@@ -65,11 +59,11 @@ func (provider *Provider) SetCapacityMaximum(maximum uint64) error {
         return NewParameterValidationError("capacity_maximum", maximum, "below_minimum").WithRange(provider.CapacityMinimum, 0)
     }
 
-    if maximum == 0 {
-        provider.CapacityMaximum = 1
-    } else {
-        provider.CapacityMaximum = maximum
+    maximum = max(1, maximum)
+    if err := provider.validatePricingRange(provider.CapacityMinimum, maximum); err != nil {
+        return err
     }
+    provider.CapacityMaximum = maximum
 
     return nil
 }
@@ -79,11 +73,11 @@ func (provider *Provider) SetCapacityMinimum(minimum uint64) error {
         return NewParameterValidationError("capacity_minimum", minimum, "exceeds_maximum").WithRange(0, provider.CapacityMaximum)
     }
 
-    if minimum == 0 {
-        provider.CapacityMinimum = 1
-    } else {
-        provider.CapacityMinimum = minimum
+    minimum = max(1, minimum)
+    if err := provider.validatePricingRange(minimum, provider.CapacityMaximum); err != nil {
+        return err
     }
+    provider.CapacityMinimum = minimum
 
     return nil
 }

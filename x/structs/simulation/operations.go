@@ -1364,10 +1364,12 @@ func SimulateMsgAgreementOpen(
 		durationMax := providerCache.GetDurationMaximum()
 
 		// Random capacity and duration within provider's constraints
-		capacity := capacityMin
-		if capacityMax > capacityMin {
-			capacity = capacityMin + uint64(r.Int63n(int64(capacityMax-capacityMin)+1))
+		unit := provider.PricingUnit()
+		first, last := (max(1, capacityMin)-1)/unit+1, capacityMax/unit
+		if first > last {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementOpen{}), "no whole increment"), nil, nil
 		}
+		capacity := (first + r.Uint64()%(last-first+1)) * unit
 
 		duration := durationMin
 		if durationMax > durationMin {
@@ -1375,11 +1377,10 @@ func SimulateMsgAgreementOpen(
 		}
 
 		// Check if player can afford the collateral
-		rate := providerCache.GetRate()
-		durationInt := math.NewIntFromUint64(duration)
-		capacityInt := math.NewIntFromUint64(capacity)
-		collateralAmount := durationInt.Mul(capacityInt).Mul(rate.Amount)
-		collateralCoin := sdk.NewCoin(rate.Denom, collateralAmount)
+		collateralCoin, err := providerCache.GetProvider().Quote(capacity, duration)
+		if err != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementOpen{}), err.Error()), nil, nil
+		}
 
 		sourceAcc, errParam := sdk.AccAddressFromBech32(simAccount.Address.String())
 		if errParam != nil {
@@ -1503,13 +1504,12 @@ func SimulateMsgAgreementCapacityIncrease(
 		agreementCache := cc.GetAgreement(agreement.Id)
 		provider := agreementCache.GetProvider()
 
-		capacityIncrease := uint64(r.Int63n(100) + 1)
-		if agreement.Capacity+capacityIncrease > provider.GetCapacityMaximum() {
-			capacityIncrease = provider.GetCapacityMaximum() - agreement.Capacity
-			if capacityIncrease == 0 {
-				return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementCapacityIncrease{}), "at max capacity"), nil, nil
-			}
+		unit := provider.GetProvider().PricingUnit()
+		maxIncrease := (provider.GetCapacityMaximum() - agreement.Capacity) / unit
+		if maxIncrease == 0 {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementCapacityIncrease{}), "at max capacity"), nil, nil
 		}
+		capacityIncrease := (1 + r.Uint64()%min(100, maxIncrease)) * unit
 
 		msg := &types.MsgAgreementCapacityIncrease{
 			Creator:          simAccount.Address.String(),
@@ -1568,12 +1568,13 @@ func SimulateMsgAgreementCapacityDecrease(
 		agreementCache := cc.GetAgreement(agreement.Id)
 		provider := agreementCache.GetProvider()
 
-		maxDecrease := agreement.Capacity - provider.GetCapacityMinimum()
+		unit := provider.GetProvider().PricingUnit()
+		maxDecrease := (agreement.Capacity - provider.GetCapacityMinimum()) / unit
 		if maxDecrease == 0 {
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementCapacityDecrease{}), "at min capacity"), nil, nil
 		}
 
-		capacityDecrease := uint64(r.Int63n(int64(maxDecrease)) + 1)
+		capacityDecrease := (1 + r.Uint64()%maxDecrease) * unit
 
 		msg := &types.MsgAgreementCapacityDecrease{
 			Creator:          simAccount.Address.String(),
@@ -1631,11 +1632,10 @@ func SimulateMsgAgreementDurationIncrease(
 
 		durationIncrease := uint64(r.Int63n(50) + 1)
 
-		rate := provider.GetRate()
-		durationInt := math.NewIntFromUint64(durationIncrease)
-		capacityInt := math.NewIntFromUint64(agreement.Capacity)
-		collateralAmount := durationInt.Mul(capacityInt).Mul(rate.Amount)
-		collateralCoin := sdk.NewCoin(rate.Denom, collateralAmount)
+		collateralCoin, err := provider.GetProvider().Quote(agreement.Capacity, durationIncrease)
+		if err != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementDurationIncrease{}), err.Error()), nil, nil
+		}
 
 		sourceAcc, errParam := sdk.AccAddressFromBech32(simAccount.Address.String())
 		if errParam != nil {

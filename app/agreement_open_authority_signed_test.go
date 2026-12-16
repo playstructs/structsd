@@ -22,7 +22,7 @@ import (
 // balances and ordinary collateral settlement, including rollback after a first open.
 func TestSignedAgreementOpenSeparatesMarketAndTreasuryAuthority(t *testing.T) {
 	for _, guildOwned := range []bool{false, true} {
-		for _, scenario := range []string{"owner_open", "delegate_open", "market_only", "treasury_only", "both_grants", "no_transfer_bit", "no_provider_bit", "closed_market", "unknown_policy", "missing_owner", "later_failure", "insufficient_funds"} {
+		for _, scenario := range []string{"owner_open", "whole_increment", "partial_increment", "delegate_open", "market_only", "treasury_only", "both_grants", "no_transfer_bit", "no_provider_bit", "closed_market", "unknown_policy", "missing_owner", "later_failure", "insufficient_funds"} {
 			t.Run(fmt.Sprintf("guild=%t/%s", guildOwned, scenario), func(t *testing.T) {
 				bApp, ctx, providerID, _, _ := setupFundedAgreements(t, 0)
 				ownerKey, delegateKey := secp256k1.GenPrivKey(), secp256k1.GenPrivKey()
@@ -40,6 +40,9 @@ func TestSignedAgreementOpenSeparatesMarketAndTreasuryAuthority(t *testing.T) {
 				vault, err := types.VaultAddress(ownerID)
 				require.NoError(t, err)
 				initial := int64(2100) // capacity 10 * duration 70 * rate 3
+				if scenario == "whole_increment" {
+					initial = 420 // two 5 mW increments at 3 ualpha for 70 blocks
+				}
 				if scenario == "insufficient_funds" {
 					initial--
 				}
@@ -55,6 +58,10 @@ func TestSignedAgreementOpenSeparatesMarketAndTreasuryAuthority(t *testing.T) {
 				provider, found := bApp.StructsKeeper.GetProvider(ctx, providerID)
 				require.True(t, found)
 				switch scenario {
+				case "whole_increment":
+					provider.RateCapacity = 5
+				case "partial_increment":
+					provider.RateCapacity, wantError = 4, "not_rate_capacity_multiple"
 				case "delegate_open":
 					key, address = delegateKey, delegateAddress
 					bApp.StructsKeeper.SetPermissionsByBytes(ctx, keeperlib.GetObjectPermissionIDBytes(ownerID, delegate.Id), types.PermTokenTransfer)
@@ -145,7 +152,7 @@ func TestSignedAgreementOpenSeparatesMarketAndTreasuryAuthority(t *testing.T) {
 					require.True(t, associated)
 					require.Equal(t, ownerID, associatedOwner)
 					require.True(t, bApp.BankKeeper.GetBalance(current, vault, "ualpha").IsZero())
-					require.Equal(t, "2100", bApp.BankKeeper.GetBalance(current, pool, "ualpha").Amount.String())
+					require.Equal(t, initial, bApp.BankKeeper.GetBalance(current, pool, "ualpha").Amount.Int64())
 					cc := bApp.StructsKeeper.NewCurrentContext(current)
 					agreement, exists := bApp.StructsKeeper.GetAgreement(current, ids[0])
 					require.True(t, exists)
@@ -176,7 +183,7 @@ func TestSignedAgreementOpenSeparatesMarketAndTreasuryAuthority(t *testing.T) {
 							}
 							require.Equal(t, vault.String(), attributes["sender"])
 							require.Equal(t, pool.String(), attributes["recipient"])
-							require.Equal(t, "2100ualpha", attributes["amount"])
+							require.Equal(t, fmt.Sprintf("%dualpha", initial), attributes["amount"])
 							transfers++
 						}
 					}

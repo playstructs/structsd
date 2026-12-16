@@ -20,6 +20,7 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
     if err := genState.Params.ValidateReactorParams(); err != nil { panic(err) }
 	if err := genState.ValidatePermissionCleanupQueue(); err != nil { panic(err) }
 	if err := genState.ValidateGeneratorPowerQueue(); err != nil { panic(err) }
+	if err := genState.ValidateProviderPricing(); err != nil { panic(err) }
 	if err := genState.ValidateVaultOwners(); err != nil { panic(err) }
 	infusionOwners := map[string]string{}
 	for _, address := range genState.AddressList {

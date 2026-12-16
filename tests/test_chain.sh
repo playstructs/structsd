@@ -6786,6 +6786,7 @@ if [ -n "${PROVIDER_ID}" ]; then
     PROV_RATE_DENOM=$(jqr "${PROV_JSON}" '.Provider.rate.denom' '')
     assert_eq "Provider rate amount" "1" "${PROV_RATE_AMOUNT}"
     assert_eq "Provider rate denom" "ualpha" "${PROV_RATE_DENOM}"
+    assert_eq "Omitted rate capacity defaults to one mW" 1 "$(echo "${PROV_JSON}" | jq -er '.Provider.rateCapacity')"
     info "Provider created: rate=${PROV_RATE_AMOUNT}${PROV_RATE_DENOM}"
 
     # ─── provider-update-access-policy ───
@@ -7493,6 +7494,53 @@ PENDING_BALANCES=$(jq -cn --arg guild "${PENDING_GUILD_VAULT}" --arg personal "$
 PENDING_VERIFIED=$(printf '%s' "${PENDING_BALANCES}" | python3 "${GENERATOR_TEST_DIR}/provider_lifecycle_accounting.py" verify "${PENDING_STATE}")
 assert_eq "Pending withdrawal/deletion pays exact consumer and guild totals" true "$(printf '%s' "${PENDING_VERIFIED}" | jq -r '.verified')"
 # ─── pending provider lifecycle complete ───
+
+# ─── fixed capacity pricing ───
+section "PHASE 16d: Whole provider pricing increments"
+
+# Use the station just released by 16c. Price two 1,000 mW increments at
+# 3 ualpha each per block, with no cancellation penalties or other contracts.
+run_tx_expect_reject_matching "Refuse a provider with no purchasable increment" 'no_whole_increment_in_range' \
+    tx structs provider-create "${SUBSTATION_ID}" 3ualpha open-market 0 0 1001 1999 1 5000 --rate-capacity 1000 --from alice
+run_tx "Create provider offering 1000 mW per 3 ualpha per block" \
+    tx structs provider-create "${SUBSTATION_ID}" 3ualpha open-market 0 0 1 5000 1 5000 --rate-capacity 1000 --from alice
+UNIT_PROVIDER=$(get_created_provider_id "${PLAYER_1_ID}" "${SUBSTATION_ID}")
+UNIT_OFFER=$(query query structs provider "${UNIT_PROVIDER}")
+assert_eq "Provider publishes immutable pricing increment" "1000" "$(echo "${UNIT_OFFER}" | jq -er '.Provider.rateCapacity')"
+UNIT_POOL=$(query query structs provider-collateral-address "${UNIT_PROVIDER}" | jq -er '.internalAddressAssociation[0].address')
+UNIT_EARN=$(query query structs provider-earnings-address "${UNIT_PROVIDER}" | jq -er '.internalAddressAssociation[0].address')
+run_tx_expect_reject_matching "Refuse a maximum below one pricing increment" 'no_whole_increment_in_range' \
+    tx structs provider-update-capacity-maximum "${UNIT_PROVIDER}" 999 --from alice
+fund_vault_alpha "${PLAYER_2_ID}" 6060
+UNIT_BEFORE=$(get_balance "${PLAYER_2_VAULT}" ualpha)
+run_tx_expect_reject_matching "Refuse partial increments even when total cost would be integral" 'not_rate_capacity_multiple' \
+    tx structs agreement-open "${UNIT_PROVIDER}" 1000 1500 --from player_2
+assert_eq "Rejected open preserves vault" "${UNIT_BEFORE}" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
+run_tx "Open two pricing increments for 1000 blocks" \
+    tx structs agreement-open "${UNIT_PROVIDER}" 1000 2000 --from player_2
+UNIT_RECORD=$(get_opened_agreement_record "${UNIT_PROVIDER}" "${PLAYER_2_ID}" 2000)
+UNIT_AGREEMENT=$(echo "${UNIT_RECORD}" | jq -er '.id')
+UNIT_START=$(echo "${UNIT_RECORD}" | jq -er '.startBlock')
+assert_eq "Two increments reserve exactly 6000 ualpha" 6000 "$(get_balance "${UNIT_POOL}" ualpha)"
+assert_eq "Physical load remains in milliwatts" 2000 "$(query query structs provider "${UNIT_PROVIDER}" | jq -er '.gridAttributes.load')"
+run_tx_expect_reject_matching "Refuse a partial capacity increase" 'not_rate_capacity_multiple' \
+    tx structs agreement-capacity-increase "${UNIT_AGREEMENT}" 1 --from player_2
+run_tx_expect_reject_matching "Refuse a partial capacity decrease" 'not_rate_capacity_multiple' \
+    tx structs agreement-capacity-decrease "${UNIT_AGREEMENT}" 1 --from player_2
+run_tx "Extend two pricing increments by ten blocks" \
+    tx structs agreement-duration-increase "${UNIT_AGREEMENT}" 10 --from player_2
+assert_eq "Extension debits an additional 60 ualpha" "$((UNIT_BEFORE - 6060))" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
+assert_eq "Rejected resizes preserve physical capacity" 2000 "$(query query structs agreement "${UNIT_AGREEMENT}" | jq -er '.Agreement.capacity')"
+run_tx "Close whole-increment contract" tx structs agreement-close "${UNIT_AGREEMENT}" --from player_2
+UNIT_HASH=$(_tx_json "${LAST_TX_OUTPUT}" | jq -er '.txhash | select(test("^[0-9A-Fa-f]{64}$"))')
+UNIT_END=$(query query tx "${UNIT_HASH}" | jq -er --arg hash "${UNIT_HASH}" 'select((.code == 0 or .code == "0") and (.txhash | ascii_upcase) == ($hash | ascii_upcase)) | .height | select(test("^[0-9]+$"))')
+UNIT_COST=$(( (UNIT_END - UNIT_START) * 6 ))
+assert_eq "Consumer pays only for elapsed service" "$((UNIT_BEFORE - UNIT_COST))" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
+assert_eq "Checkpoint credits exactly six ualpha per served block" "${UNIT_COST}" "$(get_balance "${UNIT_EARN}" ualpha)"
+assert_eq "Closing releases all remaining collateral" 0 "$(get_balance "${UNIT_POOL}" ualpha)"
+run_tx "Delete whole-increment provider" tx structs provider-delete "${UNIT_PROVIDER}" --from alice
+assert_object_missing "Whole-increment provider deleted" provider "${UNIT_PROVIDER}"
+# ─── fixed capacity pricing complete ───
 
 fi # phase 16
 

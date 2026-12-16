@@ -21,7 +21,7 @@ import (
 
 func TestSignedProviderCreationAuthorityAndValidation(t *testing.T) {
 	for _, guildOwned := range []bool{false, true} {
-		for _, scenario := range []string{"direct", "station_only", "owner_only", "station_owner", "guild_owner", "station_rank", "station_demoted", "station_departed", "guild_rank", "guild_demoted", "guild_departed", "key_ceiling", "missing_station", "wrong_station_kind", "missing_owner", "wrong_owner_kind", "player_gift", "zero_rate", "negative_rate", "invalid_denom", "empty_denom", "invalid_policy", "invalid_capacity", "invalid_duration", "invalid_penalty", "later_failure"} {
+		for _, scenario := range []string{"direct", "station_only", "owner_only", "station_owner", "guild_owner", "station_rank", "station_demoted", "station_departed", "guild_rank", "guild_demoted", "guild_departed", "key_ceiling", "missing_station", "wrong_station_kind", "missing_owner", "wrong_owner_kind", "player_gift", "zero_rate", "whole_increment", "oversized_increment", "empty_increment_range", "negative_rate", "invalid_denom", "empty_denom", "invalid_policy", "invalid_capacity", "invalid_duration", "invalid_penalty", "later_failure"} {
 			if strings.HasPrefix(scenario, "guild_") && !guildOwned || scenario == "player_gift" && guildOwned {
 				continue
 			}
@@ -105,6 +105,12 @@ func TestSignedProviderCreationAuthorityAndValidation(t *testing.T) {
 					message.SubstationId, success = actor.Id, false
 				case "zero_rate":
 					message.Rate.Amount = math.ZeroInt()
+				case "whole_increment":
+					message.RateCapacity = 25
+				case "oversized_increment":
+					message.RateCapacity, success = 101, false
+				case "empty_increment_range":
+					message.RateCapacity, message.CapacityMinimum, success = 60, 61, false
 				case "negative_rate":
 					message.Rate.Amount, success = math.NewInt(-1), false
 				case "invalid_denom":
@@ -151,7 +157,7 @@ func TestSignedProviderCreationAuthorityAndValidation(t *testing.T) {
 					require.Zero(t, result.Code, result.Log)
 					require.Len(t, providers, 1)
 					expected := types.Provider{Id: providerID, Index: beforeCount, Owner: expectedOwner, Creator: address.String(), SubstationId: station.Id,
-						Rate: message.Rate, AccessPolicy: message.AccessPolicy, CapacityMinimum: 1, CapacityMaximum: 100, DurationMinimum: 2, DurationMaximum: 200,
+						Rate: message.Rate, RateCapacity: max(1, message.RateCapacity), AccessPolicy: message.AccessPolicy, CapacityMinimum: 1, CapacityMaximum: 100, DurationMinimum: 2, DurationMaximum: 200,
 						ProviderCancellationPenalty: message.ProviderCancellationPenalty, ConsumerCancellationPenalty: message.ConsumerCancellationPenalty}
 					require.Equal(t, expected, providers[0])
 					require.Equal(t, beforeCount+1, k.GetProviderCount(current))

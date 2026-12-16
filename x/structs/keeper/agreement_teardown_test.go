@@ -131,8 +131,12 @@ func (f *teardownFixture) agreementLoad() uint64 {
 func (f *teardownFixture) openAgreement(t *testing.T, capacity uint64, duration uint64) (types.Agreement, math.Int) {
 	t.Helper()
 
-	collateral := math.NewIntFromUint64(capacity).Mul(math.NewIntFromUint64(duration)).Mul(f.provider.Rate.Amount)
-	f.fund(t, f.consumerAcc, collateral.Int64())
+	unit := max(1, f.provider.RateCapacity)
+	require.Zero(t, capacity%unit)
+	collateral := math.NewIntFromUint64(capacity/unit).Mul(math.NewIntFromUint64(duration)).Mul(f.provider.Rate.Amount)
+	if collateral.IsPositive() {
+		f.fund(t, f.consumerAcc, collateral.Int64())
+	}
 
 	before := f.k.GetAllAgreementIdByProviderIndex(f.ctx, f.provider.Id)
 

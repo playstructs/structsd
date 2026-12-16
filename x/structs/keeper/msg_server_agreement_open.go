@@ -4,7 +4,6 @@ import (
 	"context"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"structs/x/structs/types"
-    "cosmossdk.io/math"
 )
 
 /*
@@ -86,12 +85,10 @@ func (k msgServer) AgreementOpen(goCtx context.Context, msg *types.MsgAgreementO
         return emptyResponse, types.NewParameterValidationError("duration", msg.Duration, "expiration_height_full").WithRange(0, types.AgreementExpirationBucketCap)
     }
 
-    // Does the activePlayer have enough for the collateral
-    duration := math.NewIntFromUint64(msg.Duration)
-    capacity := math.NewIntFromUint64(msg.Capacity)
-    collateralAmount := duration.Mul(capacity).Mul(provider.GetRate().Amount)
-    //balanceError := activePlayer.CanAffordAgreement(collateralAmount, provider.GetRate().Denom)
-    collateralAmountCoin := sdk.NewCoin(provider.GetRate().Denom, collateralAmount)
+    collateralAmountCoin, priceErr := provider.GetProvider().Quote(msg.Capacity, msg.Duration)
+    if priceErr != nil {
+        return emptyResponse, priceErr
+    }
     collateralAmountCoins := sdk.NewCoins(collateralAmountCoin)
     sources, errParam := cc.EnsureVaults(owner.ID())
     if errParam != nil {

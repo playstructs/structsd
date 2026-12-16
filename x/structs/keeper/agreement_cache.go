@@ -291,11 +291,11 @@ func (cache *AgreementCache) GetDurationRemainingDec() math.LegacyDec {
 }
 
 func (cache *AgreementCache) GetOriginalCollateral() math.Int {
-	return cache.GetDurationInt().Mul(cache.GetProvider().GetRate().Amount).Mul(cache.GetCapacityInt())
+	return cache.GetProvider().GetProvider().ServiceCost(cache.GetCapacity(), cache.GetDuration())
 }
 
 func (cache *AgreementCache) GetRemainingCollateral() math.Int {
-	return cache.GetDurationRemainingInt().Mul(cache.GetProvider().GetRate().Amount).Mul(cache.GetCapacityInt())
+	return cache.GetProvider().GetProvider().ServiceCost(cache.GetCapacity(), cache.GetDurationRemaining())
 }
 func (cache *AgreementCache) GetRemainingCollateralDec() math.LegacyDec {
 	return math.LegacyNewDecFromInt(cache.GetRemainingCollateral())
@@ -344,8 +344,9 @@ func (cache *AgreementCache) payConsumer(amount math.Int) error {
 // providerCancellationPenaltyAmount is what the provider forfeits for the time
 // already served, based on the penalty rate they published.
 func (cache *AgreementCache) providerCancellationPenaltyAmount() math.Int {
-	rate := math.LegacyNewDecFromInt(cache.GetProvider().GetRate().Amount)
-	return cache.GetDurationPastDec().Mul(rate).Mul(cache.GetCapacityDec()).Mul(cache.GetProvider().GetProviderCancellationPenalty()).TruncateInt()
+	provider := cache.GetProvider().GetProvider()
+	served := provider.ServiceCost(cache.GetCapacity(), cache.GetDurationPast())
+	return math.LegacyNewDecFromInt(served).Mul(provider.ProviderCancellationPenalty).TruncateInt()
 }
 
 // PayoutVoidedProviderCancellationPenalty releases the cancellation penalty to
@@ -924,6 +925,11 @@ func (cache *AgreementCache) DurationIncrease(amount uint64) error {
 		return err
 	}
 
+	// Even if the incremental charge fits, the full contract must remain
+	// representable when computing refunds and cancellation penalties.
+	if _, err := cache.GetProvider().GetProvider().Quote(cache.GetCapacity(), newDuration); err != nil {
+		return err
+	}
 
 	cache.SetEndBlock(newEndBlock)
 	cache.Changed = true

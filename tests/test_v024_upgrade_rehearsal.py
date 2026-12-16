@@ -13,7 +13,8 @@ def fixture():
     def rows(pairs):
         return [dict(attributeId=k, value=str(v)) for k, v in pairs]
 
-    old = dict(params={}, structList=[{'id': data[k]} for k in ('mine', 'refine', 'build')],
+    old = dict(params={}, providerList=[{'id': '10-1', 'rate': {'denom': 'ualpha', 'amount': '2'}}],
+               structList=[{'id': data[k]} for k in ('mine', 'refine', 'build')],
                planetList=[{'id': data['target'], 'locationListStart': data['fleet']}],
                gridList=rows([('0-1-1', 1), ('4-1-1', 1100000)]),
                structAttributeList=rows([('1-5-3', 7), ('1-5-4', 7), ('2-5-5', 2)]),
@@ -55,6 +56,14 @@ class TestV24Rehearsal(unittest.TestCase):
         self.assertEqual(state['structAttributeList'][0]['value'], '3')
         self.assertEqual(state['structList'][2]['buildOpening']['startHeight'], '2')
         self.assertEqual(state['planetList'][0]['raidOpening']['startHeight'], '3')
+
+    def test_legacy_provider_price_is_preserved(self):
+        args = fixture()
+        provider = args[1]['app_state']['structs']['providerList'][0]
+        self.assertEqual(provider['rateCapacity'], '1')
+        provider['rateCapacity'] = '1000'
+        with self.assertRaises(ValueError):
+            verify_transition(*args)
 
     def test_upgrade_requires_empty_alpha_window_export(self):
         for value in (None, [], [{"channelId": "channel-0"}], {}):

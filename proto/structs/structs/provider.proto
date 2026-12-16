@@ -46,6 +46,8 @@ message Provider {
 
   string creator  = 12;
   string owner    = 13;
+  // Milliwatts purchased by one rate payment per block. Omitted or zero defaults to 1.
+  uint64 rateCapacity = 14;
 
 }
 

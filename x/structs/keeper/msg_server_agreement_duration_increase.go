@@ -4,7 +4,6 @@ import (
 	"context"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"structs/x/structs/types"
-    "cosmossdk.io/math"
 )
 
 func (k msgServer) AgreementDurationIncrease(goCtx context.Context, msg *types.MsgAgreementDurationIncrease) (*types.MsgAgreementResponse, error) {
@@ -54,8 +53,10 @@ func (k msgServer) AgreementDurationIncrease(goCtx context.Context, msg *types.M
         return emptyResponse, errParam
     }
 
-    // Amount to be sent
-    collateralAmountCoin := sdk.NewCoin(agreement.GetProvider().GetRate().Denom, math.NewIntFromUint64(agreement.GetCapacity()).Mul(math.NewIntFromUint64(msg.DurationIncrease).Mul(agreement.GetProvider().GetRate().Amount)))
+    collateralAmountCoin, priceErr := agreement.GetProvider().GetProvider().Quote(agreement.GetCapacity(), msg.DurationIncrease)
+    if priceErr != nil {
+        return emptyResponse, priceErr
+    }
     collateralAmountCoins := sdk.NewCoins(collateralAmountCoin)
 
 

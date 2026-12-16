@@ -789,6 +789,9 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     RpcMethod:      "ProviderCreate",
                     Use:            "provider-create [substation id] [rate] [access policy] [provider cancellation penalty] [consumer cancellation penalty] [capacity min] [capacity max] [duration min] [duration max]",
                     Short:          "Create a player- or guild-owned Energy Provider offering (optional --owner-id)",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "rateCapacity": {Name: "rate-capacity", Usage: "Milliwatts per rate payment per block (default 1). Agreements require whole multiples."},
+                    },
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "substationId"},{ProtoField: "rate"},{ProtoField: "accessPolicy"},{ProtoField: "providerCancellationPenalty"},{ProtoField: "consumerCancellationPenalty"},{ProtoField: "capacityMinimum"},{ProtoField: "capacityMaximum"},{ProtoField: "durationMinimum"},{ProtoField: "durationMaximum"}},
                  },
                  {

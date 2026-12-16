@@ -162,6 +162,9 @@ func (gs GenesisState) Validate() error {
 	 * one. rescaledDuration refuses zero on its own account now, which is what
 	 * covers records already on disk; this is what stops new ones.
 	 */
+	if err := gs.ValidateProviderPricing(); err != nil {
+		return err
+	}
 	for _, provider := range gs.ProviderList {
 		if err := ValidateProviderRate(provider.Rate); err != nil {
 			return err

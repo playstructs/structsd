@@ -226,7 +226,7 @@ func (cache *ProviderCache) AgreementCapacityVerify(capacity uint64) error {
     if capacity > cache.GetCapacityMaximum() {
         return types.NewParameterValidationError("capacity", capacity, "above_maximum").WithRange(cache.GetCapacityMinimum(), cache.GetCapacityMaximum())
     }
-    return nil
+    return cache.GetProvider().ValidateIncrement(capacity)
 }
 
 func (cache *ProviderCache) AgreementDurationVerify(duration uint64) error {
@@ -456,11 +456,8 @@ func (cache *ProviderCache) Checkpoint() (error) {
     }
     blockDifference := currentBlock - checkpointBlock
 
-    blocks := math.LegacyNewDecFromInt(math.NewIntFromUint64(blockDifference))
-    rate := math.LegacyNewDecFromInt(cache.GetRate().Amount)
-    load := math.LegacyNewDecFromInt(math.NewIntFromUint64(cache.GetAgreementLoad()))
-
-    prePenaltyDeductionAmount := blocks.Mul(rate).Mul(load)
+    gross := cache.GetProvider().ServiceCost(cache.GetAgreementLoad(), blockDifference)
+    prePenaltyDeductionAmount := math.LegacyNewDecFromInt(gross)
     penaltyDeductionAmount := prePenaltyDeductionAmount.Mul(cache.GetProviderCancellationPenalty())
 
     checkpointBalance := prePenaltyDeductionAmount.Sub(penaltyDeductionAmount).TruncateInt()

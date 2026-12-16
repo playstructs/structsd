@@ -67,6 +67,11 @@ func TestGuildBankDenomSendRestriction(t *testing.T) {
 }
 
 func TestGuildBankConfiscationProtectsOnlyProviderObligation(t *testing.T) {
+	t.Run("legacy", func(t *testing.T) { checkGuildCollateral(t, 1) })
+	t.Run("whole increments", func(t *testing.T) { checkGuildCollateral(t, 25) })
+}
+
+func checkGuildCollateral(t *testing.T, unit uint64) {
 	f := setupTeardownFixture(t, 10, "0.5", "0.25")
 
 	reactor := f.k.AppendReactor(f.ctx, types.Reactor{RawAddress: sdk.ValAddress(f.consumerAcc.Bytes()).Bytes()})
@@ -76,6 +81,7 @@ func TestGuildBankConfiscationProtectsOnlyProviderObligation(t *testing.T) {
 
 	guildDenom := "uguild." + guild.Id
 	f.provider.Rate = sdk.NewCoin(guildDenom, math.NewInt(10))
+	f.provider.RateCapacity = unit
 	_, err := f.k.SetProvider(f.ctx, f.provider)
 	require.NoError(t, err)
 
@@ -99,7 +105,7 @@ func TestGuildBankConfiscationProtectsOnlyProviderObligation(t *testing.T) {
 	require.NoError(t, confiscate(foreignGuildId, foreignDeposit, f.collateralAcc))
 
 	const capacity, duration = uint64(100), uint64(50)
-	collateral := math.NewIntFromUint64(capacity).Mul(math.NewIntFromUint64(duration)).Mul(f.provider.Rate.Amount)
+	collateral := math.NewIntFromUint64(capacity / unit).Mul(math.NewIntFromUint64(duration)).Mul(f.provider.Rate.Amount)
 	fundGuildToken(t, f.k, f.ctx, f.consumerAcc, guildDenom, collateral)
 
 	_, err = f.ms.AgreementOpen(f.ctx, &types.MsgAgreementOpen{

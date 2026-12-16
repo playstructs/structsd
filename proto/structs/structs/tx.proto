@@ -1304,6 +1304,8 @@ message MsgProviderCreate {
   uint64 durationMaximum                  = 10;
   // Existing player or guild owner; empty defaults to the signing player.
   string ownerId                          = 11;
+  // Milliwatts purchased by one rate payment per block. Omitted or zero defaults to 1.
+  uint64 rateCapacity = 12;
 }
 
 message MsgProviderWithdrawBalance {

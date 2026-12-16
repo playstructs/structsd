@@ -55,6 +55,8 @@ def expected_state(before, header, fixture):
     # records, and the new repeated field must still be present in the export.
     state.update(productionClock=clock, productionVersion=1, productionOwners=[],
                  providerRecoveries=[], ibcAlphaWindows=[])
+    for provider in state['providerList']:
+        provider['rateCapacity'] = '1'
     state['params']['production'] = RULES
     owner = fixture['players']['alice']
     grid = {r['attributeId']: r for r in state['gridList']}

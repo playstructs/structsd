@@ -30,6 +30,17 @@ func CreateUpgradeHandler(
 		if err := ibcpolicy.MigrateCircuit(cached, keepers.CircuitKeeper); err != nil {
 			return nil, err
 		}
+		// Legacy rates were per mW. Materialize the unit for queries,
+		// exports and event consumers without touching active agreements,
+		// checkpoint clocks, grid loads or pool balances.
+		for _, provider := range keepers.StructsKeeper.GetAllProvider(cached) {
+			if provider.RateCapacity == 0 {
+				provider.RateCapacity = 1
+				if _, err := keepers.StructsKeeper.SetProvider(cached, provider); err != nil {
+					return nil, err
+				}
+			}
+		}
 		// The catalog is persisted. Price in-flight Command builds with
 		// the same range as fresh genesis before emitting replacement jobs.
 		command, ok := keepers.StructsKeeper.GetStructType(cached, types.CommandStructTypeId)
