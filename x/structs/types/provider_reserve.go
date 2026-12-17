@@ -21,26 +21,28 @@ func (p Provider) Accounting() (sdkmath.LegacyDec, sdkmath.Int, error) {
 		var err error
 		reserve, err = sdkmath.LegacyNewDecFromStr(p.CollateralReserve)
 		if err != nil || reserve.IsNegative() || ReserveString(reserve) != p.CollateralReserve {
-			return reserve, pending, fmt.Errorf("provider %s invalid collateral reserve", p.Id)
+			return reserve, pending, NewParameterValidationError("collateralReserve", 0, "invalid_ledger").WithProvider(p.Id)
 		}
 	}
 	if p.PendingEarnings != "" {
 		var ok bool
 		pending, ok = sdkmath.NewIntFromString(p.PendingEarnings)
 		if !ok || !pending.IsPositive() || pending.String() != p.PendingEarnings {
-			return reserve, pending, fmt.Errorf("provider %s invalid pending earnings", p.Id)
+			return reserve, pending, NewParameterValidationError("pendingEarnings", 0, "invalid_ledger").WithProvider(p.Id)
 		}
 	}
 	whole := reserve.TruncateInt()
+	var err error
 	if !reserve.IsInteger() {
-		var err error
 		whole, err = whole.SafeAdd(sdkmath.OneInt())
-		if err != nil {
-			return reserve, pending, err
-		}
 	}
-	_, err := whole.SafeAdd(pending)
-	return reserve, pending, err
+	if err == nil {
+		_, err = whole.SafeAdd(pending)
+	}
+	if err != nil {
+		return reserve, pending, NewParameterValidationError("collateralReserve", 0, "collateral_overflow").WithProvider(p.Id)
+	}
+	return reserve, pending, nil
 }
 
 // Sum whole coins separately from the fraction. Check the ceiling before
@@ -51,7 +53,7 @@ func AddReserve(a, b sdkmath.LegacyDec) (sdkmath.LegacyDec, error) {
 		_, err = whole.SafeAdd(a.Sub(a.TruncateDec()).Add(b.Sub(b.TruncateDec())).Ceil().TruncateInt())
 	}
 	if err != nil {
-		return sdkmath.LegacyDec{}, fmt.Errorf("provider collateral overflow: %w", err)
+		return sdkmath.LegacyDec{}, NewParameterValidationError("collateralReserve", 0, "collateral_overflow")
 	}
 	return a.Add(b), nil
 }

@@ -15,7 +15,7 @@ import (
 )
 
 func depotError(reason string) error {
-	return types.NewParameterValidationError("fleet_depot", 0, reason)
+	return types.NewFleetDepotError(reason)
 }
 
 func (k Keeper) depotStore(ctx context.Context, station string) prefix.Store {
@@ -33,6 +33,10 @@ type FleetDepotCache struct {
 	address      sdk.AccAddress
 	dirty        bool
 	vaultChecked bool
+	// stored is the station link persisted in the index. The link is written
+	// with the depot row at commit, so a context whose writes are dropped
+	// drops both together.
+	stored string
 }
 
 func (d *FleetDepotCache) ID() string { return d.depot.Id }
@@ -52,8 +56,29 @@ func (d *FleetDepotCache) Commit() {
 		return
 	}
 	d.cc.k.depotStore(d.cc.ctx, "").Set([]byte(d.ID()), d.cc.k.cdc.MustMarshal(&d.depot))
+	if next := d.depot.SubstationId; next != d.stored {
+		if d.stored != "" {
+			d.cc.k.depotStore(d.cc.ctx, d.stored).Delete([]byte(d.ID()))
+		}
+		if next != "" {
+			d.cc.k.depotStore(d.cc.ctx, next).Set([]byte(d.ID()), []byte{1})
+		}
+		d.stored = next
+	}
 	d.dirty = false
 }
+
+// linkedTo reads the station index through this cache, so an operation sees
+// its own uncommitted connection change.
+func (d *FleetDepotCache) linkedTo(station string) bool {
+	if d.stored != d.depot.SubstationId {
+		return station == d.depot.SubstationId
+	}
+	return d.cc.k.depotStore(d.cc.ctx, station).Has([]byte(d.ID()))
+}
+
+// pendingLink reports an uncommitted connection change in this context.
+func (d *FleetDepotCache) pendingLink() bool { return d.stored != d.depot.SubstationId }
 
 func (cc *CurrentContext) bindDepot(row types.FleetDepot) (*FleetDepotCache, error) {
 	if err := row.Validate(); err != nil {
@@ -65,7 +90,7 @@ func (cc *CurrentContext) bindDepot(row types.FleetDepot) (*FleetDepotCache, err
 		return nil, depotError("missing_guild")
 	}
 	address, _ := types.VaultAddress(row.Id)
-	d := &FleetDepotCache{cc: cc, guild: g, depot: row, address: address}
+	d := &FleetDepotCache{cc: cc, guild: g, depot: row, address: address, stored: row.SubstationId}
 	cc.fleetDepots[row.Id] = d
 	return d, nil
 }
@@ -117,9 +142,9 @@ func (cc *CurrentContext) createDepot(row types.FleetDepot, publish bool) error 
 		if station.GetConnectionCount() == math.MaxUint64 {
 			return depotError("connection_overflow")
 		}
-		cc.k.depotStore(cc.ctx, row.SubstationId).Set([]byte(id), []byte{1})
 		station.ConnectionCountIncrement(1)
 	}
+	d.stored = "" // A new depot has no link stored; Commit writes it.
 	d.dirty = true
 	if publish {
 		cc.actionEvents = append(cc.actionEvents, d.snapshot())
@@ -266,7 +291,7 @@ func (d *FleetDepotCache) supply() (uint64, error) {
 		return 0, nil
 	}
 	station, err := d.cc.GetExistingSubstation(id)
-	if err != nil || station.GetConnectionCount() == 0 || !d.cc.k.depotStore(d.cc.ctx, id).Has([]byte(d.ID())) {
+	if err != nil || station.GetConnectionCount() == 0 || !d.linkedTo(id) {
 		return 0, depotError("broken_station_link")
 	}
 	return station.GetConnectionCapacity(), nil
@@ -298,17 +323,15 @@ func (d *FleetDepotCache) connect(next, reason, actor string) error {
 		if err = dest.CheckAcceptingConnections(); err != nil {
 			return err
 		}
-		if dest.GetConnectionCount() == math.MaxUint64 || cc.k.depotStore(cc.ctx, next).Has([]byte(d.ID())) {
+		if dest.GetConnectionCount() == math.MaxUint64 || d.linkedTo(next) {
 			return depotError("invalid_destination")
 		}
 	}
 	if old != "" {
-		cc.k.depotStore(cc.ctx, old).Delete([]byte(d.ID()))
 		cc.GetSubstation(old).ConnectionCountDecrement(1)
 	}
 	var after uint64
 	if dest != nil {
-		cc.k.depotStore(cc.ctx, next).Set([]byte(d.ID()), []byte{1})
 		dest.ConnectionCountIncrement(1)
 		after = dest.GetConnectionCapacity()
 	}
@@ -348,7 +371,10 @@ func (s *SubstationCache) detachDepots(limit int) (int, bool) {
 			return i + 1, true
 		}
 		if d.depot.SubstationId != s.ID() {
-			store.Delete([]byte(id))
+			// A change pending in this context removes the row at commit.
+			if !d.pendingLink() {
+				store.Delete([]byte(id))
+			}
 			continue
 		}
 		if err = d.connect("", "stationClosed", ""); err != nil {

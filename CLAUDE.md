@@ -288,8 +288,9 @@ zero is rejected rather than treated as a free re-base.
 transaction rollback that would otherwise mask a payout moving back ahead of validation.
 
 **Validate the resize before checkpointing.** Both capacity methods in
-`agreement_cache.go` require an exact whole-block exchange of remaining service,
-then checkpoint the old load before releasing the old holdback or changing power.
+`agreement_cache.go` round the remaining service down to whole blocks at the new
+capacity, checkpoint the old load, refund the fraction of a block that no longer
+fits through `payConsumer`, and only then release the old holdback or change power.
 Test the handlers and the cache methods so transaction rollback cannot hide a
 payout on rejection. Consumer cancellation fees round up, capped at unused
 collateral. Provider cancellation refunds still round the holdback down.
@@ -487,11 +488,10 @@ registered player addresses, the structs module, and indexed provider pools — 
 a bank send restriction rather than an ante check because ordinary bank sends and ICA message
 execution bypass the structs ante, and it makes IBC escrow fail closed without tracking ibc-go's
 address derivations. The restriction is destination-only, so a pre-upgrade balance at an unusual
-address can always leave for a player. Provider pools are not safe-deposit boxes: earnings are
-fully confiscatable. The confiscation gate and invariant use `checkProviderReserve`
-to protect the aggregate checkpoint reserve rounded up plus pending earnings.
-`ProviderCollateralObligation` prices immediate refunds only. Excess deposits remain
-confiscatable. `ProviderPoolAddressKey` is derived state but load-bearing — write both rows beside
+address can always leave for a player. Confiscation refuses every indexed provider pool, collateral
+and earnings alike, whatever the amount: a guild cannot claw back consumer collateral, provider
+revenue or a payout still owed after deletion, and the refusal costs one index read instead of a
+walk over the provider's agreements. `ProviderPoolAddressKey` is derived state but load-bearing — write both rows beside
 provider pool creation, clear them only after deletion drains both pools, rebuild them during
 genesis import, and backfill them before any upgrade migration moves balances. Pre-upgrade IBC
 escrow holding guild tokens is protect-only because it backs vouchers already in circulation; its
@@ -568,10 +568,15 @@ changes; only the outgoing owner's own guild row is cleared on ownership transfe
 `x/structs/keeper/guild_non_member_owner_test.go` and
 `x/structs/keeper/rank_administration_security_test.go` cover these boundaries.
 
-**Use the typed errors.** Keeper codes (1050–1800) live in
+**Use the typed errors.** Keeper codes (1050–1899) live in
 `x/structs/types/errors_structured.go`, ante codes (2000–2050) in `app/ante/errors.go`. The
 numbers are a public contract that clients and tests assert on: never `fmt.Errorf` out of a
-handler, and never renumber an existing code.
+handler, and never renumber an existing code. A structured error reaches the transaction result
+only through `ABCICode()` and `Codespace()` — the SDK follows `Cause`, never `Unwrap` — and until
+v0.24.0 none had them, so every keeper refusal reported code 1 in codespace `undefined`. The
+`StructuredError` interface now requires both, and `TestStructuredErrorsReportCodeOnChain` checks
+every type against its sentinel. Changing a result code changes `LastResultsHash`, so it ships
+only in a coordinated upgrade.
 
 **Adding a new message** means all of:
 

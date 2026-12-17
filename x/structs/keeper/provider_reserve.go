@@ -14,6 +14,15 @@ import (
 func (cc *CurrentContext) checkProviderReserve(p types.Provider, initialize bool) (math.Int, error) {
 	zero := math.ZeroInt()
 	cache := cc.GetProvider(p.Id)
+	if p.ReserveSetAside {
+		// Its agreements could not be priced at the upgrade, so the stored
+		// reserve is the pool it held then. Only its funding can be checked.
+		reserve, pending, err := p.Accounting()
+		if err != nil {
+			return zero, err
+		}
+		return reserve.Ceil().TruncateInt().SafeAdd(pending)
+	}
 	ids := cc.k.GetAllAgreementIdByProviderIndex(cc.ctx, p.Id)
 	rows := make([]types.Agreement, 0, len(ids))
 	for _, id := range ids {
@@ -170,6 +179,8 @@ func (k Keeper) setAsideProviderReserve(ctx sdk.Context, p types.Provider) error
 		reserve = math.ZeroInt()
 	}
 	cache.setReserve(math.LegacyNewDecFromInt(reserve))
+	cache.Provider.ReserveSetAside = true
+	cache.Changed = true
 	if p.RateCapacity == 0 {
 		cache.Provider.RateCapacity = 1
 		cache.Changed = true

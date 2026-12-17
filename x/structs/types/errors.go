@@ -27,6 +27,7 @@ import (
 //   1700-1749: Provider/Agreement Errors
 //   1750-1799: Address Errors
 //   1800-1849: Work/Hash Errors
+//   1850-1899: Sabotage and Fleet Depot Errors
 //   1900-1999: IBC/Packet Errors
 // =============================================================================
 
@@ -293,10 +294,18 @@ var (
 )
 
 // -----------------------------------------------------------------------------
-// Sabotage Errors (1850-1899)
+// Sabotage and Fleet Depot Errors (1850-1899)
 // -----------------------------------------------------------------------------
 var (
 	ErrSabotage = sdkerrors.Register(ModuleName, 1850, "sabotage failed")
+
+	ErrFleetDepotRequest = sdkerrors.Register(ModuleName, 1851, "invalid fleet depot request")
+	ErrFleetDepotMarket  = sdkerrors.Register(ModuleName, 1852, "fleet depot market refused the trade")
+	ErrFleetDepotShip    = sdkerrors.Register(ModuleName, 1853, "ship cannot trade at a fleet depot")
+	ErrFleetDepotProof   = sdkerrors.Register(ModuleName, 1854, "fleet depot sale proof rejected")
+	ErrFleetDepotStation = sdkerrors.Register(ModuleName, 1855, "fleet depot station link invalid")
+	ErrFleetDepotVault   = sdkerrors.Register(ModuleName, 1856, "fleet depot vault unavailable")
+	ErrFleetDepotState   = sdkerrors.Register(ModuleName, 1857, "fleet depot state inconsistent")
 )
 
 // -----------------------------------------------------------------------------

@@ -156,9 +156,10 @@ func TestFleetDepotSaleDeliveryHistory(t *testing.T) {
 				}
 			}
 			require.Equal(t, []uint64{start&128 | 256, 0}, masks)
-			for _, name := range []string{"EventDelete", "EventStructDestroyed", "EventFleetDepotShipIn"} {
+			for _, name := range []string{"EventStructDestroyed", "EventFleetDepotShipIn"} {
 				require.Zero(t, events["structs.structs."+name])
 			}
+			require.Equal(t, 1, events["structs.structs.EventDelete"], "indexers drop the sold ship")
 			require.Equal(t, 1, events["structs.structs.EventFleetDepotShipOut"])
 			require.Equal(t, 1, events["structs.structs.EventHashSuccess"])
 			_, err = f.m.FleetDepotSell(ctx, f.sale())
@@ -749,4 +750,25 @@ func TestFleetDepotMigrationRepairsInsteadOfHalting(t *testing.T) {
 	require.Empty(t, k.GetAllPermissionExport(ctx), "a pre-written grant on a future depot is cleared")
 	require.Empty(t, k.GetAllGuildRankPermissionExport(ctx))
 	require.Len(t, k.GetAllStructDefender(ctx, "5-123"), types.FleetDepotDefenseLimit+1)
+}
+
+// Coins left at a depot address before its guild existed can be withdrawn to
+// the guild vault in any denom, while funding and trading stay guild tokens.
+func TestFleetDepotWithdrawsStrayCoins(t *testing.T) {
+	f := newDepotFixture(t)
+	depot, _ := types.VaultAddress("12-1")
+	guildVault, _ := types.VaultAddress("0-1")
+	stray := sdk.NewCoins(sdk.NewInt64Coin("ualpha", 5))
+	require.NoError(t, f.k.BankKeeper().MintCoins(f.ctx, types.ModuleName, stray))
+	require.NoError(t, f.k.BankKeeper().SendCoinsFromModuleToAccount(f.ctx, types.ModuleName, depot, stray))
+
+	send := func(from, to string, coins sdk.Coins) error {
+		_, err := f.m.VaultSend(f.ctx, &types.MsgVaultSend{Creator: f.actor, OwnerId: from, RecipientOwnerId: to, Amount: coins})
+		return err
+	}
+	require.ErrorContains(t, send("12-1", "1-42", stray), "wrong_parent")
+	require.NoError(t, send("12-1", "0-1", stray))
+	require.True(t, f.k.BankKeeper().GetBalance(f.ctx, depot, "ualpha").IsZero())
+	require.Equal(t, int64(5), f.k.BankKeeper().GetBalance(f.ctx, guildVault, "ualpha").Amount.Int64())
+	require.ErrorContains(t, send("0-1", "12-1", stray), "guild_tokens_only")
 }

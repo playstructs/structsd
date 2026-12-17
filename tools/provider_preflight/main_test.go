@@ -25,21 +25,39 @@ func TestExportReserve(t *testing.T) {
 	r, err := inspect([]byte(raw))
 	require.NoError(t, err)
 	require.Equal(t, 1, r.Deficits)
-	require.Equal(t, []poolResult{{"10-1", "ualpha", "98", "99", "1", 2}}, r.Pools)
+	require.Equal(t, []poolResult{{ID: "10-1", Denom: "ualpha", Held: "98", Required: "99", Deficit: "1", Agreements: 2}}, r.Pools)
 	r, err = inspect([]byte(strings.Replace(raw, `"98"`, `"106"`, 1)))
 	require.NoError(t, err)
 	require.Zero(t, r.Deficits)
+	// A malformed export is refused outright.
 	for _, tc := range [][2]string{
 		{`"11-2"`, `"11-1"`},
+		{`"bank":`, `"noBank":`},
+	} {
+		_, err = inspect([]byte(strings.Replace(raw, tc[0], tc[1], 1)))
+		require.Error(t, err, tc[1])
+	}
+	// A provider the upgrade cannot price is reported as set aside.
+	for _, tc := range [][2]string{
 		{`"value":"11"`, `"value":"13"`},
 		{`"value":"200"`, `"value":"201"`},
 		{`"owner":"0-1"`, `"owner":"0-2"`},
 		{`"owner":"1-1"`, `"owner":"1-2"`},
 		{`"capacity":"100"`, `"capacity":"101"`},
-		{`"bank":`, `"noBank":`},
 		{`"rateCapacity":`, `"collateralReserve":"1.000000000000000000","rateCapacity":`},
 	} {
-		_, err = inspect([]byte(strings.Replace(raw, tc[0], tc[1], 1)))
-		require.Error(t, err, tc[1])
+		r, err = inspect([]byte(strings.Replace(raw, tc[0], tc[1], 1)))
+		require.NoError(t, err, tc[1])
+		require.Equal(t, 1, r.SetAside, tc[1])
+		require.NotEmpty(t, r.Pools[0].SetAside, tc[1])
 	}
+	// An idle provider is not priced on chain, so its owner and terms are not
+	// checked here either.
+	idle := strings.Replace(raw, `"agreementList":[`, `"agreementList":[],"unused":[`, 1)
+	idle = strings.Replace(idle, `"owner":"0-1"`, `"owner":"0-2"`, 1)
+	idle = strings.Replace(idle, `"value":"200"`, `"value":"0"`, 1)
+	r, err = inspect([]byte(idle))
+	require.NoError(t, err)
+	require.Zero(t, r.SetAside)
+	require.Zero(t, r.Deficits)
 }

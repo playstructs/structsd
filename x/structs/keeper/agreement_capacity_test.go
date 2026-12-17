@@ -181,14 +181,17 @@ func TestCapacityChange_RespectsPublishedCapacityRange(t *testing.T) {
 	require.ErrorContains(t, err, "maximum capacity")
 	requireUntouched(t, f, agreement.Id, before)
 
-	// A change that stays inside the published range still works.
-	require.ErrorContains(t, decreaseCapacity(f, agreement.Id, 40), "inexact_resize")
-	requireUntouched(t, f, agreement.Id, before)
-	require.NoError(t, decreaseCapacity(f, agreement.Id, 20))
+	// A change that stays inside the published range still works. Forty
+	// remaining blocks at 100 buy 66 whole blocks at 60; the 40 mW-blocks that
+	// do not fit are returned to the consumer at rate 10.
+	consumer := f.balance(f.consumerAcc)
+	require.NoError(t, decreaseCapacity(f, agreement.Id, 40))
+	require.Equal(t, int64(400), f.balance(f.consumerAcc).Sub(consumer).Int64())
 
 	updated, found := f.k.GetAgreement(f.ctx, agreement.Id)
 	require.True(t, found)
-	require.Equal(t, uint64(80), updated.Capacity)
+	require.Equal(t, uint64(60), updated.Capacity)
+	require.Equal(t, uint64(66), updated.EndBlock-updated.StartBlock)
 }
 
 // TestCapacityChange_RespectsPublishedDurationRange is the escape this change

@@ -610,7 +610,8 @@ func TestFleetDepotProofSharesOnlyItsHullSlot(t *testing.T) {
 	require.Empty(t, mk.throttleKeys)
 	sale.StructId = "5-1"
 	mk.throttleAuthDenied["structs1seller|5-1"] = true
-	require.Error(t, attempt(sale))
+	// Unauthorized at the ante: skip the reservation, leave refusal to the handler.
+	require.NoError(t, attempt(sale))
 	require.Empty(t, mk.throttleKeys)
 	delete(mk.throttleAuthDenied, "structs1seller|5-1")
 	require.NoError(t, attempt(&types.MsgStructBuildComplete{Creator: sale.Creator, StructId: sale.StructId}))

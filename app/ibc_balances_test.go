@@ -361,9 +361,10 @@ func TestIBCSweepExactLimit(t *testing.T) {
 	require.Empty(t, a.BankKeeper.GetAllBalances(ctx, old))
 }
 
-// Consumer collateral is settled before a recovery row is created. A guild
-// must retain its ordinary clawback authority over any remaining guild tokens.
-func TestIBCRecoveryKeepsGuildClawback(t *testing.T) {
+// Consumer collateral is settled before a recovery row is created. What is
+// left is owed to the provider's owner, so a guild cannot claw it back: the
+// recovery pays its own tokens out with the rest.
+func TestIBCRecoveryPaysGuildTokensToOwner(t *testing.T) {
 	a, ctx, id, _, _ := setupFundedAgreements(t, 0)
 	k := a.StructsKeeper
 	p, ok := k.GetProvider(ctx, id)
@@ -387,9 +388,8 @@ func TestIBCRecoveryKeepsGuildClawback(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, coins[:1], a.BankKeeper.GetAllBalances(ctx, pool))
 	cc := k.NewCurrentContext(ctx)
-	require.NoError(t, cc.GetGuild(guild.Id).BankConfiscateAndBurn(math.OneInt(), pool.String()))
-	cc.CommitAll()
-	require.Empty(t, a.BankKeeper.GetAllBalances(ctx, pool))
+	require.ErrorContains(t, cc.GetGuild(guild.Id).BankConfiscateAndBurn(math.OneInt(), pool.String()), "provider_pool")
+	require.Equal(t, coins[:1], a.BankKeeper.GetAllBalances(ctx, pool))
 	resp, err := ms.ProviderRecoverBalance(ctx, &types.MsgProviderRecoverBalance{Creator: p.Creator, ProviderId: id})
 	require.NoError(t, err)
 	require.False(t, resp.Incomplete)
@@ -397,5 +397,5 @@ func TestIBCRecoveryKeepsGuildClawback(t *testing.T) {
 	require.False(t, indexed)
 	vault, err := types.VaultAddress(p.Owner)
 	require.NoError(t, err)
-	require.Equal(t, coins[1:], a.BankKeeper.GetAllBalances(ctx, vault))
+	require.Equal(t, coins, a.BankKeeper.GetAllBalances(ctx, vault))
 }

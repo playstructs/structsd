@@ -113,13 +113,20 @@ func (cc *CurrentContext) depotAddress(id string) (sdk.AccAddress, error) {
 }
 
 func (cc *CurrentContext) payDepot(fromID, toID string, coins sdk.Coins) (sdk.AccAddress, sdk.AccAddress, error) {
+	return cc.moveDepotCoins(fromID, toID, coins, false)
+}
+
+// A depot address is predictable before its guild exists, so anyone may leave
+// coins there. Only a withdrawal to the guild vault may carry another denom,
+// which keeps trading in guild tokens while nothing stays stranded.
+func (cc *CurrentContext) moveDepotCoins(fromID, toID string, coins sdk.Coins, anyDenom bool) (sdk.AccAddress, sdk.AccAddress, error) {
 	if !coins.IsValid() || !coins.IsAllPositive() || len(coins) == 0 || fromID == toID {
 		return nil, nil, depotError("invalid_amount")
 	}
 	for _, c := range coins {
 		guild, ok := strings.CutPrefix(c.Denom, "uguild.")
 		kind, _, err := types.ParseAssetOwnerID(guild)
-		if !ok || err != nil || kind != types.ObjectType_guild || cc.GetGuild(guild).CheckGuild() != nil {
+		if !anyDenom && (!ok || err != nil || kind != types.ObjectType_guild || cc.GetGuild(guild).CheckGuild() != nil) {
 			return nil, nil, depotError("guild_tokens_only")
 		}
 	}
@@ -168,7 +175,7 @@ func (cc *CurrentContext) treasury(actor *PlayerCache, msg *types.MsgVaultSend) 
 	if err := cc.PermissionCheck(d.guild, actor, types.PermTokenTransfer); err != nil {
 		return err
 	}
-	from, to, err := cc.payDepot(msg.OwnerId, msg.RecipientOwnerId, msg.Amount)
+	from, to, err := cc.moveDepotCoins(msg.OwnerId, msg.RecipientOwnerId, msg.Amount, direction == "withdraw")
 	if err != nil {
 		return err
 	}

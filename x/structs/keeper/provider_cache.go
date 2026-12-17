@@ -14,6 +14,9 @@ type ProviderCache struct {
 	CC         *CurrentContext
 
 	Changed bool
+	// LedgerChanged covers the collateral ledger fields alone, which every
+	// checkpoint moves. Committed with a compact EventProviderLedger.
+	LedgerChanged bool
 	Deleted bool
     Recovery *types.ProviderRecovery
 	Ready bool
@@ -26,6 +29,9 @@ type ProviderCache struct {
 }
 
 func (cache *ProviderCache) Commit() {
+	if !cache.Changed && cache.LedgerChanged && !cache.Deleted {
+        cache.CC.k.SetProviderLedger(cache.CC.ctx, cache.Provider)
+	}
 	if cache.Changed {
         cache.CC.k.logger.Info("Updating Provider From Cache", "providerId", cache.ProviderId)
         if cache.Deleted {
@@ -38,10 +44,11 @@ func (cache *ProviderCache) Commit() {
         }
 	}
     cache.Changed = false
+    cache.LedgerChanged = false
 }
 
 func (cache *ProviderCache) IsChanged() bool {
-	return cache.Changed
+	return cache.Changed || cache.LedgerChanged
 }
 
 func (cache *ProviderCache) ID() string {
@@ -136,7 +143,7 @@ func (cache *ProviderCache) setReserve(value math.LegacyDec) {
     encoded := types.ReserveString(value)
     if cache.Provider.CollateralReserve != encoded {
         cache.Provider.CollateralReserve = encoded
-        cache.Changed = true
+        cache.LedgerChanged = true
     }
 }
 
@@ -214,7 +221,7 @@ func (cache *ProviderCache) SweepRevenue(destination sdk.AccAddress, amount math
         if shortfall.IsPositive() {
             cache.Provider.PendingEarnings = shortfall.String()
         }
-        cache.Changed = true
+        cache.LedgerChanged = true
     }
     if shortfall.IsZero() {
         return
@@ -467,8 +474,29 @@ func (cache *ProviderCache) AgreementLoadIncrease(amount uint64) {
     cache.CC.SetGridAttributeIncrement(cache.AgreementLoadAttributeId, amount)
 }
 
+// With no load left there is no consumer for the reserve to protect, so any
+// remainder is the provider's: a rounding fraction, a release refused earlier,
+// or an excess reserved at the upgrade. Releasing it keeps deletion reachable.
 func (cache *ProviderCache) AgreementLoadDecrease(amount uint64) {
     cache.CC.SetGridAttributeDecrement(cache.AgreementLoadAttributeId, amount)
+    if cache.GetAgreementLoad() != 0 {
+        return
+    }
+    reserve, _, err := cache.GetProvider().Accounting()
+    if err != nil {
+        return
+    }
+    if reserve.IsPositive() {
+        if reserve.GTE(math.LegacyOneDec()) && !cache.GetProvider().ReserveSetAside {
+            cache.CC.k.logger.Error("Provider reserve left after its last agreement", "providerId", cache.ID(), "reserve", reserve.String())
+        }
+        cache.releaseRevenue(reserve, "")
+    }
+    // With nothing reserved the ledger is exact again.
+    if cache.GetProvider().ReserveSetAside && cache.GetProvider().CollateralReserve == "" {
+        cache.Provider.ReserveSetAside = false
+        cache.LedgerChanged = true
+    }
 }
 
 func (cache *ProviderCache) SetAccessPolicy(accessPolicy types.ProviderAccessPolicy) error {

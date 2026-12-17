@@ -197,7 +197,10 @@ func (p StakingPenalties) SlashRedelegation(ctx context.Context, row stakingtype
 			return math.ZeroInt(), err
 		}
 		if burn.GT(due) {
-			return math.ZeroInt(), fmt.Errorf("staking burn %s exceeds remaining redelegation penalty %s", burn, due)
+			// cappedSlashShares prevents this. Unbond has already removed the
+			// tokens, so burn them as the SDK would: an error here halts the block.
+			k.Logger(ctx).Error("staking burn exceeds remaining redelegation penalty",
+				"delegator", owner.String(), "validator", dst.String(), "burn", burn.String(), "due", due.String())
 		}
 		if validator.IsBonded() {
 			bonded = bonded.Add(burn)

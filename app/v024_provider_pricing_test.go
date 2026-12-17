@@ -120,11 +120,11 @@ func TestV24SetsAsideUnderfundedOrInconsistentLegacyProvider(t *testing.T) {
 			require.Equal(t, uint64(1), after.RateCapacity)
 			require.Equal(t, held, b.BankKeeper.GetBalance(current, pool, "ualpha"))
 			require.Equal(t, agreements, k.GetAllAgreement(current))
-			if fault == "ledger" {
-				// Reserving the whole pool happens to match the exact reserve here.
-				require.NoError(t, k.AuditProviderReserves(current, false))
-			} else {
-				require.Error(t, k.AuditProviderReserves(current, false), "the audit keeps reporting the provider")
+			require.Equal(t, fault != "deficit", after.ReserveSetAside)
+			// Import rebuilds the provider index from the agreement rows, so the
+			// missing index cannot survive an export.
+			if fault != "deficit" && fault != "missing index" {
+				require.NoError(t, k.AuditProviderReserves(current, true), "an export of this state must import")
 			}
 		})
 	}

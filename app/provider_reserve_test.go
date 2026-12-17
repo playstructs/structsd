@@ -15,7 +15,7 @@ import (
 	structstypes "structs/x/structs/types"
 )
 
-func TestGuildConfiscationProtectsCheckpointReserve(t *testing.T) {
+func TestGuildConfiscationRefusesProviderPools(t *testing.T) {
 	for _, guildOwned := range []bool{false, true} {
 		name := "player provider"
 		if guildOwned {
@@ -90,17 +90,17 @@ func TestGuildConfiscationProtectsCheckpointReserve(t *testing.T) {
 				}
 				require.Equal(t, tc.held, balance())
 				require.Equal(t, tc.owed, k.ProviderCollateralObligation(ctx, provider.GetProvider()).Int64())
+				// Nothing in a provider pool is confiscatable, not even a donation.
 				require.ErrorIs(t, burn(owner.Creator, uint64(tc.held-tc.owed)), structstypes.ErrGuildBankConfiscation)
 				fund(pool, 7)
 				require.Error(t, burn(first.Creator, 1))
-				require.ErrorIs(t, burn(owner.Creator, 8), structstypes.ErrGuildBankConfiscation)
-				require.NoError(t, burn(owner.Creator, 7))
-				require.Equal(t, tc.held, balance())
+				require.ErrorIs(t, burn(owner.Creator, 7), structstypes.ErrGuildBankConfiscation)
+				require.Equal(t, tc.held+7, balance())
 				if tc.unit == 100 {
 					ctx = ctx.WithBlockHeight(ctx.BlockHeight() + 1)
 				}
 				withdraw()
-				require.Equal(t, tc.owed, balance())
+				require.Equal(t, tc.owed+7, balance(), "the donation stays in the pool until deletion")
 				require.NoError(t, k.AuditProviderReserves(ctx, false))
 				_, err := ms.ProviderDelete(ctx, &structstypes.MsgProviderDelete{Creator: owner.Creator, ProviderId: provider.ID()})
 				require.NoError(t, err)

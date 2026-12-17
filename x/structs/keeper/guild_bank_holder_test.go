@@ -66,11 +66,13 @@ func TestGuildBankDenomSendRestriction(t *testing.T) {
 	assertDenied(t, earnings)
 }
 
-func TestGuildBankConfiscationProtectsOnlyProviderObligation(t *testing.T) {
+func TestGuildBankConfiscationRefusesProviderPools(t *testing.T) {
 	t.Run("legacy", func(t *testing.T) { checkGuildCollateral(t, 1) })
 	t.Run("whole increments", func(t *testing.T) { checkGuildCollateral(t, 25) })
 }
 
+// Provider pools hold collateral, earnings and owed payouts. None of it is
+// confiscatable, whatever the amount, the denom or the address casing.
 func checkGuildCollateral(t *testing.T, unit uint64) {
 	f := setupTeardownFixture(t, 10, "0.5", "0.25")
 
@@ -85,29 +87,25 @@ func checkGuildCollateral(t *testing.T, unit uint64) {
 	_, err := f.k.SetProvider(f.ctx, f.provider)
 	require.NoError(t, err)
 
-	confiscate := func(guildId string, amount math.Int, address sdk.AccAddress) error {
+	confiscate := func(guildId string, amount math.Int, address string) error {
 		cc := f.k.NewCurrentContext(f.ctx)
-		err := cc.GetGuild(guildId).BankConfiscateAndBurn(amount, address.String())
+		err := cc.GetGuild(guildId).BankConfiscateAndBurn(amount, address)
 		if err == nil {
 			cc.CommitAll()
 		}
 		return err
 	}
-
-	directDeposit := math.NewInt(19)
-	fundGuildToken(t, f.k, f.ctx, f.collateralAcc, guildDenom, directDeposit)
-	require.NoError(t, confiscate(guild.Id, directDeposit, f.collateralAcc))
-
-	foreignGuildId := "0-foreign"
-	foreignDenom := "uguild." + foreignGuildId
-	foreignDeposit := math.NewInt(17)
-	fundGuildToken(t, f.k, f.ctx, f.collateralAcc, foreignDenom, foreignDeposit)
-	require.NoError(t, confiscate(foreignGuildId, foreignDeposit, f.collateralAcc))
+	var protectedErr *types.GuildBankConfiscationError
+	refused := func(guildId string, amount math.Int, address string) {
+		t.Helper()
+		err := confiscate(guildId, amount, address)
+		require.ErrorAs(t, err, &protectedErr)
+		require.Equal(t, "provider_pool", protectedErr.Reason)
+	}
 
 	const capacity, duration = uint64(100), uint64(50)
 	collateral := math.NewIntFromUint64(capacity / unit).Mul(math.NewIntFromUint64(duration)).Mul(f.provider.Rate.Amount)
 	fundGuildToken(t, f.k, f.ctx, f.consumerAcc, guildDenom, collateral)
-
 	_, err = f.ms.AgreementOpen(f.ctx, &types.MsgAgreementOpen{
 		Creator:    f.consumer.Creator,
 		ProviderId: f.provider.Id,
@@ -116,36 +114,30 @@ func checkGuildCollateral(t *testing.T, unit uint64) {
 	})
 	require.NoError(t, err)
 
-	err = confiscate(guild.Id, math.OneInt(), f.collateralAcc)
-	var protectedErr *types.GuildBankConfiscationError
-	require.ErrorAs(t, err, &protectedErr)
-	require.Equal(t, "consumer_collateral", protectedErr.Reason)
-	require.Equal(t, collateral, f.k.ProviderCollateralObligation(f.ctx, f.provider))
-
-	cc := f.k.NewCurrentContext(f.ctx)
-	err = cc.GetGuild(guild.Id).BankConfiscateAndBurn(math.OneInt(), strings.ToUpper(f.collateralAcc.String()))
-	require.ErrorAs(t, err, &protectedErr)
-	require.Equal(t, "consumer_collateral", protectedErr.Reason,
-		"bech32 casing must not bypass provider collateral protection")
-
 	excess := math.NewInt(37)
 	fundGuildToken(t, f.k, f.ctx, f.collateralAcc, guildDenom, excess)
-	require.NoError(t, confiscate(guild.Id, excess, f.collateralAcc))
-	require.Equal(t, collateral, f.k.BankKeeper().SpendableCoin(f.ctx, f.collateralAcc, guildDenom).Amount)
+	refused(guild.Id, math.OneInt(), f.collateralAcc.String())
+	refused(guild.Id, math.OneInt(), strings.ToUpper(f.collateralAcc.String()))
+	require.Equal(t, collateral.Add(excess), f.k.BankKeeper().SpendableCoin(f.ctx, f.collateralAcc, guildDenom).Amount)
+
+	foreignGuildId := "0-foreign"
+	foreignDenom := "uguild." + foreignGuildId
+	fundGuildToken(t, f.k, f.ctx, f.collateralAcc, foreignDenom, math.NewInt(17))
+	refused(foreignGuildId, math.NewInt(17), f.collateralAcc.String())
 
 	earnings := math.NewInt(23)
 	fundGuildToken(t, f.k, f.ctx, f.earningsAcc, guildDenom, earnings)
-	require.NoError(t, confiscate(guild.Id, earnings, f.earningsAcc))
-	require.True(t, f.k.BankKeeper().SpendableCoin(f.ctx, f.earningsAcc, guildDenom).Amount.IsZero())
+	refused(guild.Id, earnings, f.earningsAcc.String())
+	require.Equal(t, earnings, f.k.BankKeeper().SpendableCoin(f.ctx, f.earningsAcc, guildDenom).Amount)
 
 	legacyEscrow := sdk.AccAddress("legacy_ibc_escrow_addr")
 	f.k.SetLegacyGuildBankEscrow(f.ctx, legacyEscrow.String())
 	fundGuildToken(t, f.k, f.ctx, legacyEscrow, guildDenom, math.OneInt())
-	err = confiscate(guild.Id, math.OneInt(), legacyEscrow)
+	err = confiscate(guild.Id, math.OneInt(), legacyEscrow.String())
 	require.True(t, errors.As(err, &protectedErr))
 	require.Equal(t, "ibc_escrow_backing", protectedErr.Reason)
 
-	cc = f.k.NewCurrentContext(f.ctx)
+	cc := f.k.NewCurrentContext(f.ctx)
 	err = cc.GetGuild(guild.Id).BankConfiscateAndBurn(math.OneInt(), strings.ToUpper(legacyEscrow.String()))
 	require.True(t, errors.As(err, &protectedErr))
 	require.Equal(t, "ibc_escrow_backing", protectedErr.Reason,

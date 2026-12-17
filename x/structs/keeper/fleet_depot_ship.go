@@ -206,10 +206,11 @@ func (h *StructCache) shipOut(p *PlayerCache, defenders []string) error {
 	return nil
 }
 
+// A sold ship leaves the store like any other removed struct, with the
+// EventDelete that tells indexers to drop it.
 func (h *StructCache) commitShipment() {
 	if h.Changed {
-		store := prefix.NewStore(runtime.KVStoreAdapter(h.CC.k.storeService.OpenKVStore(h.CC.ctx)), types.KeyPrefix(types.StructKey))
-		store.Delete([]byte(h.ID()))
+		h.CC.k.RemoveStruct(h.CC.ctx, h.ID())
 		h.Changed = false
 	}
 }

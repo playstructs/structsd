@@ -98,6 +98,14 @@ message EventGuildRankPurchase {
   message EventPlanetAttribute  { PlanetAttributeRecord planetAttributeRecord = 1; }
   message EventPlayer           { Player player = 1; }
   message EventProvider         { Provider provider = 1; }
+  // Emitted instead of EventProvider when only the collateral ledger changed,
+  // as on every checkpoint. Apply these fields to the stored provider.
+  message EventProviderLedger {
+    string providerId        = 1;
+    string collateralReserve = 2;
+    string pendingEarnings   = 3;
+    bool   reserveSetAside   = 4;
+  }
   message EventReactor          { Reactor reactor = 1; }
   message EventStruct           { Struct structure = 1; }
   message EventStructAttribute  { StructAttributeRecord structAttributeRecord = 1; }

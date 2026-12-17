@@ -421,9 +421,10 @@ func testGuildDenominatedAgreementLifecycle(t *testing.T, guildOwned, brownout b
 	earned := bApp.BankKeeper.SpendableCoin(ctx, earningsPool, guildDenom).Amount
 	require.True(t, earned.IsPositive())
 
+	// Provider earnings are never confiscatable.
 	cc = bApp.StructsKeeper.NewCurrentContext(ctx)
-	require.NoError(t, cc.GetGuild(guild.Id).BankConfiscateAndBurn(math.OneInt(), earningsPool.String()))
-	cc.CommitAll()
+	require.ErrorContains(t, cc.GetGuild(guild.Id).BankConfiscateAndBurn(math.OneInt(), earningsPool.String()), "provider_pool")
+	require.Equal(t, earned, bApp.BankKeeper.SpendableCoin(ctx, earningsPool, guildDenom).Amount)
 
 	closing := bApp.StructsKeeper.NewCurrentContext(ctx).GetAgreement(agreementIds[0])
 	require.Equal(t, consumerOwnerID, closing.GetOwnerId())

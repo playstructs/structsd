@@ -73,26 +73,29 @@ func TestZeroHeightRebase_MovesTheExpirationIndex(t *testing.T) {
 		"the agreement must be indexed at its rebased end block")
 }
 
-/* TestZeroHeightRebase_ExhaustedAgreementGetsOneBlock covers an agreement with
- * nothing left. Zero would index it at a height the chain never reaches, and an
- * expiry gets exactly one attempt - so it would hold capacity in the provider's
- * load forever rather than settling.
+/* TestZeroHeightRebase_ExhaustedAgreementSettles covers an agreement with
+ * nothing left, on its end block or past it. It is settled on the old clock:
+ * zero blocks would never expire, and one more block would be unpaid service
+ * that makes the import's reserve check refuse the genesis.
  */
-func TestZeroHeightRebase_ExhaustedAgreementGetsOneBlock(t *testing.T) {
-	f := setupTeardownFixture(t, 10, "0.5", "0.25")
+func TestZeroHeightRebase_ExhaustedAgreementSettles(t *testing.T) {
+	for _, advance := range []int64{50, 60} {
+		f := setupTeardownFixture(t, 10, "0.5", "0.25")
+		agreement, _ := f.openAgreement(t, 100, 50)
+		advanceBlocks(f, advance)
 
-	agreement, _ := f.openAgreement(t, 100, 50)
-	advanceBlocks(f, 50) // sitting exactly on the end block
+		cc := f.k.NewCurrentContext(sdk.UnwrapSDKContext(f.ctx))
+		require.NoError(t, cc.RebaseAgreementsForZeroHeightGenesis())
+		require.NoError(t, cc.CommitAll())
 
-	cc := f.k.NewCurrentContext(sdk.UnwrapSDKContext(f.ctx))
-	require.NoError(t, cc.RebaseAgreementsForZeroHeightGenesis())
-	cc.CommitAll()
-
-	rebased, found := f.k.GetAgreement(f.ctx, agreement.Id)
-	require.True(t, found)
-	require.Equal(t, uint64(1), rebased.EndBlock,
-		"an exhausted agreement must expire on the new chain's first block, not never")
-	require.Contains(t, f.k.GetAllAgreementIdByExpirationIndex(f.ctx, 1), agreement.Id)
+		_, found := f.k.GetAgreement(f.ctx, agreement.Id)
+		require.False(t, found, "an exhausted agreement settles instead of carrying over")
+		require.Zero(t, f.agreementLoad())
+		require.NoError(t, f.k.AuditProviderReserves(sdk.UnwrapSDKContext(f.ctx).WithBlockHeight(0), true),
+			"the zero-height genesis must import")
+		require.Equal(t, int64(50000), f.balance(f.earningsAcc).Int64())
+		require.True(t, f.balance(f.collateralAcc).IsZero())
+	}
 }
 
 /* TestZeroHeightRebase_ProviderCheckpointFollows pins the two clocks moving

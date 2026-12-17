@@ -747,10 +747,14 @@ func (cache *AgreementCache) rescaledDuration(newCapacity uint64) (uint64, error
 		return 0, types.NewParameterValidationError("duration", rescaled, "below_minimum").WithRange(1, cache.GetProvider().GetDurationMaximum())
 	}
 
-	if !value.Mod(divisor).IsZero() {
-		return 0, types.NewParameterValidationError("capacity", newCapacity, "inexact_resize")
-	}
 	return rescaled, nil
+}
+
+// resizeRefund is the unearned collateral that no longer buys a whole block at
+// the new capacity. It is the consumer's own money, so it is returned exactly.
+func (cache *AgreementCache) resizeRefund(newCapacity, newDuration uint64) math.Int {
+	kept := cache.GetProvider().GetProvider().ServiceCost(newCapacity, newDuration)
+	return cache.GetRemainingCollateral().Sub(kept)
 }
 
 func (cache *AgreementCache) CapacityIncrease(amount uint64) error {
@@ -793,8 +797,12 @@ func (cache *AgreementCache) CapacityIncrease(amount uint64) error {
 		return err
 	}
 
-	// Validate the exact exchange before any sweep. Bill the old load first.
+	// Bill the old load before any payout, then return the fraction of a block
+	// the new capacity cannot buy. Both can refuse, so they precede the sweep.
 	if err := cache.checkpointProvider(); err != nil {
+		return err
+	}
+	if err := cache.payConsumer(cache.resizeRefund(newCapacity, newDuration)); err != nil {
 		return err
 	}
 	// Everything that can fail is behind us. The penalty has to be priced before
@@ -864,8 +872,12 @@ func (cache *AgreementCache) CapacityDecrease(amount uint64) error {
 		return err
 	}
 
-	// Validate the exact exchange before any sweep. Bill the old load first.
+	// Bill the old load before any payout, then return the fraction of a block
+	// the new capacity cannot buy. Both can refuse, so they precede the sweep.
 	if err := cache.checkpointProvider(); err != nil {
+		return err
+	}
+	if err := cache.payConsumer(cache.resizeRefund(newCapacity, newDuration)); err != nil {
 		return err
 	}
 	// Everything that can fail is behind us. The penalty has to be priced before

@@ -37,20 +37,22 @@ func TestReserveCheckpointTiming(t *testing.T) {
 	}
 }
 
+// Nineteen unit-blocks buy one whole block at ten units. The nine that do not
+// fit return to the consumer at once instead of refusing the change.
 func TestReservePricingResize(t *testing.T) {
 	f := pricedProvider(t, 1)
 	a, _ := f.openAgreement(t, 1000, 20)
 	advanceBlocks(f, 1)
-	before := snapshotPools(t, f, a.Id)
 	_, err := f.ms.AgreementCapacityIncrease(f.ctx, &types.MsgAgreementCapacityIncrease{Creator: f.consumer.Creator, AgreementId: a.Id, CapacityIncrease: 9000})
-	require.ErrorContains(t, err, "inexact_resize")
-	requireUntouched(t, f, a.Id, before)
-	require.Equal(t, a.StartBlock, f.k.NewCurrentContext(f.ctx).GetProvider(f.provider.Id).GetCheckpointBlock())
-	advanceBlocks(f, 19)
+	require.NoError(t, err)
+	require.Equal(t, int64(9), f.balance(f.consumerAcc).Int64())
+	require.NoError(t, f.k.AuditProviderReserves(sdk.UnwrapSDKContext(f.ctx), false))
+	advanceBlocks(f, 1)
 	cc := f.k.NewCurrentContext(f.ctx)
 	cc.AgreementExpirations()
 	cc.CommitAll()
-	require.Equal(t, int64(20), f.balance(f.earningsAcc).Int64())
+	require.Equal(t, int64(11), f.balance(f.earningsAcc).Int64())
+	require.True(t, f.balance(f.collateralAcc).IsZero())
 }
 
 func TestReserveConsumerPenalty(t *testing.T) {
@@ -147,16 +149,16 @@ func TestReserveNormalSettlement(t *testing.T) {
 				if n == c.units || blocks == 0 || blocks > 1000000 {
 					continue
 				}
+				before := f.balance(f.consumerAcc).Int64()
 				if n > c.units {
 					err = increaseCapacity(f, c.id, uint64((n-c.units)*unit))
 				} else {
 					err = decreaseCapacity(f, c.id, uint64((c.units-n)*unit))
 				}
-				if (c.total-c.elapsed)*c.units%n != 0 {
-					require.ErrorContains(t, err, "inexact_resize")
-					break
-				}
 				require.NoError(t, err)
+				// The fraction of a block the new capacity cannot buy is refunded.
+				leftover := ((c.total-c.elapsed)*c.units - blocks*n) * rate
+				require.Equal(t, leftover, f.balance(f.consumerAcc).Int64()-before)
 				c.units, c.total, c.elapsed = n, blocks, 0
 			case 4, 5:
 				c := active[idx]
@@ -333,5 +335,59 @@ func TestReserveMigrationSetsAsideUnpricedProvider(t *testing.T) {
 	require.Equal(t, "20.000000000000000000", p.CollateralReserve)
 	require.Equal(t, uint64(1), p.PricingUnit())
 	require.Equal(t, int64(20), f.balance(f.collateralAcc).Int64())
-	require.Error(t, f.k.AuditProviderReserves(ctx, false), "a set-aside provider stays visible to the audit")
+	require.True(t, p.ReserveSetAside, "the set-aside state is visible on the provider")
+	require.NoError(t, f.k.AuditProviderReserves(ctx, false))
+	require.NoError(t, f.k.AuditProviderReserves(ctx, true), "an export of this state must import")
+
+	// Settling its last agreement makes the ledger exact again.
+	_, err := f.ms.ProviderDelete(f.ctx, &types.MsgProviderDelete{Creator: f.ownerAcc.String(), ProviderId: f.provider.Id})
+	require.NoError(t, err)
+	_, found = f.k.GetProvider(f.ctx, f.provider.Id)
+	require.False(t, found)
+	require.True(t, f.balance(f.collateralAcc).IsZero())
+}
+
+// A reserve that drifted above what its agreements need, here by three coins
+// donated and reserved, clears to the provider when the last agreement ends,
+// so the provider can still be deleted.
+func TestReserveRemainderClearsWithLastAgreement(t *testing.T) {
+	f := setupTeardownFixture(t, 1, "0", "0")
+	a, _ := f.openAgreement(t, 1, 5)
+	f.fund(t, f.collateralAcc, 3)
+	p, _ := f.k.GetProvider(f.ctx, f.provider.Id)
+	p.CollateralReserve = "8.000000000000000000"
+	_, err := f.k.SetProvider(f.ctx, p)
+	require.NoError(t, err)
+
+	advanceBlocks(f, 5)
+	cc := f.k.NewCurrentContext(f.ctx)
+	cc.AgreementExpirations()
+	require.NoError(t, cc.CommitAll())
+	f.requireSettledOnce(t, a)
+	p, _ = f.k.GetProvider(f.ctx, f.provider.Id)
+	require.Empty(t, p.CollateralReserve)
+	require.Equal(t, int64(8), f.balance(f.earningsAcc).Int64())
+	require.True(t, f.balance(f.collateralAcc).IsZero())
+	_, err = f.ms.ProviderDelete(f.ctx, &types.MsgProviderDelete{Creator: f.ownerAcc.String(), ProviderId: f.provider.Id})
+	require.NoError(t, err)
+}
+
+// A checkpoint moves only the collateral ledger, so it announces those fields
+// rather than republishing the whole provider.
+func TestReserveCheckpointEmitsLedgerEventOnly(t *testing.T) {
+	f := setupTeardownFixture(t, 1, "0", "0")
+	f.openAgreement(t, 1, 20)
+	advanceBlocks(f, 3)
+	ctx := sdk.UnwrapSDKContext(f.ctx).WithEventManager(sdk.NewEventManager())
+	cc := f.k.NewCurrentContext(ctx)
+	require.NoError(t, cc.GetProvider(f.provider.Id).Checkpoint())
+	require.NoError(t, cc.CommitAll())
+	counts := map[string]int{}
+	for _, event := range ctx.EventManager().Events() {
+		counts[event.Type]++
+	}
+	require.Zero(t, counts["structs.structs.EventProvider"])
+	require.Equal(t, 1, counts["structs.structs.EventProviderLedger"])
+	p, _ := f.k.GetProvider(ctx, f.provider.Id)
+	require.Equal(t, "17.000000000000000000", p.CollateralReserve, "the row is still written")
 }

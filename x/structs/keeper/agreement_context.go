@@ -99,10 +99,10 @@ func (cc *CurrentContext) NewAgreement(agreement types.Agreement) (*AgreementCac
  * are then rebased to zero alongside the agreements - the two have to move
  * together or Checkpoint() bills a span the agreements no longer claim.
  *
- * An agreement with nothing left is given one block rather than zero. Zero would
- * index it at a height the chain never reaches, and an expiry gets exactly one
- * attempt: it would hold capacity in the provider's load forever, which is what
- * agreement-expiry-liveness exists to catch.
+ * An agreement with nothing left is settled here, on the old clock, as its
+ * expiry would have settled it. Zero blocks would index it at a height the
+ * chain never reaches, and one more block would be service nobody paid for, so
+ * the import's reserve check would find the pool short and refuse the genesis.
  */
 func (cc *CurrentContext) RebaseAgreementsForZeroHeightGenesis() error {
 	uctx := sdk.UnwrapSDKContext(cc.ctx)
@@ -119,15 +119,17 @@ func (cc *CurrentContext) RebaseAgreementsForZeroHeightGenesis() error {
 	}
 
 	for _, agreement := range cc.k.GetAllAgreement(cc.ctx) {
-		remaining := uint64(1)
-		if agreement.EndBlock > exportHeight {
-			remaining = agreement.EndBlock - exportHeight
-		}
-
 		cache := cc.GetAgreement(agreement.Id)
 		if !cache.LoadAgreement() {
 			return types.NewObjectNotFoundError("agreement", agreement.Id)
 		}
+		if agreement.EndBlock <= exportHeight {
+			if err := cache.Expire(); err != nil {
+				return err
+			}
+			continue
+		}
+		remaining := agreement.EndBlock - exportHeight
 
 		// SetEndBlock records PreviousEndBlock, so Commit clears the row at the
 		// old absolute height and writes the rebased one.

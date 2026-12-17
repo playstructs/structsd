@@ -20,12 +20,16 @@ import (
 type poolResult struct {
 	ID, Denom, Held, Required, Deficit string
 	Agreements                         int
+	// SetAside is why the upgrade would set this provider aside: reserve its
+	// whole pool and hold its revenue instead of pricing it.
+	SetAside string `json:",omitempty"`
 }
 
 type report struct {
 	Height   int64
 	Pools    []poolResult
 	Deficits int
+	SetAside int
 }
 
 func inspect(data []byte) (report, error) {
@@ -77,72 +81,106 @@ func inspect(data []byte) (report, error) {
 		balances[row.Address] = row.Coins
 	}
 	cdc := codec.NewProtoCodec(codectypes.NewInterfaceRegistry())
-	var gs types.GenesisState
-	byProvider := map[string][]types.Agreement{}
+	var providers []types.Provider
+	seen := map[string]bool{}
 	for _, raw := range g.ProviderList {
 		var p types.Provider
 		if err := cdc.UnmarshalJSON(raw, &p); err != nil {
 			return r, err
 		}
-		if p.Id == "" || !owners[p.Owner] {
-			return r, fmt.Errorf("invalid provider or owner %q", p.Id)
+		if p.Id == "" || seen[p.Id] {
+			return r, fmt.Errorf("missing or duplicate provider id %q", p.Id)
 		}
-		if err := types.ValidateProviderRate(p.Rate); err != nil {
-			return r, err
-		}
-		if err := p.ValidatePenalties(); err != nil {
-			return r, err
-		}
-		gs.ProviderList = append(gs.ProviderList, p)
+		seen[p.Id] = true
+		providers = append(providers, p)
 	}
+	byProvider := map[string][]types.Agreement{}
+	agreements := map[string]bool{}
 	for _, raw := range g.AgreementList {
 		var a types.Agreement
 		if err := cdc.UnmarshalJSON(raw, &a); err != nil {
 			return r, err
 		}
-		if !owners[a.Owner] {
-			return r, fmt.Errorf("missing agreement owner %s", a.Owner)
+		if a.Id == "" || agreements[a.Id] {
+			return r, fmt.Errorf("missing or duplicate agreement id %q", a.Id)
 		}
-		gs.AgreementList = append(gs.AgreementList, a)
+		agreements[a.Id] = true
 		byProvider[a.ProviderId] = append(byProvider[a.ProviderId], a)
 	}
-	if err := gs.ValidateProviderPricing(); err != nil {
-		return r, err
+	for id := range byProvider {
+		if !seen[id] {
+			return r, fmt.Errorf("agreement for missing provider %s", id)
+		}
 	}
-	for _, p := range gs.ProviderList {
+	for _, p := range providers {
 		rows := byProvider[p.Id]
-		clock := grid[keeper.GetGridAttributeIDByObjectId(types.GridAttributeType_checkpointBlock, p.Id)]
-		reserve, load, err := p.ReserveAtCheckpoint(rows, clock, uint64(height))
-		if err != nil {
-			return r, err
-		}
-		if grid[keeper.GetGridAttributeIDByObjectId(types.GridAttributeType_load, p.Id)] != load {
-			return r, fmt.Errorf("provider %s load mismatch", p.Id)
-		}
-		stored, pending, err := p.Accounting()
-		if err != nil {
-			return r, err
-		}
-		if p.CollateralReserve != "" && !stored.Equal(reserve) {
-			return r, fmt.Errorf("provider %s reserve mismatch", p.Id)
-		}
-		required, err := reserve.Ceil().TruncateInt().SafeAdd(pending)
-		if err != nil {
-			return r, err
-		}
 		address, err := bech32.ConvertAndEncode("structs", keeper.GetProviderCollateralPoolLocation(p.Id))
 		if err != nil {
 			return r, err
 		}
 		held := balances[address].AmountOf(p.Rate.Denom)
+		row := poolResult{ID: p.Id, Denom: p.Rate.Denom, Held: held.String(), Agreements: len(rows)}
+		required, err := price(p, rows, owners, grid, uint64(height))
+		if err != nil {
+			row.SetAside = err.Error()
+			r.SetAside++
+			r.Pools = append(r.Pools, row)
+			continue
+		}
 		deficit := math.ZeroInt()
 		if held.LT(required) {
 			deficit = required.Sub(held)
 			r.Deficits++
 		}
-		r.Pools = append(r.Pools, poolResult{p.Id, p.Rate.Denom, held.String(), required.String(), deficit.String(), len(rows)})
+		row.Required, row.Deficit = required.String(), deficit.String()
+		r.Pools = append(r.Pools, row)
 	}
 	return r, nil
+}
+
+// price applies the checks the upgrade applies to one provider. An idle one is
+// not validated, because the chain does not price it either. An error is what
+// would make the upgrade set the provider aside.
+func price(p types.Provider, rows []types.Agreement, owners map[string]bool, grid map[string]uint64, height uint64) (math.Int, error) {
+	zero := math.ZeroInt()
+	if p.ReserveSetAside {
+		return zero, fmt.Errorf("provider %s reserve already set aside", p.Id)
+	}
+	if err := (types.GenesisState{ProviderList: []types.Provider{p}}).ValidateProviderPricing(); err != nil {
+		return zero, err
+	}
+	if len(rows) > 0 || p.PendingEarnings != "" {
+		if !owners[p.Owner] {
+			return zero, fmt.Errorf("missing provider owner %s", p.Owner)
+		}
+		if err := types.ValidateProviderRate(p.Rate); err != nil {
+			return zero, err
+		}
+		if err := p.ValidatePenalties(); err != nil {
+			return zero, err
+		}
+	}
+	for _, a := range rows {
+		if !owners[a.Owner] {
+			return zero, fmt.Errorf("missing agreement owner %s", a.Owner)
+		}
+	}
+	clock := grid[keeper.GetGridAttributeIDByObjectId(types.GridAttributeType_checkpointBlock, p.Id)]
+	reserve, load, err := p.ReserveAtCheckpoint(rows, clock, height)
+	if err != nil {
+		return zero, err
+	}
+	if grid[keeper.GetGridAttributeIDByObjectId(types.GridAttributeType_load, p.Id)] != load {
+		return zero, fmt.Errorf("provider %s load mismatch", p.Id)
+	}
+	stored, pending, err := p.Accounting()
+	if err != nil {
+		return zero, err
+	}
+	if p.CollateralReserve != "" && !stored.Equal(reserve) {
+		return zero, fmt.Errorf("provider %s reserve mismatch", p.Id)
+	}
+	return reserve.Ceil().TruncateInt().SafeAdd(pending)
 }
 
 func main() {
@@ -164,7 +202,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	if r.Deficits != 0 {
+	if r.Deficits != 0 || r.SetAside != 0 {
 		os.Exit(1)
 	}
 }
