@@ -83,7 +83,9 @@ var dependencyFloors = []dependencyFloor{
 		// reactor, closing a heap-amplification DoS from crafted gossip, and
 		// fixes the setRecheckFull/setDone race that produced spurious
 		// ErrRecheckFull - the shape of this repo's stuck-mempool incidents.
-		// v0.38.27 also changes block time selection at exactly half the vote.
+		// v0.38.27 also changes block time selection: the median needs more than
+		// half the vote and ignores nil votes. Older validators can reject the
+		// result, so that part needs a coordinated upgrade.
 		path:   "github.com/cometbft/cometbft",
 		floor:  "v0.38.27",
 		reason: "strict majority block time (GHSA-xhmq-g59g-c4cv), mempool filter and ErrRecheckFull fixes",

@@ -390,27 +390,33 @@ presented as a recurring public-node stall and never a validator fork, and why a
 cleared it: the stale value lived in process memory. Read the gas delta before reading code — 1024
 here was a 1000-gas `Delete` plus 3 gas/byte on an 8-byte value that one node saw and the others
 did not, which names the key shape and the branch without touching the handler. `go.mod` requires
-`github.com/cosmos/iavl` v1.2.8 for cosmos/iavl#1142 and `app/arch_deps_test.go` holds the floor
-at v1.2.7; an SDK or store bump that resolves it lower reintroduces the incident. Not a state
-change, so no upgrade handler: it rode in v0.22.0 because that was the next binary.
+`github.com/cosmos/iavl` v1.2.9, and `app/arch_deps_test.go` holds that floor. The fix,
+cosmos/iavl#1142, arrived in v1.2.7, so an SDK or store bump that resolves it lower than that
+reintroduces the incident. Not a state change, so no upgrade handler: it rode in v0.22.0 because that was the next binary.
 `docs/runbooks/consensus-failure-lastresultshash.md` is the operator side.
 
 **A security-driven dependency floor goes in `app/arch_deps_test.go`, and one that changes what the
 chain accepts needs a coordinated upgrade.** `TestArch_DependencyFloors` reads `go.mod` — test
-binaries carry no dependency list in their build info — and holds `iavl` ≥ v1.2.7, `ibc-go/v10`
-≥ v10.1.0 (ASA-2025-004, the acknowledgement round-trip check), `cosmos-sdk` ≥ v0.53.8 (tx-decode
-panics, the secp256k1 SEC1 tag check, distribution block-hook errors) and `cometbft` ≥ v0.38.25
-(mempool heap amplification, the `ErrRecheckFull` race). Each entry carries the reason in its
+binaries carry no dependency list in their build info — and holds `iavl` ≥ v1.2.9 (the
+fast-node race, snapshot import bounds), `ibc-go/v10` ≥ v10.1.0 (ASA-2025-004, the acknowledgement
+round-trip check), `cosmos-sdk` ≥ v0.53.9 (CheckTx expiry, tx-decode panics, the secp256k1 SEC1 tag
+check, distribution block-hook errors) and `cometbft` ≥ v0.38.27 (the block-time median, mempool
+heap amplification, the `ErrRecheckFull` race). Each entry carries the reason in its
 failure message; add the next one there rather than in a comment on the require line, because the
 require line is what `go mod tidy` and a transitive bump rewrite. The floors are not all the same
-kind of fix, and the difference decides how a bump ships. The IAVL and CometBFT fixes are
-node-local — a node on either version agrees with the network wherever the old one was reading or
-gossiping correctly — so they can ride any binary. The IBC acknowledgement check and the pubkey tag
-check each **reject an input the old binary accepts**, and a network split across those two
-behaviours diverges on the first such transaction, so they ride a named upgrade or not at all.
-Read the changelog for that distinction before deciding a patch bump is safe to roll. Also note
-what an SDK bump does not do: v0.53.8 still pins `iavl` v1.2.2 indirectly, so the explicit require
-in `go.mod` is what holds the version, and the floor test is what notices if a tidy drops it.
+kind of fix, and the difference decides how a bump ships. The IAVL, CheckTx expiry
+and CometBFT mempool fixes are node-local — a node on either version agrees with the network
+wherever the old one was reading or gossiping correctly — so they can ride any binary. The IBC
+acknowledgement check and the pubkey tag check each **reject an input the old binary accepts**, and
+a network split across those two behaviours diverges on the first such transaction, so they ride a
+named upgrade or not at all. CometBFT v0.38.27 is the same kind in the other direction: its
+proposers pick block time by strict majority and ignore nil votes, and an older validator rejects a
+block whose time its own rule would not have picked. A single nil vote can be enough. Patched nodes
+accept either time, which is what lets them replay the block an upgrade stopped at, but that does
+not make a mixed validator set safe. **The classification belongs to the fix, not the dependency**,
+so read the changelog before deciding a patch bump is safe to roll. Also note what an SDK bump does
+not do: v0.53.9 still pins older `iavl` and `cometbft` versions, so the explicit requires in
+`go.mod` are what hold them, and the floor test is what notices if a tidy drops one.
 
 **A proto3 enum is an open int32, so a switch on one that decides authorization must end in a
 default that denies.** The generated decoder shifts bytes into an int32 and never consults the
