@@ -37,6 +37,8 @@ type report struct {
 	AllocationPowerMW          map[string]string
 	Providers                  map[string]provider
 	RecoveryOwners             map[string]string
+	ProviderHolds              map[string]string
+	fundedPools                []string
 	Agreements                 map[string]agreement
 	Permissions                map[string]string
 	RankGrants                 []rankGrant
@@ -72,11 +74,12 @@ func analyze(d *export, ids []string) (*report, error) {
 		Rules: []string{
 			"Preserve retained players, keys, valid permissions, bank balances, staked Alpha and player Ore.",
 			"Preserve guilds and substations. Recheck allocations after the grid rebuild.",
+			"Transfer settled provider collateral and earnings to the recorded owner vault before reset.",
 			"Reset planets, structs, depot stock, production, providers and agreements. No generator fuel refund.",
 			"Reset or create one unlocated fleet with one full-health Command Ship per retained player.",
 			"No new vesting.",
 		},
-		Pending: []string{"cutoff and exclusion list", "validator and reactor mapping", "provider and agreement settlement", "Alpha distributions", "post-reset grid and ship activation"}}
+		Pending: []string{"cutoff and exclusion list", "validator and reactor mapping", "Alpha distributions", "post-reset grid and ship activation"}}
 	var err error
 	if r.Guilds, err = index(g.GuildList, types.ObjectType_guild, func(v guild) string { return v.ID }); err != nil {
 		return nil, err
@@ -108,6 +111,9 @@ func analyze(d *export, ids []string) (*report, error) {
 	r.reviewLinks()
 	if err = r.preview(g, ids); err != nil {
 		return nil, err
+	}
+	for id, reason := range r.ProviderHolds {
+		r.flag("%s provider payout blocked: %s", id, reason)
 	}
 	sort.Strings(r.StakingIssues)
 	sort.Strings(r.Findings)
@@ -205,8 +211,21 @@ func (r *report) inventory(g game) error {
 		}
 		r.RecoveryOwners[v.ProviderID] = v.OwnerID
 	}
+	// A missing agreement alone doesn't establish that collateral is free.
+	// Check both indicators used by provider deletion, even for empty pools.
+	r.ProviderHolds = map[string]string{}
+	for _, id := range append(keys(r.Providers), keys(r.RecoveryOwners)...) {
+		v := r.Providers[id]
+		switch {
+		case v.CollateralReserve != "" || v.ReserveSetAside:
+			r.ProviderHolds[id] = "unsettled collateral reserve"
+		case grid[keeper.GetGridAttributeIDByObjectId(types.GridAttributeType_load, id)] != 0:
+			r.ProviderHolds[id] = "nonzero agreement load"
+		}
+	}
 	contracts := map[string]string{}
 	for _, a := range r.Agreements {
+		r.ProviderHolds[a.ProviderID] = "settle active agreements"
 		if r.Providers[a.ProviderID].ID == "" {
 			r.flag("%s missing provider %s", a.ID, a.ProviderID)
 		}

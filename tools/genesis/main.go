@@ -106,7 +106,7 @@ func (r *report) summary(out io.Writer) error {
 		}
 		fmt.Fprintln(out, "  "+f)
 	}
-	_, err := fmt.Fprintln(out, "Pending decisions include validator mapping, pool settlement, exclusions and Alpha distributions. No state changed.")
+	_, err := fmt.Fprintln(out, "Model and build transfer settled provider pools to owner vaults. Pending decisions include validator mapping, exclusions and Alpha distributions. No state changed.")
 	return err
 }
 

@@ -28,6 +28,19 @@ func (r *report) preview(g game, ids []string) error {
 		}
 		excluded[id] = true
 	}
+	for _, addr := range r.fundedPools {
+		id := r.Accounts[addr].Owner
+		if r.ProviderHolds[id] != "" {
+			continue
+		}
+		owner := r.providerOwner(id)
+		switch {
+		case r.Players[owner] == nil && r.Guilds[owner].ID == "":
+			r.ProviderHolds[id] = fmt.Sprintf("unknown provider owner %q", owner)
+		case excluded[owner]:
+			r.ProviderHolds[id] = fmt.Sprintf("no retained vault for owner %q", owner)
+		}
+	}
 	ship := types.CreateStructTypeGenesis()[types.CommandStructTypeId-1]
 	plan := fleetPlan{Health: ship.MaxHealth, Draw: ship.PassiveDraw, Activation: "online only if supported after grid rebuild"}
 	totals := amounts{"retained": "0", "excluded": "0", "stake": "0", "unbonding": "0"}

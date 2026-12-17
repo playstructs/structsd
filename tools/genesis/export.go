@@ -75,7 +75,11 @@ type station struct {
 	Deleting  bool `json:"deletion_pending"`
 }
 type allocation struct{ ID, SourceObjectID, DestinationID, Controller, Type string }
-type provider struct{ ID, Owner, SubstationID string }
+type provider struct {
+	ID, Owner, SubstationID string
+	CollateralReserve       string
+	ReserveSetAside         bool
+}
 type agreement struct{ ID, Owner, ProviderID, AllocationID, Capacity, StartBlock, EndBlock string }
 type infusion struct {
 	OwnerID, PlayerID, DestinationID, Address string

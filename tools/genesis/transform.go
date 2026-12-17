@@ -283,6 +283,10 @@ func buildCandidate(data []byte, p plan, r *report, a *audit) (output []byte, er
 			err = fmt.Errorf("candidate import failed: %v", v)
 		}
 	}()
+	if len(a.Economy.ProviderHolds) > 0 {
+		id := keys(a.Economy.ProviderHolds)[0]
+		return nil, fmt.Errorf("provider %q payout blocked: %s, see model ProviderHolds", id, a.Economy.ProviderHolds[id])
+	}
 	if len(a.Economy.Unsettled) > 0 {
 		return nil, fmt.Errorf("unresolved balances at %q, see model Unsettled", keys(a.Economy.Unsettled))
 	}

@@ -41,6 +41,10 @@ type account struct {
 }
 type position struct{ Shares, FloorTokens string }
 
+func (a *account) isProviderPool() bool {
+	return a.Class == "provider_collateral" || a.Class == "provider_earnings"
+}
+
 func integer(s string) (*big.Int, error) {
 	n, ok := new(big.Int).SetString(s, 10)
 	if !ok || n.Sign() < 0 || n.String() != s {
@@ -213,10 +217,11 @@ func (r *report) custody(d *export) error {
 		if a.Class == "player_key" || a.Class == "player_vault" {
 			r.Players[a.Owner].Bank.merge(a.Bank)
 		}
-		if strings.HasPrefix(a.Class, "provider_") && len(a.Bank) > 0 {
-			r.flag("%s %s needs settlement %v", a.Owner, a.Class, a.Bank)
+		if a.isProviderPool() && len(a.Bank) > 0 {
+			r.fundedPools = append(r.fundedPools, b.Address)
 		}
 	}
+	sort.Strings(r.fundedPools)
 	if !maps.Equal(r.BankTotals, r.Supply) {
 		r.flag("bank supply mismatch, reconcile every denomination")
 	}

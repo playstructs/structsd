@@ -12,11 +12,22 @@ import (
 	"structs/x/structs/types"
 )
 
-type movement struct{ ID, From, To, Denom, Amount string }
+type movement struct {
+	ID, From, To, Denom, Amount string
+	ProviderID                  string `json:",omitempty"`
+	OwnerID                     string `json:",omitempty"`
+	Pool                        string `json:",omitempty"`
+	Recovery                    bool   `json:",omitempty"`
+}
+type guildReserve struct {
+	Denom, Supply, CollateralAddress, CollateralUalpha string
+}
 type economy struct {
+	GuildReserves             map[string]guildReserve
 	Before, After             amounts
 	Minted, Burned, MintLimit string
 	Entries                   []movement
+	ProviderHolds             map[string]string
 	Changed                   map[string]amounts
 	Unsettled                 map[string]amounts
 	balances                  map[string]amounts
@@ -144,16 +155,58 @@ func (l *ledger) split(v distribution) error {
 		if row.credit.Sign() == 0 {
 			return fmt.Errorf("%s would award zero to %s", v.ID, row.addr)
 		}
-		if err = l.record(movement{v.ID, from, row.addr, "ualpha", row.credit.String()}); err != nil {
+		if err = l.record(movement{ID: v.ID, From: from, To: row.addr, Denom: "ualpha", Amount: row.credit.String()}); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (l *ledger) needsSettlement(a *account) bool {
-	return a.Class == "invalid" || strings.HasPrefix(a.Class, "provider_") || l.excluded[a.Owner] && (a.Class == "player_key" || a.Class == "player_vault")
+func (r *report) providerOwner(id string) string {
+	if v, ok := r.Providers[id]; ok {
+		return v.Owner
+	}
+	return r.RecoveryOwners[id]
 }
+
+// All denominations in both pools belong to the same owner after settlement.
+// Pending earnings are an internal claim on collateral, not additional coins.
+func (l *ledger) payProviders() error {
+	holds := maps.Clone(l.r.ProviderHolds)
+	l.e.ProviderHolds = holds
+	for _, addr := range l.r.fundedPools {
+		a := l.r.Accounts[addr]
+		id := a.Owner
+		if holds[id] != "" {
+			continue
+		}
+		owner := l.r.providerOwner(id)
+		vault := l.vaults[owner]
+		if l.excluded[owner] || vault == "" {
+			holds[id] = fmt.Sprintf("no retained vault for owner %q", owner)
+			continue
+		}
+		pool := strings.TrimPrefix(a.Class, "provider_")
+		entry := "provider-" + id + "-" + pool
+		if err := l.claim(entry); err != nil {
+			return err
+		}
+		for _, denom := range keys(a.Bank) {
+			if err := l.record(movement{
+				ID: entry, From: addr, To: vault, Denom: denom, Amount: a.Bank[denom],
+				ProviderID: id, OwnerID: owner, Pool: pool, Recovery: l.r.RecoveryOwners[id] != "",
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (l *ledger) needsSettlement(a *account) bool {
+	return a.Class == "invalid" || a.isProviderPool() || l.excluded[a.Owner] && (a.Class == "player_key" || a.Class == "player_vault")
+}
+
 func (l *ledger) settle(v settlement) error {
 	if err := l.claim(v.ID); err != nil {
 		return err
@@ -166,12 +219,18 @@ func (l *ledger) settle(v settlement) error {
 		from = strings.TrimPrefix(from, "invalid:")
 	}
 	a := l.r.Accounts[from]
+	if a != nil && a.isProviderPool() {
+		return fmt.Errorf("provider pool payouts are automatic, remove settlement %s", v.ID)
+	}
 	if a == nil || !l.needsSettlement(a) || a.Bank[v.Denom] == "" || (a.Class == "invalid") != strings.HasPrefix(v.From, "invalid:") {
 		return fmt.Errorf("invalid settlement source or currency for %s", v.ID)
 	}
+	if types.IsGuildBankDenom(v.Denom) && (a.Class == "player_key" || a.Class == "player_vault") {
+		return fmt.Errorf("cannot redirect player guild tokens in %s", v.ID)
+	}
 	to := v.To
 	if to == "burn" {
-		if v.Denom != "ualpha" || strings.HasPrefix(a.Class, "provider_") {
+		if v.Denom != "ualpha" {
 			return fmt.Errorf("cannot burn %s from %s", v.Denom, a.Class)
 		}
 	} else {
@@ -180,8 +239,15 @@ func (l *ledger) settle(v settlement) error {
 		if err != nil {
 			return err
 		}
+		// Match GuildBankDenomSendRestriction for new awards. Existing
+		// balances can stay at their original addresses after exclusion.
+		if types.IsGuildBankDenom(v.Denom) && l.owners[to] == "" {
+			if dest := l.r.Accounts[to]; dest == nil || dest.Class != "player_key" {
+				return fmt.Errorf("guild token recipient must be a retained player key or vault in %s", v.ID)
+			}
+		}
 	}
-	return l.record(movement{v.ID, from, to, v.Denom, v.Amount})
+	return l.record(movement{ID: v.ID, From: from, To: to, Denom: v.Denom, Amount: v.Amount})
 }
 
 func model(r *report, p plan) (*economy, error) {
@@ -206,10 +272,13 @@ func model(r *report, p plan) (*economy, error) {
 		if err != nil {
 			return nil, err
 		}
-		if a := r.Accounts[addr]; a != nil && a.Owner != id {
+		if a := r.Accounts[addr]; a != nil && (a.Owner != id || (a.Class != "player_vault" && a.Class != "guild_vault")) {
 			return nil, fmt.Errorf("unresolved vault collision %s", id)
 		}
 		l.vaults[id], l.owners[addr] = addr, id
+	}
+	if err := l.payProviders(); err != nil {
+		return nil, err
 	}
 	for _, v := range p.Settlements {
 		if err := l.settle(v); err != nil {
@@ -267,7 +336,17 @@ func model(r *report, p plan) (*economy, error) {
 		}
 		e.After.merge(b)
 		if a := r.Accounts[addr]; a != nil && l.needsSettlement(a) {
-			e.Unsettled[addr] = b
+			remaining := maps.Clone(b)
+			if a.Class == "player_key" {
+				for denom := range remaining {
+					if types.IsGuildBankDenom(denom) {
+						delete(remaining, denom)
+					}
+				}
+			}
+			if len(remaining) != 0 {
+				e.Unsettled[addr] = remaining
+			}
 		}
 	}
 	expected := maps.Clone(e.Before)
@@ -286,6 +365,24 @@ func model(r *report, p plan) (*economy, error) {
 	}
 	if !maps.Equal(e.After, expected) {
 		return nil, fmt.Errorf("unreconciled bank delta")
+	}
+	e.GuildReserves = map[string]guildReserve{}
+	for addr, a := range r.Accounts {
+		if a.Class != "guild_collateral" {
+			continue
+		}
+		if !maps.Equal(a.Bank, e.balances[addr]) {
+			return nil, fmt.Errorf("changed guild collateral for %s", a.Owner)
+		}
+		denom := types.GuildBankDenomPrefix + "." + a.Owner
+		supply, backing := e.After[denom], a.Bank["ualpha"]
+		if supply == "" {
+			supply = "0"
+		}
+		if backing == "" {
+			backing = "0"
+		}
+		e.GuildReserves[a.Owner] = guildReserve{denom, supply, addr, backing}
 	}
 	return e, nil
 }

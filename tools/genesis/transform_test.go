@@ -46,11 +46,14 @@ func appFixture(t *testing.T) ([]byte, plan) {
 	primary := sdk.AccAddress(bytes.Repeat([]byte{7}, 20))
 	other := sdk.AccAddress(bytes.Repeat([]byte{8}, 20))
 	unassociated := sdk.AccAddress(bytes.Repeat([]byte{9}, 20))
+	backing := auth.NewModuleAddress(types.GuildBankCollateralPool + "0-1")
 	pool := auth.NewEmptyModuleAccount(staking.BondedPoolName, auth.Burner, auth.Staking)
 	require.NoError(t, pool.SetAccountNumber(2))
 	state, err := sim.GenesisStateWithValSet(b.AppCodec(), b.DefaultGenesis(), cmt.NewValidatorSet([]*cmt.Validator{val}),
 		[]auth.GenesisAccount{auth.NewBaseAccount(primary, nil, 0, 0), auth.NewBaseAccount(other, nil, 1, 0), pool, auth.NewBaseAccount(unassociated, nil, 3, 0)},
 		bank.Balance{Address: unassociated.String(), Coins: sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 42))},
+		bank.Balance{Address: other.String(), Coins: sdk.NewCoins(sdk.NewInt64Coin("uguild.0-1", 123))},
+		bank.Balance{Address: backing.String(), Coins: sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 20))},
 		bank.Balance{Address: primary.String(), Coins: sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 100))})
 	require.NoError(t, err)
 	// Exported staking skips creation hooks. Fresh-validator hooks create
@@ -62,6 +65,7 @@ func appFixture(t *testing.T) ([]byte, plan) {
 	st.LastTotalPower = math.OneInt()
 	state["staking"] = b.AppCodec().MustMarshalJSON(&st)
 	g := types.DefaultGenesis()
+	g.GuildList = []types.Guild{{Id: "0-1", Index: 1, Owner: "1-1", EntryRank: 1, BankConvertInFee: math.LegacyZeroDec(), BankConvertOutFee: math.LegacyZeroDec()}}
 	g.PlayerList = []types.Player{{Id: "1-2", Index: 2, PrimaryAddress: other.String()}, {Id: "1-1", Index: 1, PrimaryAddress: primary.String(), PlanetId: "2-1", FleetId: "9-1"}}
 	g.PlayerCount = 4
 	g.AddressList = []*types.AddressRecord{{Address: primary.String(), PlayerIndex: 1}, {Address: other.String(), PlayerIndex: 2}}
@@ -126,6 +130,8 @@ func TestRealAppBuild(t *testing.T) {
 	require.Empty(t, wallet.Owner)
 	require.Equal(t, "42", wallet.Bank["ualpha"])
 	require.Equal(t, "150", r.Players["1-1"].Bank["ualpha"])
+	require.Equal(t, "123", r.Players["1-2"].Bank["uguild.0-1"])
+	require.Equal(t, "20", r.Custody["guild_collateral"]["ualpha"])
 	require.Equal(t, "1000000", r.ValidatorTokens)
 	require.Equal(t, []string{"1-1@1-2"}, keys(r.Permissions))
 	var doc struct {
@@ -152,7 +158,16 @@ func TestRealAppBuild(t *testing.T) {
 	require.Empty(t, g.FleetList[0].LocationID)
 	require.Equal(t, "8", g.AddressNonceList[0].Nonce)
 	p.Exclude = []string{"1-2"}
-	_, x := build("excluded")
+	excluded, x := build("excluded")
+	var after export
+	require.NoError(t, json.Unmarshal(excluded, &after))
+	review, err := analyze(&after, nil)
+	require.NoError(t, err)
+	require.NotContains(t, review.Players, "1-2")
+	require.Equal(t, "123", review.Accounts[r.Players["1-2"].PrimaryAddress].Bank["uguild.0-1"])
+	require.Equal(t, a.Economy.GuildReserves, x.Economy.GuildReserves)
+	require.Equal(t, "123", x.Economy.GuildReserves["0-1"].Supply)
+	require.Equal(t, "20", x.Economy.GuildReserves["0-1"].CollateralUalpha)
 	require.Equal(t, 1, x.Plan.Ships)
 	require.ElementsMatch(t, []string{"1-1@1-2", "5-1@1-1"}, x.RemovedGrants)
 	old, err := os.ReadFile(source)

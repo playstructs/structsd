@@ -100,7 +100,7 @@ func TestInventory(t *testing.T) {
 	require.Equal(t, "6", r.Custody["provider_collateral"]["ualpha"])
 	require.Equal(t, "10", r.ValidatorTokens)
 	require.Equal(t, "2", r.Unbonding)
-	require.Equal(t, []string{"10-1 provider_collateral needs settlement 6 ualpha"}, r.Findings)
+	require.Equal(t, []string{"10-1 provider payout blocked: settle active agreements"}, r.Findings)
 	require.Equal(t, "500", r.GeneratorFuel)
 	require.Equal(t, uint64(5), r.DepotUnits)
 	require.Equal(t, "13", r.Plan.Ore)

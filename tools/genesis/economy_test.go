@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/stretchr/testify/require"
 	"structs/x/structs/types"
 )
@@ -104,25 +105,16 @@ func TestRejectUnsafeDistributions(t *testing.T) {
 
 func TestSettlement(t *testing.T) {
 	r, p := scenario(t)
-	pool := keys(r.Accounts)
-	var source string
-	for _, v := range pool {
-		if r.Accounts[v].Class == "provider_collateral" {
-			source = v
-		}
-	}
 	r.Accounts[""] = &account{Class: "invalid", Bank: amounts{"ualpha": "2"}}
 	r.Supply.add("ualpha", "2")
 	r.BankTotals.add("ualpha", "2")
-	p.Settlements = []settlement{{"pool", source, "1-2", "ualpha", "6"}, {"invalid", "invalid:", "burn", "ualpha", "2"}}
+	p.Settlements = []settlement{{"invalid", "invalid:", "burn", "ualpha", "2"}}
 	e, err := model(r, p)
 	require.NoError(t, err)
-	require.Empty(t, e.Unsettled)
+	require.Len(t, e.Unsettled, 1)
+	require.NotContains(t, e.Unsettled, "")
 	require.Equal(t, "2", e.Burned)
 	require.Equal(t, "100000000000000000060", e.After["ualpha"])
-	p.Settlements[0].To = "burn"
-	_, err = model(r, p)
-	require.Error(t, err)
 	p.Settlements[0].From = r.Players["1-1"].PrimaryAddress
 	_, err = model(r, p)
 	require.Error(t, err)
@@ -156,6 +148,65 @@ func TestPlan(t *testing.T) {
 	require.Equal(t, "11", a.Economy.Minted)
 	require.Equal(t, digestOf(data), a.PlanSHA256)
 	target := filepath.Join(dir, "candidate")
-	require.ErrorContains(t, run([]string{"build", "--plan", input, "--out", target, path}, &out), "unresolved balances")
+	require.ErrorContains(t, run([]string{"build", "--plan", input, "--out", target, path}, &out), "settle active agreements")
 	require.NoDirExists(t, target)
+}
+
+func TestProtectGuildHoldings(t *testing.T) {
+	d := source(t)
+	d.State.Structs.AgreementList = []agreement{}
+	r, err := analyze(d, nil)
+	require.NoError(t, err)
+	const denom = "uguild.0-1"
+	var key, vault, pool, backing string
+	for addr, a := range r.Accounts {
+		switch a.Class {
+		case "player_key":
+			if a.Bank[denom] != "" {
+				key = addr
+			}
+		case "player_vault":
+			vault = addr
+		case "provider_collateral":
+			pool = addr
+		case "guild_collateral":
+			backing = addr
+		}
+	}
+	for _, addr := range []string{vault, pool} {
+		r.Accounts[addr].Bank.add(denom, "3")
+		r.Supply.add(denom, "3")
+		r.BankTotals.add(denom, "3")
+	}
+	p := plan{Limit: "0", Exclude: []string{"1-1"}}
+	e, err := model(r, p)
+	require.NoError(t, err)
+	require.Equal(t, amounts{"ualpha": "5"}, e.Unsettled[key])
+	require.Equal(t, "3", e.Unsettled[vault][denom])
+	for _, addr := range []string{key, vault} {
+		p.Settlements = []settlement{{"redirect", addr, "1-2", denom, "1"}}
+		_, err = model(r, p)
+		require.ErrorContains(t, err, "cannot redirect")
+	}
+	p = plan{Limit: "0"}
+	e, err = model(r, p)
+	require.NoError(t, err)
+	require.Equal(t, e.Before, e.After)
+	require.Equal(t, "6", e.balances[vault][denom])
+	require.Equal(t, "4", e.balances[key][denom])
+	require.Equal(t, r.Accounts[backing].Bank, e.balances[backing])
+	require.Empty(t, e.Unsettled)
+	require.Empty(t, e.balances[pool])
+	outside := sdk.AccAddress(bytes.Repeat([]byte{26}, 20)).String()
+	r.Accounts[""] = &account{Class: "invalid", Bank: amounts{denom: "3"}}
+	r.Supply.add(denom, "3")
+	r.BankTotals.add(denom, "3")
+	p.Settlements = []settlement{{"invalid", "invalid:", outside, denom, "3"}}
+	_, err = model(r, p)
+	require.ErrorContains(t, err, "guild token recipient")
+	for _, addr := range []string{backing, pool} {
+		p = plan{Limit: "0", Distributions: []distribution{{"attempt", addr, "1", []recipient{{"1-2", "1"}}}}}
+		_, err = model(r, p)
+		require.Error(t, err)
+	}
 }
