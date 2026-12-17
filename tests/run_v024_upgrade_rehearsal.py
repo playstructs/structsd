@@ -9,12 +9,27 @@ import time
 
 from run_v023_upgrade_rehearsal import V23Rehearsal, digest, prepare
 from seed_upgrade_agreements import created_object
-from verify_v024_upgrade import continuation, legacy_proof, verify_transition
+from verify_v024_upgrade import AGREEMENTS, continuation, legacy_proof, verify_open, verify_transition
 
 
 class V24Rehearsal(V23Rehearsal):
     def query(self, *args):
         return self.cli(self.old, 'query', 'structs', *args)
+
+    def fund_agreements(self, fixture):
+        provider = fixture['provider']['id']
+        for pool in ('collateral', 'earnings'):
+            association, = self.query('provider-' + pool + '-address', provider)['internalAddressAssociation']
+            if association['objectId'] != provider or not association['address']:
+                raise ValueError('incorrect provider pool association')
+            fixture[pool] = association['address']
+        fixture['funded'] = {}
+        for signer, duration, capacity in AGREEMENTS:
+            tx = self.send('open-' + signer, 'structs', 'agreement-open', provider,
+                           str(duration), str(capacity), signer=signer)
+            row = created_object(tx, 'Agreement', 'agreement')
+            verify_open(fixture, tx, row, signer, duration, capacity)
+            fixture['funded'][signer] = row
 
     def populate(self, node):
         fixture = self.seed()
@@ -40,6 +55,9 @@ class V24Rehearsal(V23Rehearsal):
         self.wait_height(self.old, node, int(start) + 14000, timeout=1800)
         proof = legacy_proof(fixture['mine'] + 'MINE' + start)
         self.send('legacy-ore', 'structs', 'struct-ore-mine-complete', fixture['mine'], *proof)
+        # The short seed contract has expired. Fund both consumers after the
+        # longest wait so their contracts span the halt and the first restart.
+        self.fund_agreements(fixture)
         fixture['build_start'] = initiate('build', 'bob', 9, 1)
         self.send('move', 'structs', 'fleet-move', fixture['fleet'], fixture['target'])
         self.send('drop-shield', 'structs', 'struct-deactivate', command, signer='bob')

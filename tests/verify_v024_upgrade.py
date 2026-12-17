@@ -13,6 +13,9 @@ from verify_upgrade_bank import attributes, balances, coins
 from verify_upgrade_staking import staking_projection
 
 RULES = dict(work='600000000', windowSeconds=86400, mineSteps=3, refineSteps=6)
+# Signer, blocks, mW. Staggered starts at odd capacities exercise the
+# half-rate holdback and the distinction between reserves and whole coins.
+AGREEMENTS = (('bob', 5000, 101), ('alice', 7500, 201))
 
 
 def legacy_proof(prefix):
@@ -26,6 +29,65 @@ def legacy_proof(prefix):
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def verify_open(fixture, tx, row, signer, duration, capacity):
+    height = int(tx['height'])
+    require(row['owner'] == fixture['players'][signer] and row['providerId'] == fixture['provider']['id']
+            and int(row['startBlock']) == height and int(row['endBlock']) == height + duration
+            and int(row['capacity']) == capacity, 'unexpected legacy agreement terms')
+    source = fixture['vaults'][signer]
+    payments = [attributes(e) for e in tx['events'] if e['type'] == 'transfer']
+    deposits = [(p['sender'], p['amount']) for p in payments if p['recipient'] == fixture['collateral']]
+    require(deposits == [(source, f'{3 * duration * capacity}ualpha')], 'incorrect agreement deposit')
+
+
+def verify_funded(before, after, fixture):
+    state = before['app_state']['structs']
+    provider, = state['providerList']
+    pid = provider['id']
+    require(pid == fixture['provider']['id'] and provider['rate'] == dict(amount='3', denom='ualpha')
+            and provider['providerCancellationPenalty'] == '0.500000000000000000'
+            and provider['consumerCancellationPenalty'] == '0.250000000000000000',
+            'unexpected legacy provider terms')
+    accounts = [fixture['collateral'], fixture['earnings'], *fixture['vaults'].values()]
+    require(len(set(accounts)) == 4 and all(accounts), 'fixture accounts must be distinct')
+    rows = state['agreementList']
+    grid = {r['attributeId']: int(r['value']) for r in state['gridList']}
+    checkpoint = grid['14-' + pid]
+    require(len(rows) == len(AGREEMENTS) and len({r['id'] for r in rows}) == len(rows)
+            and len({r['allocationId'] for r in rows}) == len(rows), 'expected two distinct agreements')
+    allocations = {r['id']: r for r in state['allocationList']}
+    principal = load = earned = 0
+    starts = []
+    for signer, duration, capacity in AGREEMENTS:
+        row = fixture['funded'][signer]
+        start = int(row['startBlock'])
+        require(row in rows and row['providerId'] == pid and row['owner'] == fixture['players'][signer]
+                and int(row['capacity']) == capacity and int(row['endBlock']) == start + duration
+                and 0 < start <= checkpoint < int(before['initial_height'])
+                and start + duration > int(after['initial_height']), 'agreement not live across upgrade')
+        aid = row['allocationId']
+        allocation = allocations.get(aid, {})
+        require(allocation.get('type') == 'providerAgreement' and allocation['controller'] == row['owner']
+                and allocation['sourceObjectId'] == provider['substationId'] and grid.get('5-' + aid) == capacity,
+                'agreement allocation mismatch')
+        starts.append(start)
+        principal += 3 * capacity * duration
+        load += capacity
+        earned += 3 * capacity * (checkpoint - start)
+    require(starts[0] < starts[1] == checkpoint and grid['3-' + pid] == load, 'wrong checkpoint or provider load')
+    # The second open releases half the first contract's earned service,
+    # truncated to whole coins. The expired 1,000 x 100 seed has paid in full.
+    held = principal - earned // 2
+    earnings = 300000 + earned // 2
+    for document in (before, after):
+        bank = balances(document)
+        require(bank.get((fixture['collateral'], 'ualpha')) == held
+                and bank.get((fixture['earnings'], 'ualpha')) == earnings, 'provider pool balance mismatch')
+    migrated, = after['app_state']['structs']['providerList']
+    return dict(ids=[fixture['funded'][s]['id'] for s, _, _ in AGREEMENTS], checkpoint=checkpoint,
+                principal=principal, collateral=held, earnings=earnings, reserve=migrated['collateralReserve'])
 
 
 def number(value):
@@ -76,7 +138,7 @@ def expected_state(before, header, fixture):
             if agreement['providerId'] != provider['id']:
                 continue
             start, end = int(agreement['startBlock']), int(agreement['endBlock'])
-            require(start <= checkpoint <= int(block['height']) <= end, 'invalid agreement clock')
+            require(start <= checkpoint <= int(block['height']) < end, 'invalid agreement clock')
             penalty = provider['providerCancellationPenalty'].split('.')
             fraction = int(penalty[0]) * scale + int(penalty[1].ljust(18, '0'))
             price = int(provider['rate']['amount']) * int(agreement['capacity'])
@@ -175,6 +237,7 @@ def verify_transition(before, after, blocks, header, fixture):
     require(staking_projection(before['app_state']) == staking_projection(after['app_state']),
             'staking position changed')
     return dict(upgrade_height=start, challenges=challenges, catalog_updates=[r['id'] for r in catalog],
+                funded=verify_funded(before, after, fixture),
                 released_draw=1_000_000, legacy_jobs_cleared=True, assets_reconciled=True)
 
 
@@ -219,11 +282,70 @@ def wait_for_reopened_chain(runner, node, minimum):
     runner.wait_height(runner.new, node, observed + 1)
 
 
+def verify_close(fixture, signer, tx, collateral, remaining):
+    row = fixture['funded'][signer]
+    height = int(tx['height'])
+    unused = 3 * int(row['capacity']) * (int(row['endBlock']) - height)
+    require(unused > 0, 'agreement expired before settlement')
+    refund = unused - (unused + 3) // 4
+    # Reprice only the surviving agreement at the new checkpoint. Its full
+    # unused service and half of elapsed service must remain backed.
+    halves = 0
+    if remaining:
+        start, end = int(remaining['startBlock']), int(remaining['endBlock'])
+        require(start < height < end, 'surviving agreement is not active')
+        halves = 3 * int(remaining['capacity']) * (2 * (end - height) + height - start)
+    reserve = f'{halves // 2}.{(halves % 2) * 10**17 * 5:018d}' if halves else ''
+    held = (halves + 1) // 2
+    revenue = collateral - held - refund
+    payouts = defaultdict(int)
+    ledgers, deleted = [], []
+    for event in tx['events']:
+        if event['type'] == 'transfer':
+            data = attributes(event)
+            if data['sender'] == fixture['collateral']:
+                for denom, amount in coins(data['amount']).items():
+                    payouts[data['recipient'], denom] += amount
+        elif event['type'] == 'structs.structs.EventProviderLedger':
+            data = attributes(event)
+            ledgers.append(tuple(json.loads(data[k]) for k in
+                                 ('providerId', 'collateralReserve', 'pendingEarnings', 'reserveSetAside')))
+        elif event['type'] == 'structs.structs.EventDelete':
+            deleted.append(json.loads(attributes(event)['objectId']))
+    require(ledgers == [(row['providerId'], reserve, '', False)], 'incorrect settlement ledger')
+    require(deleted.count(row['id']) == deleted.count(row['allocationId']) == 1, 'missing agreement teardown')
+    require(payouts == {(fixture['vaults'][signer], 'ualpha'): refund, (fixture['earnings'], 'ualpha'): revenue},
+            'incorrect agreement settlement transfers')
+    return dict(id=row['id'], height=height, refund=refund, revenue=revenue, collateral=held, reserve=reserve)
+
+
+def verify_settled(document, fixture, funded, settlements):
+    state = document['app_state']['structs']
+    provider, = state['providerList']
+    grid = {r['attributeId']: int(r['value']) for r in state['gridList']}
+    retired = {r['allocationId'] for r in fixture['funded'].values()}
+    require(not state['agreementList'] and not any(a['id'] in retired for a in state['allocationList'])
+            and grid.get('3-' + provider['id'], 0) == 0 and provider['collateralReserve'] == ''
+            and provider['pendingEarnings'] == '' and provider['reserveSetAside'] is False,
+            'agreement or reserve left after settlement')
+    bank = balances(document)
+    require(bank.get((fixture['collateral'], 'ualpha'), 0) == 0 and bank.get((fixture['earnings'], 'ualpha'))
+            == funded['earnings'] + sum(s['revenue'] for s in settlements), 'unreconciled settled pools')
+
+
 def continuation(runner, fixture, height, result):
     node = runner.node(runner.new, 'cold-reopen.log')
     wait_for_reopened_chain(runner, node, height + 6)
     applied = runner.cli(runner.new, 'query', 'upgrade', 'applied', 'v0.24.0')
     require(int(applied['height']) == height, 'upgrade marker missing')
+    funded = result['funded']
+    held = funded['collateral']
+    result['settlements'] = []
+    for signer, remaining in (('bob', fixture['funded']['alice']), ('alice', None)):
+        tx = runner.send('close-' + signer, 'structs', 'agreement-close', fixture['funded'][signer]['id'], signer=signer)
+        settlement = verify_close(fixture, signer, tx, held, remaining)
+        result['settlements'].append(settlement)
+        held = settlement['collateral']
     query = runner.query
     types = [query('struct-type', i)['StructType'] for i in ('1', '8')]
     result['command_range'] = int(types[0]['buildDifficulty'])
@@ -274,6 +396,8 @@ def continuation(runner, fixture, height, result):
     end = runner.height(runner.new)
     runner.stop(node)
     final = runner.export(runner.new, end, 'restart.json')
+    for document in (after, final):
+        verify_settled(document, fixture, funded, result['settlements'])
     require(after['app_state']['structs'] == final['app_state']['structs'], 'Structs drift on restart')
     result.update(cold_reopen=True, final_height=end, restart_verified=True)
     runner.save('result.json', result)

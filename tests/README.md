@@ -162,6 +162,17 @@ window. The runner passes an upgrade proposal and stops at the scheduled
 halt, saves the native checkpoint and starts the candidate on the same home.
 It checks exports, replacement events, bank and staking records, both legacy
 proof rejections, four new proof receipts and persistence after restart.
+
+The seed agreement expires during the Ore wait. After that wait Bob and Alice
+fund two new agreements against the same provider from separate vaults. The
+rehearsal requires both agreements and their allocations to survive the upgrade.
+It checks each deposit, the shared load, the reserve at the last legacy
+checkpoint and the collateral and earnings balances in both exports. After
+reopening the database it closes Bob's agreement first, checks Alice's remaining
+backing, then closes Alice's agreement. The final exports must show no residual
+agreement, allocation or reserve for these contracts. See `transition-verification.json`
+and `result.json` for the balances and per-agreement settlements in ualpha.
+
 The optional Go test copies only the stopped application database twice and
 compares four synthetic block results and exports. Use each output directory
 once. Separate offline tests run with
