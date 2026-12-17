@@ -5,10 +5,22 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from run_export_restart import assert_no_nodes, run_mode, export as export_state
+from run_export_restart import assert_no_nodes, restart_chain_id, run_mode, export as export_state
 
 
 class ExportRestartGuardTests(unittest.TestCase):
+    def test_restart_ids_fit_comet_limit_and_distinguish_sources_and_modes(self):
+        sources = ("structs-local-full-lifecycle-abcdefgh", "a" * 49 + "b", "a" * 50, "é" * 24)
+        ids = set()
+        for source in sources:
+            for mode in ("preserved", "zero"):
+                chain_id = restart_chain_id(source, mode)
+                self.assertLessEqual(len(chain_id.encode()), 50)
+                self.assertEqual(chain_id, restart_chain_id(source, mode))
+                self.assertNotIn(chain_id, ids)
+                ids.add(chain_id)
+        self.assertEqual(restart_chain_id("a" * 32, "preserved"), "a" * 32 + "-restart-preserved")
+
     @patch("run_export_restart.subprocess.run")
     def test_height_export_keeps_stdout_logs_out_of_json(self, run):
         with tempfile.TemporaryDirectory() as temporary:

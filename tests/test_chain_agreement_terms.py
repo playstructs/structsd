@@ -17,10 +17,10 @@ INITIAL = {'provider_id': '10-1', 'consumer_owner': '1-2', 'capacity': '50000',
            'consumer_vault': 'vault', 'collateral_address': 'pool'}
 
 
-def transfer(amount):
+def transfer(amount, sender='vault', recipient='pool', denom='ualpha'):
     return {'type': 'transfer', 'attributes': [
-        {'key': 'sender', 'value': 'vault'}, {'key': 'recipient', 'value': 'pool'},
-        {'key': 'amount', 'value': str(amount)+'ualpha'}]}
+        {'key': 'sender', 'value': sender}, {'key': 'recipient', 'value': recipient},
+        {'key': 'amount', 'value': str(amount)+denom}]}
 
 
 def transaction(height, start=None, end=None, capacity=None, deposit=0):
@@ -51,7 +51,7 @@ class ServiceTermsTests(unittest.TestCase):
             state = INITIAL
             for op, amount, tx in transcript(base):
                 state = update_terms(state, op, amount, tx, HASH)
-            self.assertEqual(state['rounding_dust'], '0')
+            self.assertEqual(state['resize_refunds'], '0')
             self.assertEqual(state['principal'], '2250000')
             self.assertEqual(state['provider_expected'], '500000')
             self.assertEqual(state['consumer_expected'], '1750000')
@@ -60,13 +60,38 @@ class ServiceTermsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 update_terms(state, 'close', '0', transcript(base)[-1][2], HASH)
 
-    def test_exact_increase_and_rejected_remainder(self):
+    def test_exact_increase_has_no_refund(self):
         state = update_terms(INITIAL, *transcript()[0], HASH)
-        with self.assertRaisesRegex(ValueError, 'inexact'):
-            update_terms(state, 'increase', '25000', transaction(105, 105, 128, 75000), HASH)
-        state = update_terms(state, 'increase', '25000', transaction(104, 104, 128, 75000), HASH)
-        self.assertEqual(state['end'], '128')
-        self.assertEqual(state['rounding_dust'], '0')
+        tx = transaction(104, 104, 128, 75000)
+        exact = update_terms(state, 'increase', '25000', tx, HASH)
+        self.assertEqual(exact['end'], '128')
+        self.assertEqual(exact['resize_refunds'], '0')
+        tx['events'].append(transfer(1, 'pool', 'vault'))
+        with self.assertRaisesRegex(ValueError, 'refund'):
+            update_terms(state, 'increase', '25000', tx, HASH)
+
+    def test_resize_refund_evidence_and_final_settlement(self):
+        state = update_terms(INITIAL, *transcript()[0], HASH)
+        refund = transfer(25000, 'pool', 'vault')
+        for events in ([], [refund, refund], [transfer(25000)], [transfer(25000, 'pool', 'other')],
+                       [transfer(24999, 'pool', 'vault')], [transfer(25001, 'pool', 'vault')],
+                       [transfer(25000, 'pool', 'vault', 'other')]):
+            tx = transaction(105, 105, 128, 75000)
+            tx['events'].extend(events)
+            with self.subTest(events=events), self.assertRaisesRegex(ValueError, 'refund'):
+                update_terms(state, 'increase', '25000', tx, HASH)
+        tx = transaction(105, 105, 128, 75000)
+        tx['events'].append(refund)
+        state = update_terms(state, 'increase', '25000', tx, HASH)
+        self.assertEqual(state['resize_refunds'], '25000')
+        tx = transaction(107, 107, 138, 50000)
+        tx['events'].append(refund)
+        state = update_terms(state, 'decrease', '25000', tx, HASH)
+        self.assertEqual(state['resize_refunds'], '50000')
+        state = update_terms(state, 'close', '0', transaction(110), HASH)
+        self.assertEqual(state['consumer_expected'], '1400000')
+        self.assertEqual(final_balances(state, '2000000', '17', '19'),
+                         {'vault': '1450000', 'collateral': '17', 'earnings': '550019'})
 
     def test_unknown_wrong_terms_and_funding_are_rejected(self):
         good = transcript()[0][2]

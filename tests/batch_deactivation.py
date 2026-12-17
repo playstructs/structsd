@@ -31,7 +31,7 @@ def verify(document, mode, txhash):
     before(start, mode, a['id'], b['id'], a['owner'], a['locationId'])
     tx = document['tx']
     if mode == 'reject':
-        fields(tx, {'code': 1, 'codespace': 'undefined'})
+        fields(tx, {'code': 1050, 'codespace': 'structs'})
         height = confirmed({**tx, 'code': 0}, txhash)
         reason = f"struct ({MISSING}) not found"
         if not isinstance(tx.get('raw_log'), str) or reason not in tx['raw_log'] or 'panic' in tx['raw_log'].lower():

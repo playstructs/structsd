@@ -55,6 +55,16 @@ def expected_state(before, header, fixture):
     # records, and the new repeated field must still be present in the export.
     state.update(productionClock=clock, productionVersion=1, productionOwners=[],
                  providerRecoveries=[], ibcAlphaWindows=[])
+    # Each healthy legacy guild gets a disconnected depot and an empty vault.
+    # The native fixture has no pre-existing conflicts in the depot namespace.
+    state['fleetDepotList'] = [
+        dict(id='12-' + guild['id'].removeprefix('0-'), substationId='',
+             listings=[dict(typeId=str(i), bid='0', ask='0', maximum='0', stock='0')
+                       for i in range(2, 14)])
+        for guild in sorted(state['guildList'], key=lambda row: row['id'])]
+    state['vaultOwnerList'] = sorted(state['vaultOwnerList'] + [d['id'] for d in state['fleetDepotList']])
+    for key, field in (('permissionList', 'permissionId'), ('guildRankPermissionList', 'objectId')):
+        state[key] = [row for row in state[key] if not row[field].startswith(('5-', '12-'))]
     # Compute the exact v0.23 ledger at each original checkpoint. No
     # service from the pending upgrade block belongs to this balance.
     checkpoints = {r['attributeId']: int(r['value']) for r in state['gridList']}
@@ -71,7 +81,7 @@ def expected_state(before, header, fixture):
             fraction = int(penalty[0]) * scale + int(penalty[1].ljust(18, '0'))
             price = int(provider['rate']['amount']) * int(agreement['capacity'])
             reserved += price * ((end-checkpoint)*scale + (checkpoint-start)*fraction)
-        provider.update(rateCapacity='1', closing=False, pendingEarnings='',
+        provider.update(rateCapacity='1', closing=False, pendingEarnings='', reserveSetAside=False,
                         collateralReserve=f'{reserved//scale}.{reserved%scale:018d}' if reserved else '')
     state['params']['production'] = RULES
     owner = fixture['players']['alice']
@@ -126,7 +136,7 @@ def verify_transition(before, after, blocks, header, fixture):
     require(before['chain_id'] == after['chain_id'] and int(after['initial_height']) == start + 4 and
             [int(b['height']) for b in blocks] == list(range(start, start + 4)), 'wrong comparison window')
     bank = defaultdict(int, balances(before))
-    seen, clocks, catalog = {}, [], []
+    seen, clocks, catalog, depots = {}, [], [], []
     for block in blocks:
         require(not block.get('txs_results'), 'unexpected transaction during upgrade')
         for event in block.get('finalize_block_events') or []:
@@ -145,12 +155,20 @@ def verify_transition(before, after, blocks, header, fixture):
                 seen[category] = job['challenge']
             elif kind == 'structs.structs.EventProductionDay':
                 clocks.append((int(block['height']), json.loads(attributes(event)['clock'])))
+            elif kind == 'structs.structs.EventFleetDepot':
+                data = attributes(event)
+                depots.append((int(block['height']), json.loads(data['guildId']),
+                               json.loads(data['denom']), json.loads(data['depot'])))
             elif kind == 'structs.structs.EventStructType':
                 row = json.loads(attributes(event)['structType'])
                 require(int(block['height']) == start and row['id'] == '1' and
                         int(row['buildDifficulty']) == 160, 'unexpected catalog change')
                 catalog.append(row)
     require(seen == challenges, 'missing or incorrect replacement challenges')
+    guilds = sorted(g['id'] for g in expected['guildList'])
+    require(depots == [(start, guild, 'uguild.' + guild, depot)
+                       for guild, depot in zip(guilds, expected['fleetDepotList'])],
+            'fleet depot migration events differ from the expected guild snapshots')
     require(clocks == [(start, new['productionClock'])], 'production clock event mismatch')
     actual = balances(after)
     require(all(bank[k] == actual.get(k, 0) for k in bank.keys() | actual.keys()), 'unexplained bank changes')

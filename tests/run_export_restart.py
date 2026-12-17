@@ -7,6 +7,7 @@ Requires the same local-chain authorization as test_chain.sh.
 """
 import argparse
 from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -78,12 +79,21 @@ def rpc(path, chain_id=None):
     return result
 
 
+def restart_chain_id(source_id, mode):
+    suffix = "-restart-" + mode
+    # The full lifecycle's ID plus the preserved-height suffix can exceed
+    # CometBFT's 50-byte limit. Keep a stable reference to the whole source ID.
+    if len((source_id + suffix).encode()) > 50:
+        source_id = "structs-" + hashlib.sha256(source_id.encode()).hexdigest()[:24]
+    return source_id + suffix
+
+
 def run_mode(binary, source, directory, mode, blocks):
     assert_no_nodes()
     directory.mkdir(mode=0o700)
     original = export(binary, source, directory / "source-export.json", zero=mode == "zero")
     home = directory / "chain"
-    chain_id = original["chain_id"] + "-restart-" + mode
+    chain_id = restart_chain_id(original["chain_id"], mode)
     with (directory / "init.log").open("xb") as log:
         subprocess.run([str(binary), "init", "export-restart", "--chain-id", chain_id, "--home", str(home)],
                        stdout=log, stderr=log, check=True, timeout=60)

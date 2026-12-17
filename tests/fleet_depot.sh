@@ -23,7 +23,9 @@ fd_sell() {
          select(.key=="structAttributeRecord") | .value | fromjson | select(.attributeId==("1-"+$id)) |
          (.value // "0" | tostring)] == [$terminal,"0"]) and
       ([.events[] | select(.type=="structs.structs.EventHashSuccess")]|length==1) and
-      ([.events[] | select(.type=="structs.structs.EventDelete" or .type=="structs.structs.EventStructDestroyed")]|length==0)') || return 1
+      ([.events[] | select(.type=="structs.structs.EventDelete") |
+         [.attributes[] | select(.key=="objectId") | .value | fromjson]] == [[$id]]) and
+      ([.events[] | select(.type=="structs.structs.EventStructDestroyed")]|length==0)') || return 1
     assert_eq "Status history preserved without a casualty" true "$result"
     assert_object_missing "No live sold hull" struct "$id"
     fd_sales=$((fd_sales+1))

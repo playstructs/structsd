@@ -730,8 +730,9 @@ by the current upgrade runner; don't run it against a current chain.
 ### Ordinary payment checks after billing-history removal
 
 Phase 16 uses `agreement_terms.py` to price confirmed open/resize/extension/close
-receipts with integer arithmetic. It checks that inexact resizes fail and
-that two exact halvings conserve all prepaid service. Phase 16b checks cancellation priority and expiry. Phase 16c
+receipts with integer arithmetic. It verifies both immediate resize refunds in
+the consumer vault and checks that two exact halvings conserve all prepaid
+service. Phase 16b checks cancellation priority and expiry. Phase 16c
 uses `provider_lifecycle_accounting.py` for two live contracts, a lazy checkpoint
 withdrawal, then immediate consumer settlement and final pool draining.
 Phase 16d prices 1,000 mW increments at 3 ualpha per block. It rejects

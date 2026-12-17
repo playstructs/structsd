@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+import subprocess
 import unittest
 
 from fleet_depot_replay import PREFIX, replay
@@ -39,6 +41,36 @@ def trades():
 
 
 class FleetDepotReplayTests(unittest.TestCase):
+    def test_sale_requires_one_matching_delete_and_no_casualty(self):
+        sale = trades()[0]
+        for value in ("256", "0"):
+            record = dict(attributeId="1-5-89", value=value)
+            sale["events"].append(dict(type="structs.structs.EventStructAttribute",
+                                       attributes=[dict(key="structAttributeRecord", value=json.dumps(record))]))
+        sale["events"].append(dict(type="structs.structs.EventHashSuccess"))
+        delete = dict(type="structs.structs.EventDelete", attributes=[dict(key="objectId", value='"5-89"')])
+        other = dict(type=delete["type"], attributes=[dict(key="objectId", value='"5-90"')])
+        casualty = dict(type="structs.structs.EventStructDestroyed")
+        script = '''
+set -eu
+source "$1"
+LAST_TX_OUTPUT=$2 fd_a=12-1 fd_coin=uguild.0-1 fd_sales=0
+run_compute() { :; }
+_tx_json() { printf '%s' "$1"; }
+query() { printf '%s' "$LAST_TX_OUTPUT"; }
+jqr() { jq -r "$2" <<< "$1"; }
+assert_eq() { test "$2" = "$3"; }
+assert_object_missing() { :; }
+fd_sell 5-89 256
+test "$fd_sales" = 1
+'''
+        for extra in ([delete], [], [other], [delete, delete], [delete, casualty]):
+            with self.subTest(events=extra):
+                receipt = dict(sale, events=sale["events"] + extra)
+                result = subprocess.run(["bash", "-c", script, "test", Path(__file__).with_name("fleet_depot.sh"),
+                                         json.dumps(receipt)], capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, extra == [delete], result.stderr)
+
     def test_consumer_restart_and_duplicate_transaction(self):
         entries = trades()
         replay(entries + entries)

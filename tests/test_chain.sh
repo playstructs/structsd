@@ -6929,9 +6929,17 @@ if [ -n "${PROVIDER_ID}" ]; then
             temp_substation_destroy "${AGREE_TEST_SUB_ID}" "agreement allocation connect test"
         fi
 
-        # 50001 is coprime to 50000 and exceeds this fixture's remaining term.
-        run_tx_expect_reject_matching "Reject resize that would discard prepaid service" 'inexact_resize' \
+        # The remaining term is shorter than either capacity, so each step owes a refund.
+        AGREE_RESIZE_VAULT_BEFORE=$(get_balance "${PLAYER_2_VAULT}" ualpha)
+        run_tx "Increase capacity by 1 and refund prepaid remainder" \
             tx structs agreement-capacity-increase "${AGREE_ID}" 1 --from player_2
+        AGREE_SERVICE_TERMS=$(record_agreement_terms increase 1 "${AGREE_SERVICE_TERMS}")
+        run_tx "Restore capacity and refund prepaid remainder" \
+            tx structs agreement-capacity-decrease "${AGREE_ID}" 1 --from player_2
+        AGREE_SERVICE_TERMS=$(record_agreement_terms decrease 1 "${AGREE_SERVICE_TERMS}")
+        AGREE_RESIZE_REFUNDS=$(jqr "${AGREE_SERVICE_TERMS}" '.resize_refunds')
+        assert_gt "Inexact resizes return prepaid service" 0 "${AGREE_RESIZE_REFUNDS}"
+        assert_eq "Consumer receives both resize refunds before close" "$((AGREE_RESIZE_VAULT_BEFORE + AGREE_RESIZE_REFUNDS))" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
         # Halving is exact regardless of how many blocks passed during the queries.
         # ─── exact agreement resizes ───
         # ─── agreement-capacity-decrease ───

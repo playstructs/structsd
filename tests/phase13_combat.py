@@ -76,7 +76,7 @@ def verify(doc, mode, txhash):
     start=doc['before']; validate(start,mode); tx=doc['tx']
     a,t=(start[k]['Struct'] for k in ('attacker','target'))
     if mode in ('unbuilt','range'):
-        fields(tx,{'code':1,'codespace':'undefined'})
+        fields(tx,{'code':1400,'codespace':'structs'})
         height=confirmed({**tx,'code':0},txhash)
         reason='unbuilt' if mode=='unbuilt' else 'out_of_range'
         expected=f"target struct ({t['id']}) is {reason} from attacker struct ({a['id']})"

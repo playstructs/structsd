@@ -14,6 +14,9 @@ def fixture():
         return [dict(attributeId=k, value=str(v)) for k, v in pairs]
 
     old = dict(params={}, providerList=[{'id': '10-1', 'rate': {'denom': 'ualpha', 'amount': '2'}}],
+               guildList=[dict(id='0-1')], vaultOwnerList=['0-1', '1-1'],
+               permissionList=[dict(permissionId=k, value='1') for k in ('0-1@1-1', '5-3@1-1')],
+               guildRankPermissionList=[dict(objectId='12-1')],
                structList=[{'id': data[k]} for k in ('mine', 'refine', 'build')],
                planetList=[{'id': data['target'], 'locationListStart': data['fleet']}],
                gridList=rows([('0-1-1', 1), ('4-1-1', 1100000)]),
@@ -39,6 +42,7 @@ def fixture():
             attributes=[dict(key=k, value=json.dumps(v)) for k, v in fields.items()]))
 
     emit('ProductionDay', clock=state['productionClock'])
+    emit('FleetDepot', guildId='0-1', denom='uguild.0-1', depot=state['fleetDepotList'][0])
     for category, seed in seeds.items():
         emit('Work', action='replaced', job=dict(category=category, challenge=seed))
     return before, after, blocks, header, data
@@ -66,6 +70,40 @@ class TestV24Rehearsal(unittest.TestCase):
         self.assertEqual(state['structAttributeList'][0]['value'], '3')
         self.assertEqual(state['structList'][2]['buildOpening']['startHeight'], '2')
         self.assertEqual(state['planetList'][0]['raidOpening']['startHeight'], '3')
+
+    def test_empty_depot_migration_and_permission_cleanup(self):
+        args = fixture()
+        state = args[1]['app_state']['structs']
+        self.assertEqual(state['vaultOwnerList'], ['0-1', '1-1', '12-1'])
+        self.assertEqual(state['permissionList'], [dict(permissionId='0-1@1-1', value='1')])
+        self.assertEqual(state['guildRankPermissionList'], [])
+        depot, = state['fleetDepotList']
+        self.assertEqual((depot['id'], depot['substationId']), ('12-1', ''))
+        self.assertEqual([row['typeId'] for row in depot['listings']], list(map(str, range(2, 14))))
+        for fault in ('stock', 'vault', 'rank', 'grant', 'missing', 'duplicate', 'denom', 'reserve'):
+            with self.subTest(fault=fault):
+                altered = copy.deepcopy(args)
+                after = altered[1]['app_state']['structs']
+                events = altered[2][0]['finalize_block_events']
+                event = next(e for e in events if e['type'].endswith('EventFleetDepot'))
+                if fault == 'stock':
+                    after['fleetDepotList'][0]['listings'][0]['stock'] = '1'
+                elif fault == 'vault':
+                    after['vaultOwnerList'].remove('12-1')
+                elif fault == 'rank':
+                    after['guildRankPermissionList'].append(dict(objectId='12-1'))
+                elif fault == 'grant':
+                    after['permissionList'].clear()
+                elif fault == 'missing':
+                    events.remove(event)
+                elif fault == 'duplicate':
+                    events.append(event)
+                elif fault == 'denom':
+                    next(a for a in event['attributes'] if a['key'] == 'denom')['value'] = '"uguild.0-2"'
+                else:
+                    after['providerList'][0]['reserveSetAside'] = True
+                with self.assertRaises(ValueError):
+                    verify_transition(*altered)
 
     def test_legacy_provider_price_is_preserved(self):
         args = fixture()
