@@ -233,7 +233,7 @@ func (k Keeper) StructSweepDestroyed(ctx context.Context) {
                     }
                 case types.ObjectType_fleet:
                     fleet, fleetFound := k.GetFleet(ctx, structure.LocationId)
-                    if fleetFound {
+                    if fleetFound && fleetSlotMatches(fleet, structure) {
                         if structure.Type == types.CommandStructTypeId {
                             fleet.CommandStruct = ""
                         } else {

@@ -70,5 +70,6 @@ func (cache *GuildCache) FundCreation(founder *PlayerCache) error {
 	if err := bank.MintCoins(ctx, types.ModuleName, initial); err != nil {
 		return err
 	}
-	return bank.SendCoinsFromModuleToAccount(ctx, types.ModuleName, destination.Address(), initial)
+	if err := bank.SendCoinsFromModuleToAccount(ctx, types.ModuleName, destination.Address(), initial); err != nil { return err }
+	return cache.CC.createDepot(types.NewFleetDepot(cache.ID()), true)
 }

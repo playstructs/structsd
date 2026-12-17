@@ -14,6 +14,35 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 			EnhanceCustomCommand: true, // only required if you want to use the custom command
 			RpcCommandOptions: []*autocliv1.RpcCommandOptions{
                 {
+                    RpcMethod: "FleetDepot",
+                    Use: "fleet-depot [depotId]",
+                    Short: "Show inventory, prices, vault and power",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}},
+                },
+                {
+                    RpcMethod: "FleetDepotAll",
+                    Use: "fleet-depot-all",
+                    Short: "List guild fleet depots",
+                },
+                {
+                    RpcMethod: "FleetDepotsBySubstation",
+                    Use: "fleet-depots-by-substation [substationId]",
+                    Short: "List attached fleet depots",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "substationId"}},
+                },
+                {
+                    RpcMethod: "FleetDepotSellWork",
+                    Use: "fleet-depot-sell-work [structId]",
+                    Short: "Get a recent header-bound sale challenge",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
+                },
+                {
+                    RpcMethod: "FleetDepotQuote",
+                    Use: "fleet-depot-quote [depotId] [typeId]",
+                    Short: "Preview a purchase, import or sale without reserving stock",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "typeId"}},
+                },
+                {
                     RpcMethod: "OwnerReactorDiversity",
                     Use: "owner-reactor-diversity [owner-id]",
                     Short: "Show stored diversity, current live bonus and usable owner capacity",
@@ -44,7 +73,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{
 					RpcMethod: "Vault",
 					Use: "vault [owner-id]",
-					Short: "Show a player or guild vault address; query balances through the bank module",
+					Short: "Show a player, guild or depot vault address; query balances through the bank module",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "ownerId"}},
 				},
 				{
@@ -480,9 +509,40 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     },
                 },
                 {
+                    RpcMethod: "FleetDepotUpdateListing",
+                    Use: "fleet-depot-update-listing [depotId] [typeId] [bid] [ask] [maximum]",
+                    Short: "Replace bid, ask and stock limit",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "typeId"}, {ProtoField: "bid"}, {ProtoField: "ask"}, {ProtoField: "maximum"}},
+                },
+                {
+                    RpcMethod: "SubstationFleetDepotConnect",
+                    Use: "substation-fleet-depot-connect [depotId] [substationId]",
+                    Short: "Connect or move a depot to a substation",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "substationId"}},
+                },
+                {
+                    RpcMethod: "SubstationFleetDepotDisconnect",
+                    Use: "substation-fleet-depot-disconnect [depotId] [substationId]",
+                    Short: "Disconnect or eject a depot",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "substationId"}},
+                },
+                {RpcMethod: "FleetDepotBuy", Skip: true},
+                {
+                    RpcMethod: "FleetDepotSell",
+                    Use: "fleet-depot-sell [depotId] [structId] [denom] [minimumTotal] [referenceHeight] [proof] [nonce]",
+                    Short: "Sell a ship with a signed price floor and completed proof",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "structId"}, {ProtoField: "denom"}, {ProtoField: "minimumTotal"}, {ProtoField: "referenceHeight"}, {ProtoField: "proof"}, {ProtoField: "nonce"}},
+                },
+                {
+                    RpcMethod: "FleetDepotSabotage",
+                    Use: "fleet-depot-sabotage [depotId] [typeId]",
+                    Short: "Destroy exposed stock of one type",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "typeId"}},
+                },
+                {
                     RpcMethod: "VaultSend",
                     Use: "vault-send [owner-id] [recipient-owner-id] [amount]",
-                    Short: "Transfer coins between player or guild vaults",
+                    Short: "Transfer vault coins, including authorized guild and depot funding",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{
                         {ProtoField: "ownerId"}, {ProtoField: "recipientOwnerId"}, {ProtoField: "amount"},
                     },

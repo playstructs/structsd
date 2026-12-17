@@ -250,8 +250,10 @@ func (cc *CurrentContext) GetPermissionedObject(objectId string) PermissionedObj
 		return cc.GetReactor(objectId)
 	case types.ObjectType_substation:
 		return cc.GetSubstation(objectId)
-	case types.ObjectType_struct:
-		return cc.GetStruct(objectId)
+	case types.ObjectType_fleetDepot:
+		depot, err := cc.GetExistingFleetDepot(objectId)
+		if err != nil { return nil }
+		return depot
 	case types.ObjectType_allocation:
 		allocation, found := cc.GetAllocation(objectId)
 		if !found {
@@ -402,6 +404,7 @@ func (cc *CurrentContext) permissionCheck(object PermissionedObject, activePlaye
 	}
 
 	// rank(object / activePlayer.GetGuild() / permission) => activePlayer.GetGuildRank(); only grant if a record exists
+	if depot, ok := object.(*FleetDepotCache); ok && (activePlayer.GetGuildRank() == 0 || activePlayer.GetGuildId() != depot.GetOwnerId()) { allowRank = false }
 	if allowRank && activePlayer.GetGuildId() != "" {
 		worstAllowedRank, exists := cc.GetPermissionsGuildRank(object, activePlayer.GetGuild(), permission)
 		if exists && worstAllowedRank > 0 && worstAllowedRank >= activePlayer.GetGuildRank() {

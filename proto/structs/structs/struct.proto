@@ -179,6 +179,8 @@ message StructAttributes {
   bool isHidden                       = 11;
   bool isDestroyed                    = 12;
   bool isLocked                       = 13;
+  bool isShippedIn                    = 14;
+  bool isShippedOut                   = 15;
 
 }
 

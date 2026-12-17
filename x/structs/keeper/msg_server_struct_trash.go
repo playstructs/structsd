@@ -46,12 +46,14 @@ func (k msgServer) StructTrash(goCtx context.Context, msg *types.MsgStructTrash)
         return emptyResponse, types.NewInsufficientChargeError(owner.GetPlayerId(), buildCharge, owner.GetCharge(), "trash").WithStructType(structure.GetTypeId())
     }
 
-    structure.DestroyAndCommit()
+    structure.destroyFor("trashed")
     owner.Discharge()
 
 	if cc.productionErr != nil {
 		return emptyResponse, cc.productionErr
 	}
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return nil, err
+	}
 	return &types.MsgStructStatusResponse{Struct: structure.GetStruct()}, nil
 }

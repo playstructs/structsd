@@ -118,18 +118,26 @@ func TestSignedPaidGuildCreationAuthorityAndRollback(t *testing.T) {
      require.Equal(t, int64(1000001), bApp.BankKeeper.GetBalance(finalCtx, authtypes.NewModuleAddress(types.GuildBankCollateralPool + guildID), "ualpha").Amount.Int64())
     }
 				require.Equal(t, int64(1000000), supply.Sub(bApp.BankKeeper.GetSupply(finalCtx, "ualpha").Amount).Int64())
-				vaultEvents := 0
+				vaultEvents, depotEvents := 0, 0
 				for _, event := range result.Events {
 					if event.Type == "structs.structs.EventVaultAddress" {
 						decoded, err := sdk.ParseTypedEvent(event)
 						require.NoError(t, err)
 						detail := decoded.(*types.EventVaultAddress).EventVaultAddressDetail
+						if detail.OwnerId == types.DepotID(guildID) {
+							depot, err := types.VaultAddress(detail.OwnerId)
+							require.NoError(t, err)
+							require.Equal(t, depot.String(), detail.VaultAddress)
+							depotEvents++
+							continue
+						}
 						require.Equal(t, guildID, detail.OwnerId)
 						require.Equal(t, treasury.String(), detail.VaultAddress)
 						vaultEvents++
 					}
 				}
 				require.Equal(t, 1, vaultEvents)
+				require.Equal(t, 1, depotEvents)
 			} else {
 				require.NotZero(t, result.Code, result.Log)
 				if scenario == "credit_refused" {
@@ -154,10 +162,14 @@ func TestSignedPaidGuildCreationAuthorityAndRollback(t *testing.T) {
 				require.Equal(t, supply, bApp.BankKeeper.GetSupply(finalCtx, "ualpha").Amount)
 				require.True(t, bApp.BankKeeper.GetSupply(finalCtx, denom).IsZero())
 				require.Nil(t, bApp.AccountKeeper.GetAccount(finalCtx, treasury))
+				depot, err := types.VaultAddress(types.DepotID(guildID))
+				require.NoError(t, err)
+				require.Nil(t, bApp.AccountKeeper.GetAccount(finalCtx, depot))
+				require.Empty(t, bApp.StructsKeeper.GetAllFleetDepots(finalCtx))
 				_, associated := bApp.StructsKeeper.GetVaultOwner(finalCtx, treasury)
 				require.False(t, associated)
 				for _, event := range result.Events {
-					require.NotContains(t, []string{"burn", "coinbase", "structs.structs.EventGuild", "structs.structs.EventGuildBankAddress", "structs.structs.EventVaultAddress"}, event.Type)
+					require.NotContains(t, []string{"burn", "coinbase", "structs.structs.EventGuild", "structs.structs.EventFleetDepot", "structs.structs.EventGuildBankAddress", "structs.structs.EventVaultAddress"}, event.Type)
 				}
 			}
 			if vestingAccount != nil {

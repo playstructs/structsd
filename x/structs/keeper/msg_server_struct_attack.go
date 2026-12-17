@@ -110,6 +110,8 @@ func (k msgServer) StructAttack(goCtx context.Context, msg *types.MsgStructAttac
 	if cc.productionErr != nil {
 		return emptyResponse, cc.productionErr
 	}
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return nil, err
+	}
 	return &types.MsgStructAttackResponse{}, nil
 }

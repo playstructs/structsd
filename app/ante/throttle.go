@@ -51,7 +51,7 @@ func (d ThrottleDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool,
 			// be two slots for one struct. Refuse anything but the canonical id.
 			valid := true // Guild charter proofs use a signer key.
 			switch msg.(type) {
-			case *types.MsgStructBuildComplete, *types.MsgStructOreMinerComplete, *types.MsgStructOreRefineryComplete:
+			case *types.MsgFleetDepotSell, *types.MsgStructBuildComplete, *types.MsgStructOreMinerComplete, *types.MsgStructOreRefineryComplete:
 				valid = types.IsCanonicalObjectID(objectId, types.ObjectType_struct)
 			case *types.MsgPlanetRaidComplete:
 				valid = types.IsCanonicalObjectID(objectId, types.ObjectType_fleet)
@@ -72,6 +72,8 @@ func (d ThrottleDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool,
 			}
 			if hasStore && d.mayReserve(ctx, msg, typeURL) {
 				d.keeper.SetThrottleKey(ctx, throttleKey)
+			} else if _, sale := msg.(*types.MsgFleetDepotSell); sale && hasStore {
+				return ctx, observeReject(ctx, "ThrottleDecorator", errorsmod.Wrap(ErrMalformedProofTarget, "sale requires an authorized owner"))
 			}
 		}
 

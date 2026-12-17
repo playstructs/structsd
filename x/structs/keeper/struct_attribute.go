@@ -51,17 +51,18 @@ func (k Keeper) GetStructAttribute(ctx context.Context, structAttributeId string
 	return
 }
 
-func (k Keeper) ClearStructAttribute(ctx context.Context, structAttributeId string) () {
+func (k Keeper) ClearStructAttribute(ctx context.Context, structAttributeId string) error {
 	structAttributeStore := prefix.NewStore(runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx)), types.KeyPrefix(types.StructAttributeKey))
 	structAttributeStore.Delete([]byte(structAttributeId))
 
     ctxSDK := sdk.UnwrapSDKContext(ctx)
-    _ = ctxSDK.EventManager().EmitTypedEvent(&types.EventStructAttribute{&types.StructAttributeRecord{AttributeId: structAttributeId, Value: 0}})
+    err := ctxSDK.EventManager().EmitTypedEvent(&types.EventStructAttribute{&types.StructAttributeRecord{AttributeId: structAttributeId, Value: 0}})
     k.logger.Info("Struct Change (Clear)", "structAttributeId", structAttributeId)
+    return err
 }
 
 
-func (k Keeper) SetStructAttribute(ctx context.Context, structAttributeId string, amount uint64) {
+func (k Keeper) SetStructAttribute(ctx context.Context, structAttributeId string, amount uint64) error {
 	store := prefix.NewStore(runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx)), types.KeyPrefix(types.StructAttributeKey))
 
 	bz := make([]byte, 8)
@@ -71,8 +72,9 @@ func (k Keeper) SetStructAttribute(ctx context.Context, structAttributeId string
 
 
 	ctxSDK := sdk.UnwrapSDKContext(ctx)
-    _ = ctxSDK.EventManager().EmitTypedEvent(&types.EventStructAttribute{&types.StructAttributeRecord{AttributeId: structAttributeId, Value: amount}})
+    err := ctxSDK.EventManager().EmitTypedEvent(&types.EventStructAttribute{&types.StructAttributeRecord{AttributeId: structAttributeId, Value: amount}})
     k.logger.Info("Struct Change (Set)", "structAttributeId", structAttributeId, "amonunt", amount)
+    return err
 }
 
 
@@ -95,6 +97,8 @@ func (k Keeper) GetStructAttributesByObject(ctx context.Context, objectId string
         IsOnline:          types.StructState(status)&types.StructStateOnline != 0,
         IsHidden:          types.StructState(status)&types.StructStateHidden != 0,
         IsDestroyed:       types.StructState(status)&types.StructStateDestroyed != 0,
+        IsShippedIn:       types.StructState(status)&types.StructStateShippedIn != 0,
+        IsShippedOut:      types.StructState(status)&types.StructStateShippedOut != 0,
         IsLocked:          types.StructState(status)&types.StructStateLocked != 0,
 
   }

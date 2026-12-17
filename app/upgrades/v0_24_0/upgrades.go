@@ -48,6 +48,7 @@ func CreateUpgradeHandler(
 		if err := keepers.StructsKeeper.MigrateProduction(cached); err != nil {
 			return nil, err
 		}
+		if err := keepers.StructsKeeper.MigrateFleetDepots(cached); err != nil { return nil, err }
 		commit()
 		return vm, nil
 	}

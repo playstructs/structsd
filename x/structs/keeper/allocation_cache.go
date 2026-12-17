@@ -88,6 +88,11 @@ func (cache *AllocationCache) GetSourceId() string {
 }
 
 func (cache *AllocationCache) GetSource() PermissionedObject {
+	// Legacy generator allocations may still need teardown. Structs are
+	// otherwise retired as direct permission targets.
+	if types.IsCanonicalObjectID(cache.GetSourceId(), types.ObjectType_struct) {
+		return cache.CC.GetStruct(cache.GetSourceId())
+	}
 	return cache.CC.GetPermissionedObject(cache.GetSourceId())
 }
 

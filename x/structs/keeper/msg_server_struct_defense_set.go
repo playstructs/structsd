@@ -90,7 +90,7 @@ func (k msgServer) StructDefenseSet(goCtx context.Context, msg *types.MsgStructD
 
     //load target
     protectedStructure := cc.GetStruct(msg.ProtectedStructId)
-    if !protectedStructure.LoadStruct() {
+    if !protectedStructure.LoadStruct() || protectedStructure.IsDestroyed() {
         return emptyResponse, types.NewObjectNotFoundError("struct", msg.ProtectedStructId)
     }
 
@@ -101,6 +101,12 @@ func (k msgServer) StructDefenseSet(goCtx context.Context, msg *types.MsgStructD
         return emptyResponse, types.NewStructLocationError(structure.GetStructType().Id, "", "not_in_range").WithStruct(structure.GetStructId()).WithLocation("struct", msg.ProtectedStructId)
     }
 
+    // Only a tradable fleet hull needs bounded, immediate removal on sale.
+    if types.DepotWork(protectedStructure.GetTypeId()) != 0 && cc.GetStructAttribute(structure.ProtectedStructIndexAttributeId) != protectedStructure.GetStruct().Index {
+        if ids, err := cc.defenseKeys(msg.ProtectedStructId); err != nil || len(ids) >= types.FleetDepotDefenseLimit {
+            return nil, depotError("defense_limit")
+        }
+    }
     k.SetStructDefender(ctx, msg.ProtectedStructId, protectedStructure.GetStruct().Index, structure.GetStructId())
 
     structure.GetOwner().Discharge()

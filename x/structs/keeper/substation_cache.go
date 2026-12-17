@@ -195,6 +195,9 @@ func (cache *SubstationCache) ProcessDeletion(limit int) (used int, done bool) {
         player.MigrateSubstation(target)
     }
     if more { return used, false }
+    detached, pending := cache.detachDepots(limit-used)
+    used += detached
+    if pending { return used, false }
     for _, incoming := range []bool{false, true} {
         if incoming {
             ids, more = cache.CC.k.GetAllocationIdsByDestinationIndexUpTo(cache.CC.ctx, cache.ID(), limit-used)

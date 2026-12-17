@@ -122,12 +122,12 @@ func TestGenesis(t *testing.T) {
 
 func TestGenesis_RebuildsGuildNameIndexFirstWins(t *testing.T) {
 	first := types.CreateEmptyGuild()
-	first.Id = "4-1"
+	first.Id = "0-1"
 	first.Index = 1
 	first.Name = "Alpha Guild"
 
 	second := types.CreateEmptyGuild()
-	second.Id = "4-2"
+	second.Id = "0-2"
 	second.Index = 2
 	second.Name = "alpha guild"
 

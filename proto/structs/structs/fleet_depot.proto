@@ -1,0 +1,35 @@
+syntax = "proto3";
+package structs.structs;
+import "gogoproto/gogo.proto";
+option go_package = "structs/x/structs/types";
+
+message FleetDepotListing {
+  uint64 typeId = 1;
+  uint64 bid = 2;
+  uint64 ask = 3;
+  uint64 maximum = 4;
+  uint64 stock = 5;
+}
+message FleetDepot {
+  string id = 1;
+  string substationId = 2;
+  repeated FleetDepotListing listings = 3 [(gogoproto.nullable) = false];
+}
+message FleetDepotStock {
+  string depotId = 1;
+  string guildId = 2;
+  string denom = 3;
+  uint64 stockBefore = 4;
+  uint64 stockAfter = 5;
+  uint64 drawBefore = 6;
+  uint64 drawAfter = 7;
+}
+message FleetDepotPayment {
+  string payerId = 1;
+  string payeeId = 2;
+  string payerAddress = 3;
+  string payeeAddress = 4;
+  string denom = 5;
+  uint64 unitPrice = 6;
+  uint64 total = 7;
+}

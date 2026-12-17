@@ -35,7 +35,7 @@ func (cache *VaultCache) Commit() {
 		k.accountKeeper.SetAccount(cache.CC.ctx, account)
 	}
 	k.setVaultOwner(cache.CC.ctx, cache.address, cache.ID())
-	_ = sdk.UnwrapSDKContext(cache.CC.ctx).EventManager().EmitTypedEvent(&types.EventVaultAddress{
+	cache.CC.emitRequired(&types.EventVaultAddress{
 		EventVaultAddressDetail: &types.EventVaultAddressDetail{
 			OwnerId: cache.ID(), VaultAddress: cache.address.String(),
 			AccountNumber: account.GetAccountNumber(), AccountCreated: created,
@@ -47,5 +47,6 @@ func (cache *VaultCache) Commit() {
 // CanUseBy applies both the signing-key ceiling and authority on the represented
 // owner. Looking up a guild vault is never itself authority to spend its funds.
 func (cache *VaultCache) CanUseBy(actor *PlayerCache, permission types.Permission) error {
+	if types.IsDepot(cache.ID()) { return depotError("restricted_vault") }
 	return cache.CC.PermissionCheck(cache.owner, actor, permission)
 }

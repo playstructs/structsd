@@ -88,6 +88,7 @@ func (k *Keeper) EndBlocker(ctx context.Context) ([]abci.ValidatorUpdate, error)
 
 
 
+	if err := k.recordDepotReference(ctx); err != nil { return nil, err }
 	k.logger.Debug("End Block Complete")
 
 	return []abci.ValidatorUpdate{}, nil
@@ -167,6 +168,12 @@ func (k *Keeper) EventAllGenesis(ctx context.Context) {
     if ctxSDK.BlockHeight() > 1 { return }
 
     k.logger.Info("Spewing Genesis Events into the Indexer")
+    for _, row := range k.GetAllFleetDepots(ctx) {
+        guild, _ := types.DepotGuild(row.Id)
+        if err := ctxSDK.EventManager().EmitTypedEvent(&types.EventFleetDepot{Depot:&row, GuildId:guild, Denom:"uguild."+guild}); err != nil {
+            k.logger.Error("Cannot replay depot", "id", row.Id, "error", err)
+        }
+    }
     cc := k.NewCurrentContext(ctx)
     if c := cc.clock(); c.Valid() {
         emitProduction(ctx, &types.EventProductionDay{Clock:c})

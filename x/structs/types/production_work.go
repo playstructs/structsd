@@ -42,10 +42,11 @@ func ValidProductionType(t StructType) bool {
 // challenges; the handlers and the throttle ante also use it to refuse
 // malformed ids before any store read.
 func IsCanonicalObjectID(id string, kind ObjectType) bool {
-	if len(id) < 3 || len(id) > 22 || id[0] != byte(kind)+'0' || id[1] != '-' || id[2] < '1' || id[2] > '9' {
+	prefix := strconv.Itoa(int(kind)) + "-"
+	if kind < 0 || len(id) <= len(prefix) || len(id) > len(prefix)+20 || id[:len(prefix)] != prefix || id[len(prefix)] < '1' || id[len(prefix)] > '9' {
 		return false
 	}
-	_, err := strconv.ParseUint(id[2:], 10, 64)
+	_, err := strconv.ParseUint(id[len(prefix):], 10, 64)
 	return err == nil
 }
 

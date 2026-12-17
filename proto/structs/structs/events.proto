@@ -2,6 +2,7 @@ syntax = "proto3";
 
 
 package structs.structs;
+import "structs/structs/fleet_depot.proto";
 import "structs/structs/work.proto";
 
 import "structs/structs/production.proto";
@@ -220,7 +221,7 @@ message EventGuildRankPurchase {
   message EventOreMigrateDetail { string playerId = 1; string primaryAddress = 2; string oldPrimaryAddress = 3; uint64 amount = 4;}
 
   message EventStructDefenderClear   { EventStructDefenderClearDetail structDefenderClearDetail = 1; }
-  message EventStructDefenderClearDetail  { string defendingStructId = 1; }
+  message EventStructDefenderClearDetail  { string defendingStructId = 1; string protectedStructId = 2; }
 
   message EventAttack { EventAttackDetail eventAttackDetail = 1; }
 
@@ -390,4 +391,141 @@ message EventSweepIncomplete {
   string source = 2;
   string destination = 3;
   string providerId = 4;
+}
+
+message EventFleetDepot {
+  FleetDepot depot = 1;
+  string guildId = 2;
+  string denom = 3;
+}
+
+
+message EventFleetDepotShipIn {
+  EventFleetDepotShipInDetail eventFleetDepotShipInDetail = 1;
+}
+message EventFleetDepotShipInDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  string depotId = 3;
+  string guildId = 4;
+  string structId = 5;
+  uint64 typeId = 6;
+  string fleetId = 7;
+  string planetId = 8;
+  ambit operatingAmbit = 9;
+  uint64 slot = 10;
+  uint64 quantity = 11;
+  FleetDepotStock stock = 12;
+  FleetDepotPayment payment = 13;
+  uint64 initialStatus = 14;
+}
+
+
+message EventFleetDepotShipOut {
+  EventFleetDepotShipOutDetail eventFleetDepotShipOutDetail = 1;
+}
+message EventFleetDepotShipOutDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  string depotId = 3;
+  string guildId = 4;
+  string structId = 5;
+  uint64 typeId = 6;
+  string fleetId = 7;
+  string planetId = 8;
+  ambit operatingAmbit = 9;
+  uint64 slot = 10;
+  uint64 quantity = 11;
+  FleetDepotStock stock = 12;
+  FleetDepotPayment payment = 13;
+  uint64 statusBefore = 14;
+  uint64 terminalStatus = 15;
+}
+
+
+message EventFleetDepotImport {
+  EventFleetDepotImportDetail eventFleetDepotImportDetail = 1;
+}
+message EventFleetDepotImportDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  uint64 typeId = 3;
+  uint64 quantity = 4;
+  FleetDepotStock source = 5;
+  FleetDepotStock receiver = 6;
+  FleetDepotPayment payment = 7;
+}
+
+
+message EventFleetDepotSabotage {
+  EventFleetDepotSabotageDetail eventFleetDepotSabotageDetail = 1;
+}
+message EventFleetDepotSabotageDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  uint64 typeId = 3;
+  uint64 quantity = 4;
+  FleetDepotStock stock = 5;
+  uint64 supply = 6;
+  uint64 shortageBefore = 7;
+  uint64 shortageAfter = 8;
+}
+
+
+message EventFleetDepotListing {
+  EventFleetDepotListingDetail eventFleetDepotListingDetail = 1;
+}
+message EventFleetDepotListingDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  string depotId = 3;
+  string guildId = 4;
+  string denom = 5;
+  FleetDepotListing listing = 6;
+}
+
+
+message EventFleetDepotConnection {
+  EventFleetDepotConnectionDetail eventFleetDepotConnectionDetail = 1;
+}
+message EventFleetDepotConnectionDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  string depotId = 3;
+  string guildId = 4;
+  string reason = 5;
+  string oldSubstationId = 6;
+  string newSubstationId = 7;
+  uint64 supplyBefore = 8;
+  uint64 supplyAfter = 9;
+}
+
+
+message EventFleetDepotTreasury {
+  EventFleetDepotTreasuryDetail eventFleetDepotTreasuryDetail = 1;
+}
+message EventFleetDepotTreasuryDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  string depotId = 3;
+  string guildId = 4;
+  string direction = 5;
+  string payerAddress = 6;
+  string payeeAddress = 7;
+  string amount = 8;
+}
+
+
+message EventStructDestroyed {
+  EventStructDestroyedDetail eventStructDestroyedDetail = 1;
+}
+message EventStructDestroyedDetail {
+  string structId = 1;
+  string ownerId = 2;
+  uint64 typeId = 3;
+  objectType locationType = 4;
+  string locationId = 5;
+  ambit operatingAmbit = 6;
+  uint64 slot = 7;
+  string cause = 8;
 }

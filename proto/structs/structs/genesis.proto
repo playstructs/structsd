@@ -2,6 +2,7 @@ syntax = "proto3";
 
 
 package structs.structs;
+import "structs/structs/fleet_depot.proto";
 
 import "structs/structs/production.proto";
 import "amino/amino.proto";
@@ -98,6 +99,7 @@ message GenesisState {
   uint32 productionVersion = 49;
   repeated ProviderRecovery providerRecoveries = 50 [(gogoproto.nullable) = false];
   repeated IbcAlphaWindow ibcAlphaWindows = 51 [(gogoproto.nullable) = false];
+  repeated FleetDepot fleetDepotList = 52 [(gogoproto.nullable) = false];
   repeated  GridRecord                 gridList               = 21;
   repeated  string              gridCascadeQueue = 30;
 

@@ -673,7 +673,7 @@ func (cache *PlanetCache) AttemptComplete() (error) {
                 if planetStruct.IsDestroyed() {
                     continue
                 }
-                planetStruct.DestroyAndCommit()
+                planetStruct.destroyFor("planetCompleted")
             }
         }
 

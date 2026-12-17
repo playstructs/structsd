@@ -32,12 +32,14 @@ type StructCache struct {
 
 	structType *types.StructType
 
+	shippedOut bool
 	CounterSpent bool
 	GeneratorReconcilePending bool
 }
 
 
 func (cache *StructCache) Commit() {
+	if cache.shippedOut { cache.commitShipment(); return }
 	if cache.Changed {
     	cache.CC.k.logger.Info("Updating Struct From Cache", "structId", cache.StructId)
 		cache.CC.k.SetStruct(cache.CC.ctx, cache.Structure)
@@ -71,6 +73,7 @@ func (cache *StructCache) ID() string {
 
 // Load the core Struct data
 func (cache *StructCache) LoadStruct() bool {
+	if cache.shippedOut { return false }
 	cache.Structure, cache.StructureLoaded = cache.CC.k.GetStruct(cache.CC.ctx, cache.StructId)
 	return cache.StructureLoaded
 }
@@ -84,6 +87,7 @@ func (cache *StructCache) LoadStruct() bool {
  */
 
 func (cache *StructCache) CheckStruct() error {
+	if cache.shippedOut { return types.NewObjectNotFoundError("struct", cache.ID()) }
 	if !cache.StructureLoaded {
 		if !cache.LoadStruct() {
 		    return types.NewObjectNotFoundError("struct", cache.GetStructId())
@@ -679,8 +683,10 @@ func (attackingStruct *StructCache) applyPostDestructionDamageCore(destroyedStru
 // tracked load drifts below what their surviving structs actually draw, which
 // buys capacity the player's power never paid for. GoOffline is already
 // idempotent through its own IsOnline() check.
-func (cache *StructCache) DestroyAndCommit() {
-	if cache.IsDestroyed() {
+func (cache *StructCache) DestroyAndCommit() { cache.destroyFor("combat") }
+
+func (cache *StructCache) destroyFor(cause string) {
+	if cache.shippedOut || cache.IsDestroyed() {
 		return
 	}
 
@@ -718,15 +724,13 @@ func (cache *StructCache) DestroyAndCommit() {
 
 	}
 
-	// Clear Permissions
-	// This only clears permissions for the current owner, which is likely a problem in the future.
-	permissionId := GetObjectPermissionIDBytes(cache.StructId, cache.GetOwnerId())
-	cache.CC.ClearPermissions(permissionId)
 
 	// We're not going to remove it from the location yet, that happens during sweeps
 
 	// Set to Destroyed
 	cache.StatusAddDestroyed()
+	s := cache.Structure
+	cache.CC.actionEvents = append(cache.CC.actionEvents, &types.EventStructDestroyed{EventStructDestroyedDetail: &types.EventStructDestroyedDetail{StructId:s.Id, OwnerId:s.Owner, TypeId:s.Type, LocationType:s.LocationType, LocationId:s.LocationId, OperatingAmbit:s.OperatingAmbit, Slot:s.Slot, Cause:cause}})
 
 
 	// Can the Struct be a catalyst for raid-end

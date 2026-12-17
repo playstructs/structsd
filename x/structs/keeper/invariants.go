@@ -11,6 +11,12 @@ import (
 
 // RegisterInvariants registers the module's invariants with the crisis module.
 func RegisterInvariants(ir sdk.InvariantRegistry, k Keeper) {
+	ir.RegisterRoute(types.ModuleName, "fleet-depot-consistency", func(ctx sdk.Context) (string, bool) {
+		if err := k.AuditFleetDepots(ctx); err != nil {
+			return sdk.FormatInvariant(types.ModuleName, "fleet-depot-consistency", err.Error()), true
+		}
+		return "", false
+	})
 	ir.RegisterRoute(types.ModuleName, "production-accounting", func(ctx sdk.Context) (string, bool) {
 		cc := k.NewCurrentContext(ctx)
 		if cc.clock() == nil {

@@ -47,6 +47,8 @@ const (
     StructStateDestroyed
     // 64
     StructStateLocked // Unsure if needed
+    StructStateShippedIn // Persistent provenance of a retail purchase.
+    StructStateShippedOut // Terminal transition, never a stored live status.
 )
 
 const (
@@ -64,6 +66,8 @@ var StructState_enum = map[string]StructState {
     "hidden":       StructStateHidden,
     "destroyed":    StructStateDestroyed,
     "locked":       StructStateLocked,
+	"shippedIn":    StructStateShippedIn,
+    "shippedOut":   StructStateShippedOut,
 	"all":          StructStateAll,
 }
 

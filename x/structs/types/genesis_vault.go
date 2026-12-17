@@ -23,10 +23,15 @@ func (gs GenesisState) ValidateVaultOwners() error {
 	}
 	seen := make(map[string]bool, len(gs.VaultOwnerList))
 	for _, id := range gs.VaultOwnerList {
-		if _, _, err := ParseAssetOwnerID(id); err != nil {
+		owner := id
+		if IsDepot(id) {
+			guild, err := DepotGuild(id)
+			if err != nil { return err }
+			owner = guild
+		} else if _, _, err := ParseAssetOwnerID(id); err != nil {
 			return err
 		}
-		if !owners[id] {
+		if !owners[owner] {
 			return NewObjectNotFoundError("vault_owner", id)
 		}
 		if seen[id] {

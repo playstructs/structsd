@@ -26,15 +26,15 @@ func (fleet *Fleet) SetSlot(structure Struct) (err error) {
 
 func CreateEmptyFleet() Fleet {
 
-    defaultEmptySlots := []string{"", "", "", ""}
+    emptySlots := func() []string { return make([]string, PlanetStartingSlots) }
 
 	return Fleet{
 		Owner: "",
 
-        Space: defaultEmptySlots,
-        Air:   defaultEmptySlots,
-        Land:  defaultEmptySlots,
-        Water: defaultEmptySlots,
+        Space: emptySlots(),
+        Air:   emptySlots(),
+        Land:  emptySlots(),
+        Water: emptySlots(),
 
 		SpaceSlots: PlanetStartingSlots,
         AirSlots:   PlanetStartingSlots,

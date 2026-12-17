@@ -91,7 +91,7 @@ func (k Keeper) RemoveStructDefender(ctx context.Context, protectedStructId stri
 	store.Delete([]byte(structDefenderId))
 
 	ctxSDK := sdk.UnwrapSDKContext(ctx)
-    _ = ctxSDK.EventManager().EmitTypedEvent(&types.EventStructDefenderClear{&types.EventStructDefenderClearDetail{DefendingStructId: structDefenderId}})
+    _ = ctxSDK.EventManager().EmitTypedEvent(&types.EventStructDefenderClear{&types.EventStructDefenderClearDetail{DefendingStructId: structDefenderId, ProtectedStructId: protectedStructId}})
 }
 
 // GetAllStructDefender returns all struct defenders for a specific struct

@@ -28,6 +28,7 @@ func (k msgServer) PermissionGrantOnObject(goCtx context.Context, msg *types.Msg
         return emptyResponse, err
     }
 
+    if types.IsDepot(msg.ObjectId) && types.Permission(msg.Permissions) &^ types.FleetDepotRights != 0 { return emptyResponse, depotError("invalid_grant") }
     permissionedObject := cc.GetPermissionedObject(msg.ObjectId)
     if permissionedObject == nil {
         return emptyResponse, types.NewPermissionError("player", player.GetPlayerId(), "object", msg.ObjectId, uint64(msg.Permissions), "permission_grant")

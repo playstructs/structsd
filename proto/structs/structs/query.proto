@@ -1,6 +1,7 @@
 syntax = "proto3";
 
 package structs.structs;
+import "structs/structs/fleet_depot.proto";
 import "structs/structs/work.proto";
 
 import "structs/structs/production.proto";
@@ -32,6 +33,21 @@ option go_package = "structs/x/structs/types";
 
 // Query defines the gRPC querier service.
 service Query {
+  rpc FleetDepotQuote(QueryFleetDepotQuoteRequest) returns (QueryFleetDepotQuoteResponse) {
+    option (google.api.http).get = "/structs/fleet-depot/{depotId}/quote";
+  }
+  rpc FleetDepotSellWork(QueryFleetDepotSellWorkRequest) returns (QueryFleetDepotSellWorkResponse) {
+    option (google.api.http).get = "/structs/fleet-depot/sell-work/{structId}";
+  }
+  rpc FleetDepotsBySubstation(QueryFleetDepotsBySubstationRequest) returns (QueryFleetDepotsBySubstationResponse) {
+    option (google.api.http).get = "/structs/fleet-depot/by-substation/{substationId}";
+  }
+  rpc FleetDepotAll(QueryFleetDepotAllRequest) returns (QueryFleetDepotAllResponse) {
+    option (google.api.http).get = "/structs/fleet-depot";
+  }
+  rpc FleetDepot(QueryFleetDepotRequest) returns (QueryFleetDepotResponse) {
+    option (google.api.http).get = "/structs/fleet-depot/{depotId}";
+  }
   rpc OwnerReactorDiversity(QueryOwnerReactorDiversityRequest) returns (QueryOwnerReactorDiversityResponse) {
     option (google.api.http).get = "/structs/owner/{ownerId}/reactor-diversity";
   }
@@ -925,4 +941,94 @@ message QueryProviderRecoveryResponse {
   ProviderRecovery recovery = 1 [(gogoproto.nullable) = false];
   string collateralAddress = 2;
   string earningsAddress = 3;
+}
+
+message FleetDepotView {
+  FleetDepot depot = 1;
+  string guildId = 2;
+  string denom = 3;
+  string vaultAddress = 4;
+  uint64 supply = 5;
+  uint64 draw = 6;
+  uint64 shortage = 7;
+  uint64 balance = 8;
+  uint64 height = 9;
+  bool closing = 10;
+  repeated FleetDepotFill fills = 11 [(gogoproto.nullable) = false];
+}
+message FleetDepotFill {
+  uint64 typeId = 1;
+  uint64 bidQuantity = 2;
+  uint64 askQuantity = 3;
+}
+
+
+message QueryFleetDepotRequest {
+  string depotId = 1;
+}
+message QueryFleetDepotResponse {
+  FleetDepotView view = 1;
+}
+
+
+message QueryFleetDepotAllRequest {
+  cosmos.base.query.v1beta1.PageRequest pagination = 1;
+}
+message QueryFleetDepotAllResponse {
+  repeated FleetDepotView depots = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+  uint64 height = 3;
+}
+
+
+message QueryFleetDepotsBySubstationRequest {
+  string substationId = 1;
+  cosmos.base.query.v1beta1.PageRequest pagination = 2;
+}
+message QueryFleetDepotsBySubstationResponse {
+  repeated FleetDepotView depots = 1 [(gogoproto.nullable) = false];
+  cosmos.base.query.v1beta1.PageResponse pagination = 2;
+  uint64 height = 3;
+}
+
+
+message QueryFleetDepotSellWorkRequest {
+  string structId = 1;
+  uint64 referenceHeight = 2;
+}
+message QueryFleetDepotSellWorkResponse {
+  string structId = 1;
+  string playerId = 2;
+  uint64 typeId = 3;
+  uint64 referenceHeight = 4;
+  uint64 expiresAt = 5;
+  uint64 work = 6;
+  uint64 limit = 7;
+  string header = 8;
+  string challenge = 9;
+  uint64 height = 10;
+  string blockedReason = 11;
+  string version = 12;
+}
+
+
+message QueryFleetDepotQuoteRequest {
+  string depotId = 1;
+  uint64 typeId = 2;
+  string playerId = 3;
+  string structId = 4;
+  string recipientDepotId = 5;
+  uint64 quantity = 6;
+  ambit operatingAmbit = 7;
+  uint64 slot = 8;
+}
+message QueryFleetDepotQuoteResponse {
+  string denom = 1;
+  uint64 unitPrice = 2;
+  uint64 total = 3;
+  uint64 drawAfter = 4;
+  uint64 supply = 5;
+  string blockedReason = 6;
+  uint64 height = 7;
+  uint64 requiredPower = 8;
 }

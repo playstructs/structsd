@@ -30,7 +30,10 @@ func (k msgServer) AddressRegister(goCtx context.Context, msg *types.MsgAddressR
        return emptyResponse, err
     }
 
-	// Is the address associated with an account yet
+	if addr, err := sdk.AccAddressFromBech32(msg.Address); err == nil {
+        if _, found := k.GetVaultOwner(ctx, addr); found { return emptyResponse, types.NewAddressValidationError(msg.Address, "vault") }
+    }
+    // Is the address associated with an account yet
     playerFoundForAddress := cc.GetPlayerIndexFromAddress(msg.Address)
     if (playerFoundForAddress > 0) {
         return emptyResponse, types.NewAddressValidationError(msg.Address, "already_registered")

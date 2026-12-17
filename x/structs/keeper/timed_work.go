@@ -16,12 +16,16 @@ import (
 )
 
 func emitHashSuccess(ctx sdk.Context, creator, category, id, planet string, work uint64) {
+	emitProduction(ctx, hashSuccessEvent(creator, category, id, planet, work))
+}
+
+func hashSuccessEvent(creator, category, id, planet string, work uint64) *types.EventHashSuccess {
 	limit := uint64(math.MaxUint64) / work
 	required := uint32(bits.LeadingZeros64(limit))
-	emitProduction(ctx, &types.EventHashSuccess{EventHashSuccessDetail: &types.EventHashSuccessDetail{
+	return &types.EventHashSuccess{EventHashSuccessDetail: &types.EventHashSuccessDetail{
 		CallerAddress: creator, Category: category, ObjectId: id, PlanetId: planet, Difficulty: uint64(required / 4),
 		ProofVersion: types.ProofVersion, RequiredBits: required, Work: work, Limit: limit,
-	}})
+	}}
 }
 
 func opening(ctx sdk.Context, start uint64) *types.WorkOpening {

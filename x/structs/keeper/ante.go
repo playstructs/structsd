@@ -144,6 +144,8 @@ func (k Keeper) ThrottleTargetAuthorized(ctx context.Context, creator string, ki
 			return false
 		}
 		switch perm {
+		case types.PermPlay | types.PermTokenTransfer:
+			return structure.CanSellBy(signer) == nil
 		case types.PermHashBuild:
 			if structure.IsBuilt() {
 				return false

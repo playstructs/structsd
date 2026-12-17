@@ -116,6 +116,7 @@ func (cc *CurrentContext) InitialCommandShipStruct(fleet *FleetCache) *StructCac
 
     // Create the struct
     structure.Index = cc.k.GetStructCount(cc.ctx)
+    if structure.Index == ^uint64(0) { panic("Struct ID space exhausted") }
     cc.k.SetStructCount(cc.ctx, structure.Index+1)
 
     structId := GetObjectID(types.ObjectType_struct, structure.Index)
@@ -165,6 +166,7 @@ func (cc *CurrentContext) InitiateStruct(creatorAddress string, owner *PlayerCac
 	structure := types.CreateBaseStruct(structType.ID(), creatorAddress, owner.GetPlayerId(), structType.GetStructType().Category, ambit)
 
     structure.Index = cc.k.GetStructCount(cc.ctx)
+    if structure.Index == ^uint64(0) { return nil, depotError("struct_index_exhausted") }
     cc.k.SetStructCount(cc.ctx, structure.Index+1)
 
     structId := GetObjectID(types.ObjectType_struct, structure.Index)

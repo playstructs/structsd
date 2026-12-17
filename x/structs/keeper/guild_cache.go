@@ -678,7 +678,8 @@ func (cache *GuildCache) BankConfiscateAndBurn(amountToken math.Int, address str
 		}
 	}
 
-	errConfiscate := cache.CC.k.bankKeeper.SendCoinsFromAccountToModule(cache.CC.ctx, playerAcc, types.ModuleName, guildTokenCoins)
+	sendCtx := depotTransferContext(cache.CC.ctx, playerAcc, cache.CC.k.accountKeeper.GetModuleAddress(types.ModuleName), guildTokenCoins)
+	errConfiscate := cache.CC.k.bankKeeper.SendCoinsFromAccountToModule(sendCtx, playerAcc, types.ModuleName, guildTokenCoins)
 	if errConfiscate != nil {
 		return errConfiscate
 	}

@@ -34,7 +34,7 @@
 #   --resume-from N    Skip phases before N and resume execution from phase N.
 #                      Recovers all IDs by querying the running chain.
 #                      Phase names: 0 1 2 3 3b 4 4b 4c 4d 4e 4f 4g 5 5b 6
-#                        7 7b 7c 8 9 10 11 12 13 13b 14 15 15b 16
+#                        7 7b 7c 8 9 10 11 12 13 13b 14 15 15b 16 fd
 #                        17 17b 17c 18 eb1-eb6 ev1 ar1-ar4 rg1 rg2
 #
 
@@ -1574,7 +1574,7 @@ phase_order() {
         9) echo 900;; 10) echo 1000;; 11) echo 1100;;
         12) echo 1200;; 13) echo 1300;; 13b) echo 1350;;
         14) echo 1400;; 15) echo 1500;; 15b) echo 1550;; 16) echo 1600;;
-        18) echo 1700;;
+        fd) echo 1610;; 18) echo 1700;;
         17) echo 2300;; 17b) echo 2350;; 17c) echo 2400;;
         eb1) echo 2500;; eb2) echo 2600;; eb3) echo 2700;;
         eb4) echo 2800;; eb5) echo 2900;; eb6) echo 3000;;
@@ -7576,6 +7576,11 @@ assert_eq "Final retirement releases earnings" 0 "$(get_balance "${BATCH_EARN}" 
 
 
 fi # phase 16
+
+if run_phase 1610; then
+    source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fleet_depot.sh"
+    fleet_depot_lifecycle || { echo "Fleet Depot lifecycle failed"; exit 1; }
+fi
 
 
 if run_phase 1700; then

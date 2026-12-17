@@ -72,6 +72,9 @@ type CurrentContext struct {
 	guildRankRegisters      map[string]*GuildRankRegisterCache
 
 	players             map[string]*PlayerCache
+	fleetDepots         map[string]*FleetDepotCache
+	actionEvents        []sdk.Msg
+	eventErr            error
 	vaults              map[string]*VaultCache
 	fleets              map[uint64]*FleetCache
 
@@ -140,6 +143,7 @@ func (k *Keeper) NewCurrentContext(ctx context.Context) *CurrentContext {
 
 
 		players:             make(map[string]*PlayerCache),
+		fleetDepots:         make(map[string]*FleetDepotCache),
 		vaults:              make(map[string]*VaultCache),
 		fleets:              make(map[uint64]*FleetCache),
 
@@ -226,7 +230,7 @@ type blockHookKey struct{}
 // backstop for one that does not, and baseapp turns it into a failed
 // transaction. A block hook has nothing to recover it, so there the writes are
 // dropped and the failure is logged instead of halting the chain.
-func (cc *CurrentContext) CommitAll() {
+func (cc *CurrentContext) CommitAll() error {
 	if cc.productionErr != nil {
 		if hook, _ := cc.ctx.Value(blockHookKey{}).(bool); hook {
 			cc.k.logger.Error("Dropping block hook writes after a production accounting failure",
@@ -234,13 +238,13 @@ func (cc *CurrentContext) CommitAll() {
 				"blockHeight", sdk.UnwrapSDKContext(cc.ctx).BlockHeight(),
 			)
 			cc.committed = true
-			return
+			return cc.productionErr
 		}
 		panic(cc.productionErr)
 	}
 	if cc.committed {
 		cc.k.logger.Warn("CurrentContext.CommitAll called multiple times")
-		return
+		return cc.eventErr
 	}
 
 	cc.refreshDirtyReactorDiversity()
@@ -253,6 +257,7 @@ func (cc *CurrentContext) CommitAll() {
 	commitCaches(cc.allocations)
 	commitCaches(cc.guilds)
 	commitCaches(cc.guildMembershipApps)
+	commitCaches(cc.fleetDepots)
 	commitCaches(cc.fleets)
 	commitCaches(cc.agreements)
 	commitCaches(cc.planets)
@@ -267,8 +272,23 @@ func (cc *CurrentContext) CommitAll() {
 	cc.commitProduction()
 	commitCaches(cc.permissions)
 	commitCaches(cc.guildRankRegisters)
+	for _, event := range cc.actionEvents {
+		cc.emitRequired(event)
+	}
 
 	cc.committed = true
+	return cc.eventErr
+}
+
+// Capture the first failure even for caches whose Commit method cannot return
+// an error. Market handlers publish their child context only on success.
+func (cc *CurrentContext) emitRequired(event sdk.Msg) {
+	if cc.eventErr == nil {
+		cc.eventErr = cc.Context().EventManager().EmitTypedEvent(event)
+		if cc.eventErr != nil {
+			cc.k.logger.Error("Required event emission failed", "error", cc.eventErr)
+		}
+	}
 }
 
 // commitCaches commits every entry of a cache map in ascending key order.

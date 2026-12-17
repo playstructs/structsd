@@ -501,6 +501,17 @@ one first-block reset before replayed summaries. Pending native backing remains
 a separate check; an old checkpoint whose unbondings mature during replay cannot
 satisfy the exact pending-entry migration comparison.
 
+### Fleet Depot
+
+Phase `fd` runs after the provider fixtures and before phase 18. It uses
+the existing two guilds and a fleet at home. The phase funds two depots,
+connects them, builds and sells a Tank, immediately reuses its slot, resells,
+imports, ejects and sabotages. It then settles the vault balances and replays
+the five confirmed trade receipts twice across a SQLite database restart.
+The proof target remains 600 million even under `--fast-production`.
+Use `--resume-from fd` on the prepared pre-market state, before the first
+funding transaction. See the [CLI and event guide](../docs/upgrades/v0.24.0-fleet-depot.md).
+
 ### Accelerated production
 
 The isolated runner can set shorter windows and lower work in a new local

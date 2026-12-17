@@ -21,21 +21,14 @@ func TestMsgPermissionGuildRankRevoke(t *testing.T) {
 	}
 	owner = testAppendPlayer(k, ctx, owner)
 
-	structObj := types.Struct{
-		Creator: owner.Creator,
-		Owner:   owner.Id,
-		Type:    1,
-	}
-	structObj = testAppendStruct(k, ctx, structObj)
-
 	validatorAddress := sdk.ValAddress(ownerAcc.Bytes())
 	reactor := types.Reactor{RawAddress: validatorAddress.Bytes()}
 	reactor = k.AppendReactor(ctx, reactor)
 
 	guild := k.AppendGuild(ctx, "test-endpoint", "", reactor, owner, "")
 
-	k.SetGuildRankPermissionStoreOnly(ctx, structObj.Id, guild.Id, types.Permission(1), 2)
-	reg := k.ReadGuildRankRegister(ctx, structObj.Id, guild.Id)
+	k.SetGuildRankPermissionStoreOnly(ctx, owner.Id, guild.Id, types.Permission(1), 2)
+	reg := k.ReadGuildRankRegister(ctx, owner.Id, guild.Id)
 	require.Equal(t, uint64(2), reg[0])
 
 	addressPermissionId := keeperlib.GetAddressPermissionIDBytes(owner.Creator)
@@ -43,14 +36,14 @@ func TestMsgPermissionGuildRankRevoke(t *testing.T) {
 
 	resp, err := ms.PermissionGuildRankRevoke(wctx, &types.MsgPermissionGuildRankRevoke{
 		Creator:    owner.Creator,
-		ObjectId:   structObj.Id,
+		ObjectId:   owner.Id,
 		GuildId:    guild.Id,
 		Permission: 1,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
-	reg = k.ReadGuildRankRegister(ctx, structObj.Id, guild.Id)
+	reg = k.ReadGuildRankRegister(ctx, owner.Id, guild.Id)
 	require.Equal(t, uint64(0), reg[0])
 
 	// Validation: empty object_id
@@ -65,7 +58,7 @@ func TestMsgPermissionGuildRankRevoke(t *testing.T) {
 	// Validation: permission 0
 	_, err = ms.PermissionGuildRankRevoke(wctx, &types.MsgPermissionGuildRankRevoke{
 		Creator:   owner.Creator,
-		ObjectId:  structObj.Id,
+		ObjectId:  owner.Id,
 		GuildId:   guild.Id,
 		Permission: 0,
 	})

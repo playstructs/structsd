@@ -285,6 +285,7 @@ func New(
 	// fees and staking rewards, where other people would pay to handle them.
 	app.BankKeeper.AppendSendRestriction(app.StructsKeeper.VoucherSendRestriction)
 	// Check the final destination, including direct module sends.
+	app.BankKeeper.AppendSendRestriction(app.StructsKeeper.FleetDepotSendRestriction)
 	app.BankKeeper.AppendSendRestriction(rejectEmptyRecipient)
 
 	// Below we could construct and set an application specific mempool and

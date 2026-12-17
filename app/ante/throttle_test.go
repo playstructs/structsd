@@ -596,3 +596,28 @@ func TestRaidProofRequiresCanonicalFleetBeforeReservation(t *testing.T) {
 		require.False(t, *called)
 	}
 }
+
+func TestFleetDepotProofSharesOnlyItsHullSlot(t *testing.T) {
+	mk := newMockAnteKeeper()
+	dec := sante.NewThrottleDecorator(mk)
+	next, _ := identityHandler()
+	attempt := func(msg sdk.Msg) error {
+		_, err := dec.AnteHandle(deliverCtx(), mockTx{msgs: []sdk.Msg{msg}}, false, next)
+		return err
+	}
+	sale := &types.MsgFleetDepotSell{Creator: "structs1seller", StructId: "5-01"}
+	require.Error(t, attempt(sale))
+	require.Empty(t, mk.throttleKeys)
+	sale.StructId = "5-1"
+	mk.throttleAuthDenied["structs1seller|5-1"] = true
+	require.Error(t, attempt(sale))
+	require.Empty(t, mk.throttleKeys)
+	delete(mk.throttleAuthDenied, "structs1seller|5-1")
+	require.NoError(t, attempt(&types.MsgStructBuildComplete{Creator: sale.Creator, StructId: sale.StructId}))
+	require.ErrorIs(t, attempt(sale), sante.ErrProofAlreadyAttemptedThisBlock)
+	sale.StructId = "5-2"
+	require.NoError(t, attempt(sale))
+	require.ErrorIs(t, attempt(sale), sante.ErrProofAlreadyAttemptedThisBlock)
+	sale.StructId = "5-3"
+	require.NoError(t, attempt(sale))
+}
