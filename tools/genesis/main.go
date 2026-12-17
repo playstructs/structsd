@@ -81,6 +81,10 @@ func (r *report) summary(out io.Writer) error {
 	fmt.Fprintf(out, "%d players, %d guilds, %d substations, %d allocations, %d reactors\n", len(r.Players), len(r.Guilds), len(r.Stations), len(r.Allocations), len(r.Reactors))
 	fmt.Fprintf(out, "Bank totals %v\nSupply %v\n", r.BankTotals, r.Supply)
 	for _, k := range keys(r.Custody) {
+		if k == "unattributed" {
+			fmt.Fprintf(out, "  unassociated (count %d) %v\n", r.UnassociatedAddresses, r.Custody[k])
+			continue
+		}
 		fmt.Fprintf(out, "  %-24s %v\n", k, r.Custody[k])
 	}
 	fmt.Fprintf(out, "Validator tokens %s ualpha, unbonding %s ualpha (already in bank pools)\n", r.ValidatorTokens, r.Unbonding)

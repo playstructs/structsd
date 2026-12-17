@@ -47,6 +47,7 @@ type report struct {
 	Accounts                   map[string]*account
 	BankTotals, Supply         amounts
 	Custody                    map[string]amounts
+	UnassociatedAddresses      int
 	Validators                 map[string]validator
 	ValidatorTokens, Unbonding string
 	Plan                       fleetPlan

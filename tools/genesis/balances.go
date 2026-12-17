@@ -192,7 +192,6 @@ func (r *report) custody(d *export) error {
 		return err
 	}
 	seen := map[string]bool{}
-	unattributed := 0
 	for _, b := range d.State.Bank.Balances {
 		if seen[b.Address] || b.Coins == nil {
 			return fmt.Errorf("duplicate or incomplete balance %q", b.Address)
@@ -200,7 +199,7 @@ func (r *report) custody(d *export) error {
 		seen[b.Address] = true
 		a := r.lookup(b.Address)
 		if a.Class == "unattributed" {
-			unattributed++
+			r.UnassociatedAddresses++
 		}
 		a.Bank, err = coins(b.Coins)
 		if err != nil {
@@ -220,9 +219,6 @@ func (r *report) custody(d *export) error {
 	}
 	if !maps.Equal(r.BankTotals, r.Supply) {
 		r.flag("bank supply mismatch, reconcile every denomination")
-	}
-	if unattributed > 0 {
-		r.flag("%d bank addresses outside recognized custody classes hold %v", unattributed, r.Custody["unattributed"])
 	}
 	for key, v := range r.Infusions {
 		if a := r.Accounts[v.Address]; a == nil || a.Owner != v.OwnerID {

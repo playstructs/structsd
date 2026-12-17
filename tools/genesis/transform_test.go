@@ -45,10 +45,12 @@ func appFixture(t *testing.T) ([]byte, plan) {
 	val := cmt.NewValidator(pub, 1)
 	primary := sdk.AccAddress(bytes.Repeat([]byte{7}, 20))
 	other := sdk.AccAddress(bytes.Repeat([]byte{8}, 20))
+	unassociated := sdk.AccAddress(bytes.Repeat([]byte{9}, 20))
 	pool := auth.NewEmptyModuleAccount(staking.BondedPoolName, auth.Burner, auth.Staking)
 	require.NoError(t, pool.SetAccountNumber(2))
 	state, err := sim.GenesisStateWithValSet(b.AppCodec(), b.DefaultGenesis(), cmt.NewValidatorSet([]*cmt.Validator{val}),
-		[]auth.GenesisAccount{auth.NewBaseAccount(primary, nil, 0, 0), auth.NewBaseAccount(other, nil, 1, 0), pool},
+		[]auth.GenesisAccount{auth.NewBaseAccount(primary, nil, 0, 0), auth.NewBaseAccount(other, nil, 1, 0), pool, auth.NewBaseAccount(unassociated, nil, 3, 0)},
+		bank.Balance{Address: unassociated.String(), Coins: sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 42))},
 		bank.Balance{Address: primary.String(), Coins: sdk.NewCoins(sdk.NewInt64Coin(sdk.DefaultBondDenom, 100))})
 	require.NoError(t, err)
 	// Exported staking skips creation hooks. Fresh-validator hooks create
@@ -107,6 +109,8 @@ func TestRealAppBuild(t *testing.T) {
 	require.Equal(t, 1, a.ShipsOnline, "%+v", a.Ships)
 	require.Equal(t, 1, a.ShipsOffline)
 	require.Equal(t, "50", a.Economy.Minted)
+	require.Empty(t, a.Findings)
+	require.Empty(t, a.Economy.Unsettled)
 	require.Equal(t, []string{"5-1@1-1"}, a.RemovedGrants)
 	var result export
 	require.NoError(t, json.Unmarshal(first, &result))
@@ -116,6 +120,11 @@ func TestRealAppBuild(t *testing.T) {
 	require.Equal(t, "0", r.GeneratorFuel)
 	require.Equal(t, 0, r.Planets)
 	require.Len(t, r.Players, 2)
+	require.Equal(t, 1, r.UnassociatedAddresses)
+	require.Equal(t, "42", r.Custody["unattributed"]["ualpha"])
+	wallet := r.Accounts[sdk.AccAddress(bytes.Repeat([]byte{9}, 20)).String()]
+	require.Empty(t, wallet.Owner)
+	require.Equal(t, "42", wallet.Bank["ualpha"])
 	require.Equal(t, "150", r.Players["1-1"].Bank["ualpha"])
 	require.Equal(t, "1000000", r.ValidatorTokens)
 	require.Equal(t, []string{"1-1@1-2"}, keys(r.Permissions))
