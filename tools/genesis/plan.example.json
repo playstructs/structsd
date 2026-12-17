@@ -1,0 +1,10 @@
+{
+  "source_sha256": "REPLACE_WITH_THE_REVIEWED_EXPORT_DIGEST",
+  "chain_id": "structs-rehearsal-1",
+  "genesis_time": "2027-01-01T00:00:00Z",
+  "exclude_players": [],
+  "drop_allocations": [],
+  "mint_limit_ualpha": "0",
+  "distributions": [],
+  "settlements": []
+}
