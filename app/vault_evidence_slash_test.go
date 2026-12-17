@@ -95,10 +95,8 @@ func TestRetainedStakeSourceEvidenceSlashesOnceThroughFinalizeBlock(t *testing.T
 	require.NoError(t, err)
 	ctx = bApp.NewContextLegacy(true, cmtproto.Header{Height: 5, ChainID: jailGateChainID, Time: ctx.BlockTime()})
 	wantTotal := params.SlashFractionDoubleSign.MulInt(bApp.StakingKeeper.TokensFromConsensusPower(ctx, historicalPower)).TruncateInt()
-	// Upstream v0.53.8 burns the full 150,000 active penalty after taking
-	// 100,000 from pending withdrawals. Preserve event/accounting coverage of
-	// that accepted upstream defect; the opt-in reproduction asserts its fix.
-	wantBurn := wantTotal.AddRaw(100000)
+	// The pending 100,000 and active 50,000 split the one 150,000 penalty.
+	wantBurn := wantTotal
 	require.True(t, beforeSupply.Sub(bApp.BankKeeper.GetSupply(ctx, denom).Amount).Equal(wantBurn))
 	require.Equal(t, beforeLiquid, bApp.BankKeeper.GetAllBalances(ctx, vault))
 	afterSource, err := bApp.StakingKeeper.GetValidator(ctx, source)
@@ -108,7 +106,7 @@ func TestRetainedStakeSourceEvidenceSlashesOnceThroughFinalizeBlock(t *testing.T
 	require.True(t, beforeSource.Tokens.Sub(afterSource.Tokens).Equal(wantTotal.SubRaw(150000)))
 	afterDestination, err := bApp.StakingKeeper.GetValidator(ctx, destination)
 	require.NoError(t, err)
-	require.Equal(t, int64(150000), beforeDestination.Tokens.Sub(afterDestination.Tokens).Int64(), "upstream burns the full active fraction despite partial pending payment")
+	require.Equal(t, int64(50000), beforeDestination.Tokens.Sub(afterDestination.Tokens).Int64())
 	pending, err := bApp.StakingKeeper.GetUnbondingDelegation(ctx, vault, destination)
 	require.NoError(t, err)
 	require.Len(t, pending.Entries, 1)
@@ -120,11 +118,7 @@ func TestRetainedStakeSourceEvidenceSlashesOnceThroughFinalizeBlock(t *testing.T
 		reactor := jailGateReactorId(t, bApp, ctx, validator)
 		infusion, found := bApp.StructsKeeper.GetInfusion(ctx, reactor, vault.String())
 		require.True(t, found)
-		wantedFuel := uint64(850000)
-		if validator.Equals(destination) {
-			wantedFuel = 750000 // Includes the upstream excess active burn.
-		}
-		require.Equal(t, wantedFuel, infusion.Fuel)
+		require.Equal(t, uint64(850000), infusion.Fuel)
 		require.Zero(t, infusion.Defusing)
 		wantInfusions[reactor] = infusion
 		if validator.Equals(source) {

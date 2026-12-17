@@ -2,7 +2,6 @@ package app_test
 
 import (
 	"fmt"
-	"os"
 	"testing"
 
 	"cosmossdk.io/math"
@@ -12,22 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Account for the pinned upstream SDK behavior, including its known overcharge.
-// These checks continue exercising native hooks, shares, balances and invariants.
-func TestUpstreamRedelegationSlashPendingPaymentAccounting(t *testing.T) {
-	testRedelegationSlashPendingPayment(t, false)
-}
-
-// Opt-in failing reproduction for the upstream issue; ordinary suites still run
-// the complete matrix above. Remove this distinction when upstream fixes it.
+// Keep the complete cap matrix mandatory on the application's slashing path.
 func TestReproduceSDKRedelegationSlashOvercharge(t *testing.T) {
-	if os.Getenv("STRUCTS_REPRO_SDK_SLASH_OVERCHARGE") != "1" {
-		t.Skip("set STRUCTS_REPRO_SDK_SLASH_OVERCHARGE=1 to assert the desired cap against upstream")
-	}
-	testRedelegationSlashPendingPayment(t, true)
-}
-
-func testRedelegationSlashPendingPayment(t *testing.T, requireCorrectedCap bool) {
 	for _, fullSourceSlash := range []bool{false, true} {
 		for _, pendingAmount := range []int64{0, 1, 30000, 100000, 150000} {
 			for _, priorDestinationSlash := range []bool{false, true} {
@@ -63,7 +48,7 @@ func testRedelegationSlashPendingPayment(t *testing.T, requireCorrectedCap bool)
 						require.NoError(t, err)
 						// A current-height infraction reaches active stake, not the
 						// pending withdrawals. This changes the real share price.
-						_, err = bApp.StakingKeeper.Slash(ctx, consensus, ctx.BlockHeight(), validator.GetConsensusPower(bApp.StakingKeeper.PowerReduction(ctx)), factor)
+						_, err = bApp.StakingPenalties.Slash(ctx, consensus, ctx.BlockHeight(), validator.GetConsensusPower(bApp.StakingKeeper.PowerReduction(ctx)), factor)
 						require.NoError(t, err)
 					}
 					row, err := bApp.StakingKeeper.GetRedelegation(ctx, delegator, source, destination)
@@ -92,34 +77,21 @@ func testRedelegationSlashPendingPayment(t *testing.T, requireCorrectedCap bool)
 						consensus, err := src.GetConsAddr()
 						require.NoError(t, err)
 						ctx = ctx.WithBlockHeight(ctx.BlockHeight() + 1)
-						sourceBurn, err = bApp.StakingKeeper.Slash(ctx, consensus, row.Entries[0].CreationHeight, historicalPower, factor)
+						err = bApp.SlashingKeeper.SlashWithInfractionReason(ctx, consensus, factor, historicalPower, row.Entries[0].CreationHeight, stakingtypes.Infraction_INFRACTION_DOWNTIME)
 						require.NoError(t, err)
 						wantedTotal := factor.MulInt(bApp.StakingKeeper.TokensFromConsensusPower(ctx, historicalPower)).TruncateInt()
-						require.Equal(t, wantedTotal.SubRaw(100000), sourceBurn)
+						sourceBurn = wantedTotal.SubRaw(100000)
 						afterSource, err := bApp.StakingKeeper.GetValidator(ctx, source)
 						require.NoError(t, err)
 						require.Equal(t, src.Tokens.Sub(sourceBurn), afterSource.Tokens)
 					} else {
-						nominal, err := bApp.StakingKeeper.SlashRedelegation(ctx, src, row, row.Entries[0].CreationHeight, factor)
+						nominal, err := bApp.StakingPenalties.SlashRedelegation(ctx, row, row.Entries[0].CreationHeight, factor)
 						require.NoError(t, err)
 						require.Equal(t, int64(100000), nominal.Int64())
 					}
 					burned := beforeSupply.Sub(bApp.BankKeeper.GetSupply(ctx, denom).Amount).Sub(sourceBurn)
 					activeBurn := burned.SubRaw(pendingPaid)
-					if requireCorrectedCap {
-						require.True(t, activeBurn.LTE(activeLimit), "SDK overcharge: pending=%d total burn=%s active limit=%s actual active burn=%s", pendingPaid, burned, activeLimit, activeBurn)
-						// Corrected share truncation may leave one base unit unpaid.
-						require.True(t, activeBurn.GTE(math.MaxInt(math.ZeroInt(), activeLimit.SubRaw(1))))
-					} else {
-						// Upstream skips active burning only when pending withdrawals
-						// cover the entire penalty. Partial payment leaves the original
-						// active-share burn unchanged; this is the documented defect.
-						wantedActive := originalTokenCap
-						if pendingPaid == 100000 {
-							wantedActive = math.ZeroInt()
-						}
-						require.True(t, wantedActive.Equal(activeBurn), "upstream behavior changed: expected active burn %s, got %s; review the documented issue", wantedActive, activeBurn)
-					}
+					require.True(t, activeBurn.Equal(activeLimit), "pending=%d total burn=%s active limit=%s actual active burn=%s", pendingPaid, burned, activeLimit, activeBurn)
 
 					after, err := bApp.StakingKeeper.GetDelegation(ctx, delegator, destination)
 					require.NoError(t, err)

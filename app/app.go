@@ -122,7 +122,8 @@ type App struct {
 	DistrKeeper           distrkeeper.Keeper
 	ConsensusParamsKeeper consensuskeeper.Keeper
 
-	SlashingKeeper slashingkeeper.Keeper
+	SlashingKeeper   slashingkeeper.Keeper
+	StakingPenalties StakingPenalties
 	//MintKeeper           mintkeeper.Keeper
 	GovKeeper            *govkeeper.Keeper
 	CrisisKeeper         *crisiskeeper.Keeper
@@ -162,6 +163,7 @@ func AppConfig() depinject.Config {
 	return depinject.Configs(
 		appConfig,
 		governanceConfig(),
+		stakingPenaltyConfig(),
 		// Loads the app config from a YAML file.
 		// appconfig.LoadYAML(AppConfigYAML),
 		depinject.Supply(
@@ -257,6 +259,7 @@ func New(
 		&app.DistrKeeper,
 		&app.ConsensusParamsKeeper,
 		&app.SlashingKeeper,
+		&app.StakingPenalties,
 		//&app.MintKeeper,
 		&app.GovKeeper,
 		&app.CrisisKeeper,

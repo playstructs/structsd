@@ -190,10 +190,8 @@ func TestVaultMigrationRetainsWholeNativeVestingAccount(t *testing.T) {
 					// Slashing must still find pending self-stake at the record's
 					// native address, without rewriting the account's counters.
 					preview, _ := ctx.CacheContext()
-					validator, err := bApp.StakingKeeper.GetValidator(preview, other)
-					require.NoError(t, err)
 					supply := bApp.BankKeeper.GetSupply(preview, denom).Amount
-					slashed, err := bApp.StakingKeeper.SlashRedelegation(preview, validator, red, red.Entries[0].CreationHeight, math.LegacyNewDecWithPrec(1, 1))
+					slashed, err := bApp.StakingPenalties.SlashRedelegation(preview, red, red.Entries[0].CreationHeight, math.LegacyNewDecWithPrec(1, 1))
 					require.NoError(t, err)
 					require.Equal(t, math.NewInt(100000), slashed)
 					pending, err := bApp.StakingKeeper.GetUnbondingDelegationByUnbondingID(preview, ubd.Entries[0].UnbondingId)

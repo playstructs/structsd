@@ -199,10 +199,8 @@ func TestRetainedNativeVestingUpgradeBlockAndRestart(t *testing.T) {
 				_, err = restarted.DistrKeeper.WithdrawDelegationRewards(restored, operator, other)
 				require.NoError(t, err)
 				preview, _ := restored.CacheContext()
-				validator, err := restarted.StakingKeeper.GetValidator(preview, other)
-				require.NoError(t, err)
 				supply := restarted.BankKeeper.GetSupply(preview, denom).Amount
-				slashed, err := restarted.StakingKeeper.SlashRedelegation(preview, validator, restoredRed, restoredRed.Entries[0].CreationHeight, math.LegacyNewDecWithPrec(1, 1))
+				slashed, err := restarted.StakingPenalties.SlashRedelegation(preview, restoredRed, restoredRed.Entries[0].CreationHeight, math.LegacyNewDecWithPrec(1, 1))
 				require.NoError(t, err)
 				require.Equal(t, math.NewInt(100000), slashed)
 				pending, err := restarted.StakingKeeper.GetUnbondingDelegationByUnbondingID(preview, ubd.Entries[0].UnbondingId)

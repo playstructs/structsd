@@ -115,6 +115,9 @@ func TestArch_DependencyFloors(t *testing.T) {
 		resolved[rep.Old.Path] = rep.New.Version
 	}
 
+	require.Equal(t, "v0.53.9", resolved["github.com/cosmos/cosmos-sdk"],
+		"review staking_penalties.go against the new x/staking slash, Unbond and RemoveDelShares implementations")
+
 	for _, floor := range dependencyFloors {
 		t.Run(floor.path, func(t *testing.T) {
 			version, ok := resolved[floor.path]
@@ -133,7 +136,8 @@ func TestArch_DependencyFloors(t *testing.T) {
 	}
 }
 
-// Staking fixes are adopted through upstream releases, not a local SDK fork.
+// Historical slashing uses an app-level adapter tied to the SDK's hook,
+// rounding and pool semantics. Reconcile it on every SDK version change.
 func TestArch_SDKUsesUpstreamModule(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(moduleRoot(t), "go.mod"))
 	require.NoError(t, err)
