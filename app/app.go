@@ -281,6 +281,8 @@ func New(
 	// Worthless IBC vouchers are free to mint. Keep them out of provider pools,
 	// fees and staking rewards, where other people would pay to handle them.
 	app.BankKeeper.AppendSendRestriction(app.StructsKeeper.VoucherSendRestriction)
+	// Check the final destination, including direct module sends.
+	app.BankKeeper.AppendSendRestriction(rejectEmptyRecipient)
 
 	// Below we could construct and set an application specific mempool and
 	// ABCI 1.0 PrepareProposal and ProcessProposal handlers. These defaults are
