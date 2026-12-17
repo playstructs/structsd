@@ -173,9 +173,11 @@ func TestFleetDepotCustodyConsistency(t *testing.T) {
 	key := append([]byte(types.VaultOwnerKey), address...)
 	branch, _ := ctx.CacheContext()
 	branch.KVStore(a.GetKey(types.StoreKey)).Set(key, []byte(p.Id))
-	require.ErrorContains(t, k.MigrateFleetDepots(branch), "vault_conflict")
+	k.MigrateFleetDepots(branch)
+	require.Empty(t, k.GetAllFleetDepots(branch), "a conflicting vault leaves the guild without a depot")
+	require.Error(t, k.AuditFleetDepots(branch))
 	require.Error(t, k.AuditFleetDepots(ctx))
-	require.NoError(t, k.MigrateFleetDepots(ctx))
+	k.MigrateFleetDepots(ctx)
 	require.NoError(t, k.AuditFleetDepots(ctx))
 	for _, badKey := range [][]byte{key, []byte(types.FleetDepotPrefix + "12-42")} {
 		branch, _ := ctx.CacheContext()

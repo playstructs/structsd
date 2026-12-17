@@ -13,6 +13,7 @@ import (
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtx "github.com/cosmos/cosmos-sdk/x/auth/tx"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	vesting "github.com/cosmos/cosmos-sdk/x/auth/vesting"
 	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	"github.com/stretchr/testify/require"
 	"structs/app/ante"
@@ -21,9 +22,9 @@ import (
 )
 
 func TestSignedPaidGuildCreationAuthorityAndRollback(t *testing.T) {
-	for _, scenario := range []string{"success", "missing_token_bit", "missing_play_bit", "credit_refused", "second_message_fails", "underfunded", "vesting_locked", "vesting_partial_success", "collateral_dust", "jailed_reactor"} {
+	for _, scenario := range []string{"success", "missing_token_bit", "missing_play_bit", "credit_refused", "second_message_fails", "underfunded", "vesting_locked", "vesting_partial_success", "collateral_dust", "jailed_reactor", "depot_vesting_plant"} {
 		t.Run(scenario, func(t *testing.T) {
-			succeeds := scenario == "success" || scenario == "vesting_partial_success" || scenario == "collateral_dust"
+			succeeds := scenario == "success" || scenario == "vesting_partial_success" || scenario == "collateral_dust" || scenario == "depot_vesting_plant"
 			bApp, ctx := setupJailGateApp(t)
 			key := secp256k1.GenPrivKey()
 			address := sdk.AccAddress(key.PubKey().Address())
@@ -73,6 +74,17 @@ func TestSignedPaidGuildCreationAuthorityAndRollback(t *testing.T) {
     pool := authtypes.NewModuleAddress(types.GuildBankCollateralPool + guildID)
     fundRedelegationAccount(t, bApp, ctx, pool, sdk.NewCoins(sdk.NewInt64Coin("ualpha", 1)))
    }
+			if scenario == "depot_vesting_plant" {
+				// The next depot address is predictable, and a native vesting
+				// account there must not block every later guild founding.
+				depot, err := types.VaultAddress(types.DepotID(guildID))
+				require.NoError(t, err)
+				planter := sdk.AccAddress(secp256k1.GenPrivKey().PubKey().Address())
+				fundRedelegationAccount(t, bApp, ctx, planter, sdk.NewCoins(sdk.NewInt64Coin("ualpha", 1)))
+				_, err = vesting.NewMsgServerImpl(bApp.AccountKeeper, bApp.BankKeeper).CreatePermanentLockedAccount(ctx,
+					&vestingtypes.MsgCreatePermanentLockedAccount{FromAddress: planter.String(), ToAddress: depot.String(), Amount: sdk.NewCoins(sdk.NewInt64Coin("ualpha", 1))})
+				require.NoError(t, err)
+			}
 			supply := bApp.BankKeeper.GetSupply(ctx, "ualpha").Amount
 			permissions := bApp.StructsKeeper.GetAllPermissionExport(ctx)
 			refusals, creditsAttempted := 0, 0

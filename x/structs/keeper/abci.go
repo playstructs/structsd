@@ -88,7 +88,11 @@ func (k *Keeper) EndBlocker(ctx context.Context) ([]abci.ValidatorUpdate, error)
 
 
 
-	if err := k.recordDepotReference(ctx); err != nil { return nil, err }
+	// A block hook logs and continues: a missing reference only refuses the
+	// sales that would have cited this block.
+	if err := k.recordDepotReference(ctx); err != nil {
+		k.logger.Error("Fleet depot reference not recorded", "error", err)
+	}
 	k.logger.Debug("End Block Complete")
 
 	return []abci.ValidatorUpdate{}, nil

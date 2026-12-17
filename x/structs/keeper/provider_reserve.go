@@ -103,3 +103,76 @@ func (k Keeper) AuditProviderReserves(ctx sdk.Context, initialize bool) error {
 	}
 	return nil
 }
+
+// MigrateProviderReserves initializes the ledger in the v0.24.0 upgrade, whose
+// errors halt the chain, so each provider converts in its own branch. One whose
+// legacy rows cannot be priced is set aside rather than refusing the upgrade:
+// its whole collateral balance is reserved, so consumers keep first claim and
+// its revenue waits for a repair. A historical shortfall is reported, never
+// repaired from a new deposit.
+func (k Keeper) MigrateProviderReserves(ctx sdk.Context) {
+	logger := k.Logger().With("phase", "provider_reserves")
+	for _, a := range k.GetAllAgreement(ctx) {
+		if !k.hasAgreementProviderIndex(ctx, a.ProviderId, a.Id) {
+			logger.Error("agreement missing provider index", "agreementId", a.Id, "providerId", a.ProviderId)
+		}
+	}
+	for _, p := range k.GetAllProvider(ctx) {
+		branch, write := ctx.CacheContext()
+		err := k.initializeProviderReserve(branch, p)
+		if err != nil {
+			logger.Error("provider reserve set aside", "providerId", p.Id, "error", err)
+			branch, write = ctx.CacheContext()
+			err = k.setAsideProviderReserve(branch, p)
+		}
+		if err != nil {
+			logger.Error("provider reserve left uninitialized", "providerId", p.Id, "error", err)
+			continue
+		}
+		write()
+	}
+}
+
+func (k Keeper) initializeProviderReserve(ctx sdk.Context, p types.Provider) error {
+	if err := (types.GenesisState{ProviderList: []types.Provider{p}}).ValidateProviderPricing(); err != nil {
+		return err
+	}
+	cc := k.NewCurrentContext(ctx)
+	cache := cc.GetProvider(p.Id)
+	cache.Provider, cache.ProviderLoaded = p, true
+	required, err := cc.checkProviderReserve(p, true)
+	if err != nil {
+		return err
+	}
+	if required.IsPositive() {
+		held := k.bankKeeper.SpendableCoin(ctx, cache.GetCollateralPoolLocation(), p.Rate.Denom).Amount
+		if held.LT(required) {
+			k.Logger().Error("provider collateral pool short at upgrade", "providerId", p.Id,
+				"held", held.String(), "owed", required.String(), "denom", p.Rate.Denom)
+		}
+	}
+	return cc.CommitAll()
+}
+
+func (k Keeper) setAsideProviderReserve(ctx sdk.Context, p types.Provider) error {
+	_, pending, err := p.Accounting()
+	if err != nil {
+		return err
+	}
+	cc := k.NewCurrentContext(ctx)
+	cache := cc.GetProvider(p.Id)
+	cache.Provider, cache.ProviderLoaded = p, true
+	reserve := math.ZeroInt()
+	if p.Rate.Denom != "" {
+		reserve = k.bankKeeper.SpendableCoin(ctx, cache.GetCollateralPoolLocation(), p.Rate.Denom).Amount.Sub(pending)
+	}
+	if !reserve.IsPositive() {
+		reserve = math.ZeroInt()
+	}
+	cache.setReserve(math.LegacyNewDecFromInt(reserve))
+	if p.RateCapacity == 0 {
+		cache.Provider.RateCapacity = 1
+		cache.Changed = true
+	}
+	return cc.CommitAll()
+}

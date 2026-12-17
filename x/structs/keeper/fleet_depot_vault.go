@@ -6,6 +6,7 @@ import (
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	vestingexported "github.com/cosmos/cosmos-sdk/x/auth/vesting/exported"
 	staking "github.com/cosmos/cosmos-sdk/x/staking/types"
 
 	"structs/x/structs/types"
@@ -25,7 +26,13 @@ func (d *FleetDepotCache) provision() error {
 		return depotError("vault_conflict")
 	}
 	if acc := k.accountKeeper.GetAccount(cc.ctx, address); acc != nil {
-		if _, ok := acc.(*authtypes.BaseAccount); !ok || acc.GetPubKey() != nil || !acc.GetAddress().Equals(address) ||
+		// A depot address is predictable before its guild exists, and any account
+		// can create a vesting account there with an ordinary SDK message. It has
+		// no key, so it is as inert as a base account; refusing it would let one
+		// transaction halt the upgrade or block every later guild founding.
+		_, base := acc.(*authtypes.BaseAccount)
+		_, vesting := acc.(vestingexported.VestingAccount)
+		if !base && !vesting || acc.GetPubKey() != nil || !acc.GetAddress().Equals(address) ||
 			acc.GetSequence() != 0 {
 			return depotError("incompatible_account")
 		}

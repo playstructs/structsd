@@ -89,27 +89,7 @@ func (d FleetDepot) Validate() error {
 	return nil
 }
 
-// ValidateDefenseLimit bounds the set a sale may need to unlink in one transaction.
-func ValidateDefenseLimit(edges []*StructDefender, hulls []Struct) error {
-	count := make(map[string]int)
-	for _, edge := range edges {
-		if edge == nil {
-			return fmt.Errorf("nil defense edge")
-		}
-		count[edge.ProtectedStructId]++
-	}
-	for _, h := range hulls {
-		if DepotWork(h.Type) != 0 && count[h.Id] > FleetDepotDefenseLimit {
-			return fmt.Errorf("defense limit exceeded for %s", h.Id)
-		}
-	}
-	return nil
-}
-
 func (gs GenesisState) ValidateDepots() error {
-	if err := ValidateDefenseLimit(gs.StructDefenderList, gs.StructList); err != nil {
-		return err
-	}
 	guilds := map[string]bool{}
 	for _, g := range gs.GuildList {
 		guilds[g.Id] = true

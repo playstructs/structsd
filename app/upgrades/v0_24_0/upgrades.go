@@ -31,10 +31,8 @@ func CreateUpgradeHandler(
 			return nil, err
 		}
 		// Rebuild the legacy pricing unit and reserve at each stored clock.
-		// Never use a new deposit to repair historical underfunding.
-		if err := keepers.StructsKeeper.AuditProviderReserves(cached, true); err != nil {
-			return nil, fmt.Errorf("provider pricing migration: %w", err)
-		}
+		// A provider that cannot be priced is reported and set aside.
+		keepers.StructsKeeper.MigrateProviderReserves(cached)
 		// The catalog is persisted. Price in-flight Command builds with
 		// the same range as fresh genesis before emitting replacement jobs.
 		command, ok := keepers.StructsKeeper.GetStructType(cached, types.CommandStructTypeId)
@@ -48,7 +46,7 @@ func CreateUpgradeHandler(
 		if err := keepers.StructsKeeper.MigrateProduction(cached); err != nil {
 			return nil, err
 		}
-		if err := keepers.StructsKeeper.MigrateFleetDepots(cached); err != nil { return nil, err }
+		keepers.StructsKeeper.MigrateFleetDepots(cached)
 		commit()
 		return vm, nil
 	}

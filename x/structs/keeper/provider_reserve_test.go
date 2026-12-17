@@ -266,3 +266,72 @@ func TestReserveRetirementAllowsNaturalExpiry(t *testing.T) {
 	_, ok := f.k.GetProvider(f.ctx, f.provider.Id)
 	require.False(t, ok)
 }
+
+// legacyLedger returns a provider to its pre-v0.24.0 shape: no stored reserve.
+func legacyLedger(t *testing.T, f *teardownFixture) {
+	t.Helper()
+	p, found := f.k.GetProvider(f.ctx, f.provider.Id)
+	require.True(t, found)
+	p.CollateralReserve = ""
+	_, err := f.k.SetProvider(f.ctx, p)
+	require.NoError(t, err)
+}
+
+// Before v0.21.0 an agreement started the block after the checkpoint that
+// opened it. A provider that has not checkpointed since must still convert,
+// and the ledger must stay exact through the next checkpoint and expiry.
+func TestReserveMigrationPricesLegacyLateStart(t *testing.T) {
+	for _, tc := range []struct {
+		penalty, reserve string
+		earned, left     int64
+	}{
+		{"0", "40.000000000000000000", 40, 0},
+		{"0.5", "39.000000000000000000", 39, 1},
+	} {
+		f := setupTeardownFixture(t, 2, tc.penalty, "0")
+		a, _ := f.openAgreement(t, 1, 20)
+		a.StartBlock++
+		f.k.SetAgreement(f.ctx, a)
+		legacyLedger(t, f)
+		advanceBlocks(f, 5)
+		ctx := sdk.UnwrapSDKContext(f.ctx)
+
+		f.k.MigrateProviderReserves(ctx)
+		p, _ := f.k.GetProvider(f.ctx, f.provider.Id)
+		require.Equal(t, tc.reserve, p.CollateralReserve)
+		require.NoError(t, f.k.AuditProviderReserves(ctx, false))
+		cc := f.k.NewCurrentContext(f.ctx)
+		require.NoError(t, cc.GetProvider(f.provider.Id).Checkpoint())
+		require.NoError(t, cc.CommitAll())
+		require.NoError(t, f.k.AuditProviderReserves(sdk.UnwrapSDKContext(f.ctx), false))
+
+		advanceBlocks(f, int64(a.EndBlock)-sdk.UnwrapSDKContext(f.ctx).BlockHeight())
+		cc = f.k.NewCurrentContext(f.ctx)
+		cc.AgreementExpirations()
+		require.NoError(t, cc.CommitAll())
+		f.requireSettledOnce(t, a)
+		p, _ = f.k.GetProvider(f.ctx, f.provider.Id)
+		require.Empty(t, p.CollateralReserve)
+		require.Equal(t, tc.earned, f.balance(f.earningsAcc).Int64())
+		require.Equal(t, tc.left, f.balance(f.collateralAcc).Int64())
+	}
+}
+
+// An upgrade handler's error halts the chain. A provider whose rows cannot be
+// priced is set aside with its whole pool reserved for consumers.
+func TestReserveMigrationSetsAsideUnpricedProvider(t *testing.T) {
+	f := setupTeardownFixture(t, 1, "0", "0")
+	f.openAgreement(t, 1, 20)
+	legacyLedger(t, f)
+	advanceBlocks(f, 30)
+	ctx := sdk.UnwrapSDKContext(f.ctx)
+	require.ErrorContains(t, f.k.AuditProviderReserves(ctx, true), "invalid checkpoint or service window")
+
+	f.k.MigrateProviderReserves(ctx)
+	p, found := f.k.GetProvider(f.ctx, f.provider.Id)
+	require.True(t, found)
+	require.Equal(t, "20.000000000000000000", p.CollateralReserve)
+	require.Equal(t, uint64(1), p.PricingUnit())
+	require.Equal(t, int64(20), f.balance(f.collateralAcc).Int64())
+	require.Error(t, f.k.AuditProviderReserves(ctx, false), "a set-aside provider stays visible to the audit")
+}

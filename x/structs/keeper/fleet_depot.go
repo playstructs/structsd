@@ -175,35 +175,55 @@ func (k Keeper) GetAllFleetDepots(ctx context.Context) (out []types.FleetDepot) 
 
 // Full scans are restricted to the coordinated migration. A Struct grant never
 // authorizes a player-level action and must not become a broader grant.
-func (k Keeper) MigrateFleetDepots(ctx context.Context) error {
-	if err := types.ValidateDefenseLimit(k.GetAllStructDefenderExport(ctx), k.GetAllStruct(ctx)); err != nil {
-		return err
-	}
+//
+// An upgrade handler's error halts the chain, so nothing here refuses: a row
+// the depot rules cannot accept is repaired or left out and reported. The
+// defense limit needs no check here, because a sale refuses a ship above it.
+func (k Keeper) MigrateFleetDepots(ctx context.Context) {
+	logger := k.Logger().With("phase", "fleet_depots")
+	reserved := uint64(types.StructStateShippedIn | types.StructStateShippedOut)
 	for _, a := range k.GetAllStructAttributeExport(ctx) {
-		if strings.HasPrefix(a.AttributeId, "1-5-") && types.StructState(a.Value)&(types.StructStateShippedIn|types.StructStateShippedOut) != 0 {
-			return depotError("reserved_status_in_use")
+		if strings.HasPrefix(a.AttributeId, "1-5-") && a.Value&reserved != 0 {
+			// No release before this one set these bits, so they carry no meaning.
+			logger.Error("cleared reserved depot status bits", "attributeId", a.AttributeId, "status", a.Value)
+			if err := k.SetStructAttribute(ctx, a.AttributeId, a.Value&^reserved); err != nil {
+				logger.Error("could not clear reserved depot status bits", "attributeId", a.AttributeId, "error", err)
+			}
 		}
 	}
+	// A grant on a depot that does not exist yet would hand authority over it
+	// to whoever wrote the row, so a reserved row is cleared rather than kept.
 	for _, r := range k.GetAllPermissionExport(ctx) {
 		if types.IsDepot(r.PermissionId) {
-			return depotError("reserved_permission_in_use")
-		}
-		if strings.HasPrefix(r.PermissionId, "5-") {
+			logger.Error("cleared permission on reserved depot id", "permissionId", r.PermissionId)
+			k.PermissionClearAll(ctx, []byte(r.PermissionId))
+		} else if strings.HasPrefix(r.PermissionId, "5-") {
 			k.PermissionClearAll(ctx, []byte(r.PermissionId))
 		}
 	}
 	for _, r := range k.GetAllGuildRankPermissionExport(ctx) {
 		if types.IsDepot(r.ObjectId) {
-			return depotError("reserved_rank_in_use")
-		}
-		if strings.HasPrefix(r.ObjectId, "5-") {
+			logger.Error("cleared rank permission on reserved depot id", "objectId", r.ObjectId)
+			k.ClearPermissionGuildRankByObject(ctx, r.ObjectId, math.MaxInt)
+		} else if strings.HasPrefix(r.ObjectId, "5-") {
 			k.ClearPermissionGuildRankByObject(ctx, r.ObjectId, math.MaxInt)
 		}
 	}
-	if err := k.InitFleetDepots(ctx, k.GetAllGuild(ctx), nil, true); err != nil {
-		return err
+	// One guild per branch, so a guild that cannot take a depot keeps none and
+	// the others are unaffected. Sorting by id fixes the account numbers.
+	guilds := k.GetAllGuild(ctx)
+	slices.SortFunc(guilds, func(a, b types.Guild) int { return strings.Compare(a.Id, b.Id) })
+	for _, g := range guilds {
+		branch, write := sdk.UnwrapSDKContext(ctx).CacheContext()
+		if err := k.InitFleetDepots(branch, []types.Guild{g}, nil, true); err != nil {
+			logger.Error("guild left without a fleet depot", "guildId", g.Id, "error", err)
+			continue
+		}
+		write()
 	}
-	return k.AuditFleetDepots(ctx)
+	if err := k.AuditFleetDepots(ctx); err != nil {
+		logger.Error("fleet depot audit failed after migration", "error", err)
+	}
 }
 
 func (d *FleetDepotCache) listing(id uint64) (*types.FleetDepotListing, error) {

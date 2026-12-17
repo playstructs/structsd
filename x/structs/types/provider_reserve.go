@@ -75,7 +75,7 @@ func (p Provider) ReserveAtCheckpoint(agreements []Agreement, checkpoint, height
 		return total, 0, fmt.Errorf("provider %s checkpoint after current height", p.Id)
 	}
 	for _, a := range agreements {
-		if a.ProviderId != p.Id || a.StartBlock > checkpoint || a.EndBlock < height || a.EndBlock <= a.StartBlock || a.EndBlock > math.MaxInt64 {
+		if a.ProviderId != p.Id || a.EndBlock < height || a.EndBlock <= a.StartBlock || a.EndBlock > math.MaxInt64 {
 			return total, 0, fmt.Errorf("agreement %s invalid checkpoint or service window", a.Id)
 		}
 		if err := p.ValidatePenalties(); err != nil {
@@ -89,9 +89,18 @@ func (p Provider) ReserveAtCheckpoint(agreements []Agreement, checkpoint, height
 			return total, 0, fmt.Errorf("provider %s load overflow", p.Id)
 		}
 		load += a.Capacity
-		served := p.ServiceCost(a.Capacity, checkpoint-a.StartBlock)
-		holdback := sdkmath.LegacyNewDecFromInt(served).Mul(p.ProviderCancellationPenalty)
-		value := sdkmath.LegacyNewDecFromInt(full.Amount.Sub(served)).Add(holdback)
+		var value sdkmath.LegacyDec
+		if a.StartBlock > checkpoint {
+			// Before v0.21.0 an agreement started the block after the checkpoint
+			// that opened it, and v0.21.0 left that start in place. The next
+			// checkpoint releases those blocks at full load, so protect them too.
+			early := sdkmath.LegacyNewDecFromInt(p.ServiceCost(a.Capacity, a.StartBlock-checkpoint))
+			value = sdkmath.LegacyNewDecFromInt(full.Amount).Add(early.Sub(early.Mul(p.ProviderCancellationPenalty)))
+		} else {
+			served := p.ServiceCost(a.Capacity, checkpoint-a.StartBlock)
+			holdback := sdkmath.LegacyNewDecFromInt(served).Mul(p.ProviderCancellationPenalty)
+			value = sdkmath.LegacyNewDecFromInt(full.Amount.Sub(served)).Add(holdback)
+		}
 		total, err = AddReserve(total, value)
 		if err != nil {
 			return total, 0, err

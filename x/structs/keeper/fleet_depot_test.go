@@ -70,7 +70,7 @@ func newDepotFixture(t *testing.T) depotFixture {
 		k.SetSubstation(ctx, types.Substation{Id: st, Owner: p.Id})
 		k.SetGridAttribute(ctx, keeper.GetGridAttributeIDByObjectId(types.GridAttributeType_capacity, st), 1000000)
 	}
-	require.NoError(t, k.MigrateFleetDepots(ctx))
+	k.MigrateFleetDepots(ctx)
 	for i := 1; i <= 2; i++ {
 		d := fmt.Sprintf("12-%d", i)
 		_, err := m.SubstationFleetDepotConnect(ctx, &types.MsgSubstationFleetDepotConnect{Creator: actor, DepotId: d, SubstationId: fmt.Sprintf("4-%d", i)})
@@ -353,7 +353,7 @@ func TestFleetDepotRetiresLegacyAuthority(t *testing.T) {
 	}
 	k.SetStruct(ctx, types.Struct{Id: "5-1", Index: 1, Owner: "1-7"})
 	k.SetPermissionsByBytes(ctx, keeper.GetObjectPermissionIDBytes("1-1", "1-7"), types.PermPlay)
-	require.NoError(t, k.MigrateFleetDepots(ctx))
+	k.MigrateFleetDepots(ctx)
 	require.Empty(t, k.GetAllGuildRankPermissionExport(ctx))
 	got, err := k.PermissionByPlayer(ctx, &types.QueryAllPermissionByPlayerRequest{PlayerId: "1-7"})
 	require.NoError(t, err)
@@ -592,9 +592,9 @@ func TestFleetDepotCommitReportsReceiptFailure(t *testing.T) {
 	k.SetGuild(ctx, g)
 	branch, _ := ctx.CacheContext()
 	branch = branch.WithEventManager(failDepotReceipt{branch.EventManager()})
-	require.ErrorContains(t, k.MigrateFleetDepots(branch), "injected depot publication failure")
+	require.ErrorContains(t, k.InitFleetDepots(branch, []types.Guild{g}, nil, true), "injected depot publication failure")
 	require.Empty(t, k.GetAllFleetDepots(ctx))
-	require.NoError(t, k.MigrateFleetDepots(ctx))
+	k.MigrateFleetDepots(ctx)
 	require.Len(t, k.GetAllFleetDepots(ctx), 1)
 }
 
@@ -723,4 +723,30 @@ func TestFleetDepotImportOverflowAndRankAuthority(t *testing.T) {
 	require.True(t, k.BankKeeper().GetBalance(ctx, addr, "uguild.0-3").IsZero())
 	require.Equal(t, uint64(10), f.view(t, d.Id).Balance)
 	require.Equal(t, "uguild.0-2", f.view(t, "12-2").Denom)
+}
+
+// An upgrade handler's error halts the chain, so the migration repairs or
+// reports legacy rows the depot rules cannot accept instead of refusing.
+func TestFleetDepotMigrationRepairsInsteadOfHalting(t *testing.T) {
+	k, _, goCtx := setupMsgServer(t)
+	ctx := sdk.UnwrapSDKContext(goCtx)
+	g := types.CreateEmptyGuild()
+	g.Id, g.Index, g.Owner = "0-1", 1, "1-7"
+	k.SetGuild(ctx, g)
+	reserved := uint64(types.StructStateShippedIn | types.StructStateShippedOut)
+	require.NoError(t, k.SetStructAttribute(ctx, "1-5-123", reserved|uint64(types.StructStateBuilt)))
+	k.SetPermissionsByBytes(ctx, keeper.GetObjectPermissionIDBytes("12-1", "1-7"), types.PermAll)
+	k.SetGuildRankPermissionStoreOnly(ctx, "12-1", "0-1", types.PermAll, 4)
+	// A tradable ship above the defense limit stays as it is: a sale refuses it.
+	k.SetStruct(ctx, types.Struct{Id: "5-123", Index: 123, Owner: "1-7", Type: 9})
+	for i := 0; i <= types.FleetDepotDefenseLimit; i++ {
+		k.SetStructDefender(ctx, "5-123", 123, fmt.Sprintf("5-%d", i+200))
+	}
+
+	k.MigrateFleetDepots(ctx)
+	require.Len(t, k.GetAllFleetDepots(ctx), 1)
+	require.Equal(t, uint64(types.StructStateBuilt), k.GetStructAttribute(ctx, "1-5-123"))
+	require.Empty(t, k.GetAllPermissionExport(ctx), "a pre-written grant on a future depot is cleared")
+	require.Empty(t, k.GetAllGuildRankPermissionExport(ctx))
+	require.Len(t, k.GetAllStructDefender(ctx, "5-123"), types.FleetDepotDefenseLimit+1)
 }

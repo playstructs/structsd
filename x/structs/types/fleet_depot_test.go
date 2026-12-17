@@ -83,12 +83,6 @@ func TestFleetDepotGenesisGuards(t *testing.T) {
 		func(g *types.GenesisState) {
 			g.GuildRankPermissionList = []*types.GuildRankPermissionRecord{{ObjectId: "12-42", GuildId: "0-1", Rank: 5, Permissions: 16}}
 		},
-		func(g *types.GenesisState) {
-			g.StructList = []types.Struct{{Id: "5-42", Type: 9}}
-			for i := 0; i <= types.FleetDepotDefenseLimit; i++ {
-				g.StructDefenderList = append(g.StructDefenderList, &types.StructDefender{ProtectedStructId: "5-42", DefendingStructId: fmt.Sprintf("5-%d", 100+i)})
-			}
-		},
 	} {
 		g := fixture()
 		bad(g)

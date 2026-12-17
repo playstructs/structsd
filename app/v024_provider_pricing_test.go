@@ -67,7 +67,10 @@ func TestV24ProviderPricingPreservesFundedAgreements(t *testing.T) {
 	require.Equal(t, 1, events)
 }
 
-func TestV24RejectsUnderfundedOrInconsistentLegacyProvider(t *testing.T) {
+// An upgrade handler's error halts the chain, so a legacy provider the ledger
+// cannot reconstruct is reported and set aside instead of refusing the upgrade.
+// A short pool keeps its exact reserve; any other fault reserves the whole pool.
+func TestV24SetsAsideUnderfundedOrInconsistentLegacyProvider(t *testing.T) {
 	for _, fault := range []string{"deficit", "future", "missing index", "missing agreement", "bad load", "ledger", "missing owner"} {
 		t.Run(fault, func(t *testing.T) {
 			b, ctx, id, ids, _ := setupFundedAgreements(t, 2)
@@ -96,16 +99,33 @@ func TestV24RejectsUnderfundedOrInconsistentLegacyProvider(t *testing.T) {
 			_, err := k.SetProvider(ctx, p)
 			require.NoError(t, err)
 			current := ctx.WithBlockHeight(ctx.BlockHeight() + 1)
-			before := applicationAssetStateRows(b, current)
+			pool := keeper.GetProviderCollateralPoolLocation(id)
+			held := b.BankKeeper.GetBalance(current, pool, "ualpha")
+			agreements := k.GetAllAgreement(current)
 			keepers := delegationUpgradeKeepers(b)
 			keepers.CircuitKeeper = &b.CircuitBreakerKeeper
 			handler := v24.CreateUpgradeHandler(b.ModuleManager, b.Configurator(), keepers)
 			_, err = handler(current, upgradetypes.Plan{Name: v24.UpgradeName}, b.ModuleManager.GetVersionMap())
-			require.ErrorContains(t, err, "provider pricing migration")
+			require.NoError(t, err)
+
+			after, found := k.GetProvider(current, id)
+			require.True(t, found)
+			want := "42.000000000000000000"
 			if fault == "deficit" {
-				require.ErrorContains(t, err, "deficit 1")
+				require.Equal(t, "41ualpha", held.String(), "the shortfall is reported, never repaired")
+			} else {
+				require.Equal(t, "42ualpha", held.String())
 			}
-			require.Equal(t, before, applicationAssetStateRows(b, current))
+			require.Equal(t, want, after.CollateralReserve)
+			require.Equal(t, uint64(1), after.RateCapacity)
+			require.Equal(t, held, b.BankKeeper.GetBalance(current, pool, "ualpha"))
+			require.Equal(t, agreements, k.GetAllAgreement(current))
+			if fault == "ledger" {
+				// Reserving the whole pool happens to match the exact reserve here.
+				require.NoError(t, k.AuditProviderReserves(current, false))
+			} else {
+				require.Error(t, k.AuditProviderReserves(current, false), "the audit keeps reporting the provider")
+			}
 		})
 	}
 }
