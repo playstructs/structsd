@@ -13,6 +13,7 @@ import (
 
 // InitGenesis initializes the module's state from a provided genesis state.
 func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) {
+	if err := genState.ValidateReactors(); err != nil { panic(err) }
     k.SuspendReactorDiversity(ctx)
     genState.Params = genState.Params.WithReactorDefaults()
     genState.Params.Production = genState.Params.Production.WithDefaults()

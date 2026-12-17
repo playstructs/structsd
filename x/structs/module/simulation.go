@@ -3,32 +3,18 @@ package structs
 import (
 	"fmt"
 	"math/rand"
-	"time"
 
 	"cosmossdk.io/math"
-	"github.com/cosmos/cosmos-sdk/crypto/keys/secp256k1"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 	simtypes "github.com/cosmos/cosmos-sdk/types/simulation"
-	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
-	distrtypes "github.com/cosmos/cosmos-sdk/x/distribution/types"
 	"github.com/cosmos/cosmos-sdk/x/simulation"
-	slashingtypes "github.com/cosmos/cosmos-sdk/x/slashing/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
 
-	"structs/testutil/sample"
+	"structs/x/structs/keeper"
 	structssimulation "structs/x/structs/simulation"
 	"structs/x/structs/types"
-)
-
-// avoid unused import issue
-var (
-	_ = structssimulation.FindAccount
-	_ = rand.Rand{}
-	_ = sample.AccAddress
-	_ = sdk.AccAddress{}
-	_ = simulation.MsgEntryKind
 )
 
 const (
@@ -120,624 +106,90 @@ const (
 	OpWeightMsgPlayerUpdateName = "op_weight_msg_player_update_name"
 )
 
-// GenerateGenesisState creates a randomized GenState of the module.
+// Staking simulation runs first. Its creation hooks assign reactor and operator
+// player IDs in validator order. Use those same identities and leave the SDK's
+// delegation, distribution, pool and signing state to their owning modules.
 func (AppModule) GenerateGenesisState(simState *module.SimulationState) {
-	accs := make([]string, len(simState.Accounts))
-	for i, acc := range simState.Accounts {
-		accs[i] = acc.Address.String()
+	state := types.DefaultGenesis()
+	// Zero denotes an absent legacy anchor and is reset on import.
+	state.GuildCharterAnchor = 1
+	var staking stakingtypes.GenesisState
+	if raw := simState.GenState[stakingtypes.ModuleName]; len(raw) != 0 {
+		simState.Cdc.MustUnmarshalJSON(raw, &staking)
 	}
-
-	// Ensure we have enough accounts
-	if len(simState.Accounts) < 23 {
-		// Not enough accounts, use default genesis
-		structsGenesis := types.GenesisState{
-			Params: types.DefaultParams(),
-			PortId: types.PortID,
-		}
-		simState.GenState[types.ModuleName] = simState.Cdc.MustMarshalJSON(&structsGenesis)
-		return
-	}
-
-	// Create 3 reactors
-	reactors := make([]types.Reactor, 3)
-	for i := 0; i < 3; i++ {
-		reactorOwner := simState.Accounts[i]
-		reactor := types.CreateEmptyReactor()
-		reactor.Id = fmt.Sprintf("%d-%d", types.ObjectType_reactor, uint64(i))
-		reactor.Validator = reactorOwner.Address.String()
-		reactor.RawAddress = reactorOwner.Address.Bytes()
-		reactor.DefaultCommission = math.LegacyZeroDec()
-		reactors[i] = reactor
-	}
-
-	// Create 3 allocations (one per reactor)
-	allocations := make([]types.Allocation, 3)
-	for i := 0; i < 3; i++ {
-		allocation := types.Allocation{
-			Id:             fmt.Sprintf("%d-%d", types.ObjectType_allocation, uint64(i)),
-			Type:           types.AllocationType_static,
-			SourceObjectId: reactors[i].Id,
-			Index:          uint64(i),
-			Creator:        simState.Accounts[i].Address.String(),
-			Controller:     simState.Accounts[i].Address.String(),
-		}
-		allocations[i] = allocation
-	}
-
-	// Create 3 substations (one per allocation)
-	substations := make([]types.Substation, 3)
-	for i := 0; i < 3; i++ {
-		substation := types.Substation{
-			Id:      fmt.Sprintf("%d-%d", types.ObjectType_substation, uint64(i)),
-			Owner:   "", // Will be set to player ID
-			Creator: simState.Accounts[i].Address.String(),
-		}
-		substations[i] = substation
-		// Update allocation destination
-		allocations[i].DestinationId = substation.Id
-	}
-
-	// Create 3 guilds (one per substation/reactor pair)
-	guilds := make([]types.Guild, 3)
-	for i := 0; i < 3; i++ {
-		guild := types.Guild{
-			Id:                  fmt.Sprintf("%d-%d", types.ObjectType_guild, uint64(i)),
-			Index:               uint64(i),
-			Endpoint:            fmt.Sprintf("guild-%d-endpoint", i),
-			Creator:             simState.Accounts[i].Address.String(),
-			Owner:               "", // Will be set to player ID
-			JoinInfusionMinimum: 0,
-			PrimaryReactorId:    reactors[i].Id,
-			EntrySubstationId:   substations[i].Id,
-		}
-		guilds[i] = guild
-		// Link reactor to guild
-		reactors[i].GuildId = guild.Id
-	}
-
-	// Create 20 players, distributing them across the 3 guilds
-	players := make([]types.Player, 20)
-	for i := 0; i < 20; i++ {
-		accountIdx := 3 + i // Start from account 3 (0-2 are used for reactors)
-		if accountIdx >= len(simState.Accounts) {
-			accountIdx = i % len(simState.Accounts)
-		}
-		account := simState.Accounts[accountIdx]
-
-		// Distribute players across guilds (0-6 in guild 0, 7-13 in guild 1, 14-19 in guild 2)
-		guildIdx := i / 7
-		if guildIdx >= 3 {
-			guildIdx = 2
-		}
-		substationIdx := guildIdx
-
-		player := types.Player{
-			Id:             fmt.Sprintf("%d-%d", types.ObjectType_player, uint64(i)),
-			Index:          uint64(i),
-			GuildId:        guilds[guildIdx].Id,
-			SubstationId:   substations[substationIdx].Id,
-			Creator:        account.Address.String(),
-			PrimaryAddress: account.Address.String(),
-		}
-		players[i] = player
-
-		// Set guild owner to first player in each guild
-		if i%7 == 0 {
-			guilds[guildIdx].Owner = player.Id
-		}
-		// Set substation owner to first player in each substation
-		if i%7 == 0 {
-			substations[substationIdx].Owner = player.Id
-		}
-	}
-
-	structsGenesis := types.GenesisState{
-		Params:          types.DefaultParams(),
-		PortId:          types.PortID,
-		ReactorList:     reactors,
-		ReactorCount:    3,
-		AllocationList:  allocations,
-		SubstationList:  substations,
-		SubstationCount: 3,
-		GuildList:       guilds,
-		GuildCount:      3,
-		PlayerList:      players,
-		PlayerCount:     20,
-		// this line is used by starport scaffolding # simapp/module/genesisState
-	}
-	simState.GenState[types.ModuleName] = simState.Cdc.MustMarshalJSON(&structsGenesis)
-
-	// Set initial balances for all player accounts (1000000ualpha each)
-	// Get or create bank genesis state
-	var bankGenesis *banktypes.GenesisState
-	if bankGenStateBytes, ok := simState.GenState[banktypes.ModuleName]; ok {
-		bankGenesis = &banktypes.GenesisState{}
-		simState.Cdc.MustUnmarshalJSON(bankGenStateBytes, bankGenesis)
-	} else {
-		bankGenesis = banktypes.DefaultGenesisState()
-	}
-
-	// Add 1000000ualpha to each player account
-	playerBalance := sdk.NewCoin("ualpha", math.NewIntFromUint64(1000000))
-
-	for i := 0; i < 20; i++ {
-		accountIdx := 3 + i // Start from account 3 (0-2 are used for reactors)
-		if accountIdx >= len(simState.Accounts) {
-			accountIdx = i % len(simState.Accounts)
-		}
-		account := simState.Accounts[accountIdx]
-		accountAddr := account.Address.String()
-
-		// Check if balance already exists for this account
-		found := false
-		for j, balance := range bankGenesis.Balances {
-			if balance.Address == accountAddr {
-				// Add to existing balance
-				bankGenesis.Balances[j].Coins = balance.Coins.Add(playerBalance)
-				found = true
-				break
-			}
-		}
-
-		// If balance doesn't exist, add new balance entry
-		if !found {
-			bankGenesis.Balances = append(bankGenesis.Balances, banktypes.Balance{
-				Address: accountAddr,
-				Coins:   sdk.NewCoins(playerBalance),
-			})
-		}
-	}
-
-	// Add 10,000 new accounts with 10,000 stake each, all delegated to the first validator
-	// Get staking genesis to find the first validator
-	var stakingGenesis *stakingtypes.GenesisState
-	if stakingGenStateBytes, ok := simState.GenState[stakingtypes.ModuleName]; ok {
-		stakingGenesis = &stakingtypes.GenesisState{}
-		simState.Cdc.MustUnmarshalJSON(stakingGenStateBytes, stakingGenesis)
-	} else {
-		stakingGenesis = stakingtypes.DefaultGenesisState()
-	}
-
-	// Find the first validator (or use the first one if multiple exist)
-	if len(stakingGenesis.Validators) == 0 {
-		// No validators exist, skip delegation setup
-		simState.GenState[banktypes.ModuleName] = simState.Cdc.MustMarshalJSON(bankGenesis)
-		return
-	}
-	firstValidatorAddr := stakingGenesis.Validators[0].OperatorAddress
-
-	// Get bond denom (this is what validators use for staking)
-	bondDenom := "ualpha"
-	if stakingGenesis.Params.BondDenom != "" {
-		bondDenom = stakingGenesis.Params.BondDenom
-	}
-
-	delegationAmount := math.NewIntFromUint64(10000) // 10,000 tokens per account (in bond denom)
-
-	// Generate 10,000 accounts and create delegations
-	numAccounts := 10000
-	for i := 0; i < numAccounts; i++ {
-		// Generate a new account with a random private key
-		privKey := secp256k1.GenPrivKey()
-		pubKey := privKey.PubKey()
-		addr := sdk.AccAddress(pubKey.Address())
-		addrStr := addr.String()
-
-		// Add balance to the account in the bond denom (stake, not ualpha)
-		// Accounts need bond denom tokens to delegate, not ualpha
-		accountBalance := sdk.NewCoin(bondDenom, delegationAmount)
-		balanceFound := false
-		for j, balance := range bankGenesis.Balances {
-			if balance.Address == addrStr {
-				bankGenesis.Balances[j].Coins = balance.Coins.Add(accountBalance)
-				balanceFound = true
-				break
-			}
-		}
-		if !balanceFound {
-			bankGenesis.Balances = append(bankGenesis.Balances, banktypes.Balance{
-				Address: addrStr,
-				Coins:   sdk.NewCoins(accountBalance),
-			})
-		}
-
-		// Create delegation to the first validator
-		delegation := stakingtypes.Delegation{
-			DelegatorAddress: addrStr,
-			ValidatorAddress: firstValidatorAddr,
-			Shares:           math.LegacyNewDecFromInt(delegationAmount),
-		}
-		stakingGenesis.Delegations = append(stakingGenesis.Delegations, delegation)
-	}
-
-	// NOTE: We don't update validator shares here incrementally.
-	// Instead, we'll recalculate all validator shares from the sum of all delegations at the end
-	// to ensure the invariant: validator.DelegatorShares == sum of all delegation.Shares
-
-	// CRITICAL: Ensure all validators stay bonded by:
-	// 1. Adding large self-delegations that are unlikely to be fully undelegated
-	// 2. Ensuring validators are in Bonded status
-	// 3. Increasing unbonding time to prevent quick unbonding
-	// 4. Ensuring validator operator addresses have sufficient balance
-	for i := range stakingGenesis.Validators {
-		validator := &stakingGenesis.Validators[i]
-
-		// Ensure validator is in Bonded status
-		validator.Status = stakingtypes.Bonded
-
-		// Add a large self-delegation (100 million tokens) that won't be easily undelegated
-		// This ensures the validator always has enough stake to stay bonded
-		selfDelegationAmount := math.NewIntFromUint64(100000000) // 100 million
-		selfDelegationShares := math.LegacyNewDecFromInt(selfDelegationAmount)
-
-		// Ensure validator operator address has sufficient balance for self-delegation
-		// Convert validator operator address (structsvaloper...) to account address (structs...)
-		valAddr, err := sdk.ValAddressFromBech32(validator.OperatorAddress)
+	var bank banktypes.GenesisState
+	simState.Cdc.MustUnmarshalJSON(simState.GenState[banktypes.ModuleName], &bank)
+	operators := make(map[string]bool)
+	for i, validator := range staking.Validators {
+		operator, err := sdk.ValAddressFromBech32(validator.OperatorAddress)
 		if err != nil {
-			continue // Skip this validator if address conversion fails
+			panic(err)
 		}
-		// Convert ValAddress to AccAddress (they share the same bytes, just different bech32 prefixes)
-		operatorAccAddr := sdk.AccAddress(valAddr.Bytes())
-		operatorAddr := operatorAccAddr.String() // This will have the correct 'structs' prefix
-
-		operatorBalance := sdk.NewCoin(bondDenom, selfDelegationAmount)
-		operatorBalanceFound := false
-		for j, balance := range bankGenesis.Balances {
-			if balance.Address == operatorAddr {
-				// Add to existing balance if needed
-				hasEnough := false
-				for _, coin := range balance.Coins {
-					if coin.Denom == bondDenom && coin.Amount.GTE(selfDelegationAmount) {
-						hasEnough = true
-						break
-					}
-				}
-				if !hasEnough {
-					bankGenesis.Balances[j].Coins = balance.Coins.Add(operatorBalance)
-				}
-				operatorBalanceFound = true
-				break
-			}
+		operators[string(operator)] = true
+		if i >= 3 {
+			continue
 		}
-		if !operatorBalanceFound {
-			bankGenesis.Balances = append(bankGenesis.Balances, banktypes.Balance{
-				Address: operatorAddr,
-				Coins:   sdk.NewCoins(operatorBalance),
-			})
-		}
-
-		// Check if self-delegation already exists
-		// Note: DelegatorAddress must be an account address (structs...), not validator address (structsvaloper...)
-		selfDelegationFound := false
-		for j, delegation := range stakingGenesis.Delegations {
-			if delegation.DelegatorAddress == operatorAddr && delegation.ValidatorAddress == validator.OperatorAddress {
-				// Update existing self-delegation to be larger
-				stakingGenesis.Delegations[j].Shares = selfDelegationShares
-				selfDelegationFound = true
-				break
-			}
-		}
-
-		// If no self-delegation exists, add one
-		// DelegatorAddress must be account address, ValidatorAddress is validator address
-		if !selfDelegationFound {
-			selfDelegation := stakingtypes.Delegation{
-				DelegatorAddress: operatorAddr,              // Account address (structs...)
-				ValidatorAddress: validator.OperatorAddress, // Validator address (structsvaloper...)
-				Shares:           selfDelegationShares,
-			}
-			stakingGenesis.Delegations = append(stakingGenesis.Delegations, selfDelegation)
-		}
+		index := uint64(i + types.KeeperStartValue)
+		owner := keeper.GetObjectID(types.ObjectType_player, index)
+		creator := sdk.AccAddress(operator).String()
+		sub := types.Substation{Id: keeper.GetObjectID(types.ObjectType_substation, index), Owner: owner, Creator: creator}
+		guild := types.CreateEmptyGuild()
+		guild.Id, guild.Index = keeper.GetObjectID(types.ObjectType_guild, index), index
+		guild.Endpoint, guild.Creator, guild.Owner = fmt.Sprintf("guild-%d-endpoint", i), creator, owner
+		guild.PrimaryReactorId = keeper.GetObjectID(types.ObjectType_reactor, index)
+		guild.EntrySubstationId = sub.Id
+		state.ReactorList = append(state.ReactorList, types.Reactor{
+			Id: guild.PrimaryReactorId, Validator: validator.OperatorAddress, RawAddress: operator,
+			DefaultCommission: math.LegacyNewDecWithPrec(4, 2), GuildId: guild.Id,
+			GuildCharterEligibleHeight: state.Params.CharterReactorAge(),
+		})
+		state.AllocationList = append(state.AllocationList, types.Allocation{
+			Id: keeper.GetObjectID(types.ObjectType_allocation, index), Index: index, Type: types.AllocationType_static,
+			SourceObjectId: guild.PrimaryReactorId, DestinationId: sub.Id, Creator: creator, Controller: owner,
+		})
+		state.SubstationList = append(state.SubstationList, sub)
+		state.GuildList = append(state.GuildList, guild)
 	}
 
-	// CRITICAL: Recalculate validator DelegatorShares and Tokens from the sum of all delegations
-	// The invariant requires: validator.DelegatorShares == sum of all delegation.Shares for that validator
-	// We must recalculate this after adding all delegations, not incrementally add to existing shares
-	minSelfDelegationTokens := math.NewIntFromUint64(1000000000) // 1 billion tokens minimum
-	minSelfDelegationShares := math.LegacyNewDecFromInt(minSelfDelegationTokens)
-
-	for i := range stakingGenesis.Validators {
-		validator := &stakingGenesis.Validators[i]
-
-		// CRITICAL: First, ensure the self-delegation exists and is at least the minimum
-		// This must be done BEFORE calculating the sum, so the sum includes the correct self-delegation
-		valAddr, err := sdk.ValAddressFromBech32(validator.OperatorAddress)
-		if err == nil {
-			operatorAccAddr := sdk.AccAddress(valAddr.Bytes())
-			operatorAddr := operatorAccAddr.String()
-
-			// Find and update self-delegation to ensure it's at least the minimum
-			selfDelegationFound := false
-			for j, delegation := range stakingGenesis.Delegations {
-				if delegation.DelegatorAddress == operatorAddr && delegation.ValidatorAddress == validator.OperatorAddress {
-					// Update self-delegation to be at least the minimum
-					if delegation.Shares.LT(minSelfDelegationShares) {
-						stakingGenesis.Delegations[j].Shares = minSelfDelegationShares
-					}
-					selfDelegationFound = true
-					break
-				}
-			}
-
-			// If no self-delegation exists, add one
-			if !selfDelegationFound {
-				selfDelegation := stakingtypes.Delegation{
-					DelegatorAddress: operatorAddr,
-					ValidatorAddress: validator.OperatorAddress,
-					Shares:           minSelfDelegationShares,
-				}
-				stakingGenesis.Delegations = append(stakingGenesis.Delegations, selfDelegation)
-			}
-		}
-
-		// Now sum all delegation shares for this validator (including the updated/added self-delegation)
-		totalShares := math.LegacyZeroDec()
-		for _, delegation := range stakingGenesis.Delegations {
-			if delegation.ValidatorAddress == validator.OperatorAddress {
-				totalShares = totalShares.Add(delegation.Shares)
-			}
-		}
-
-		// Set validator shares to match the sum of all delegations
-		// For tokens, we use the shares value (assuming 1:1 ratio for new validators in genesis)
-		// This is correct because we created delegations with shares = tokens (1:1 ratio)
-		validator.DelegatorShares = totalShares
-		validator.Tokens = totalShares.TruncateInt()
-
-		// Ensure validator has at least minimum tokens (should already be satisfied by self-delegation above)
-		// This is a safety check in case something went wrong
-		if validator.Tokens.LT(minSelfDelegationTokens) {
-			validator.Tokens = minSelfDelegationTokens
-			validator.DelegatorShares = minSelfDelegationShares
-		}
-	}
-
-	// Increase unbonding time to 10 years (in seconds) to prevent validators from unbonding quickly
-	// This gives validators plenty of time before they can fully unbond
-	if stakingGenesis.Params.UnbondingTime < 10*365*24*60*60 {
-		stakingGenesis.Params.UnbondingTime = 10 * 365 * 24 * 60 * 60 // 10 years in seconds
-	}
-
-	// CRITICAL: Update bonded pool balance to match total bonded tokens
-	// The staking module requires the bonded pool balance to equal the sum of all validator tokens
-	// for validators in Bonded status. Calculate total bonded tokens and update the pool.
-	totalBondedTokens := math.ZeroInt()
-	for _, validator := range stakingGenesis.Validators {
-		if validator.Status == stakingtypes.Bonded {
-			totalBondedTokens = totalBondedTokens.Add(validator.Tokens)
-		}
-	}
-
-	// Update bonded pool balance in bank genesis
-	// Get the actual module account address from the module name
-	bondedPoolAddr := authtypes.NewModuleAddress(stakingtypes.BondedPoolName)
-	bondedPoolBalance := sdk.NewCoin(bondDenom, totalBondedTokens)
-	bondedPoolFound := false
-	for j, balance := range bankGenesis.Balances {
-		if balance.Address == bondedPoolAddr.String() {
-			// Update existing bonded pool balance
-			// Replace the balance for the bond denom
-			updatedCoins := sdk.Coins{}
-			for _, coin := range balance.Coins {
-				if coin.Denom != bondDenom {
-					updatedCoins = updatedCoins.Add(coin)
-				}
-			}
-			updatedCoins = updatedCoins.Add(bondedPoolBalance)
-			bankGenesis.Balances[j].Coins = updatedCoins
-			bondedPoolFound = true
+	for _, account := range simState.Accounts {
+		if len(state.PlayerList) >= 20 || len(state.GuildList) == 0 {
 			break
 		}
-	}
-	if !bondedPoolFound {
-		// Add bonded pool balance if it doesn't exist
-		bankGenesis.Balances = append(bankGenesis.Balances, banktypes.Balance{
-			Address: bondedPoolAddr.String(),
-			Coins:   sdk.NewCoins(bondedPoolBalance),
+		if operators[string(account.Address)] {
+			continue
+		}
+		index := uint64(len(operators) + len(state.PlayerList) + types.KeeperStartValue)
+		address := account.Address.String()
+		guild := state.GuildList[len(state.PlayerList)%len(state.GuildList)]
+		state.PlayerList = append(state.PlayerList, types.Player{
+			Id: keeper.GetObjectID(types.ObjectType_player, index), Index: index, GuildId: guild.Id,
+			SubstationId: guild.EntrySubstationId, Creator: address, PrimaryAddress: address,
 		})
-	}
-
-	// CRITICAL: Clear supply and let the bank module calculate it automatically from balances.
-	// The bank module's InitGenesis will calculate supply from all balances if supply is empty.
-	// This ensures supply exactly matches the sum of all balances without any manual calculation errors.
-	bankGenesis.Supply = sdk.Coins{}
-
-	// Update bank genesis state
-	simState.GenState[banktypes.ModuleName] = simState.Cdc.MustMarshalJSON(bankGenesis)
-
-	// Update staking genesis state with new delegations
-	simState.GenState[stakingtypes.ModuleName] = simState.Cdc.MustMarshalJSON(stakingGenesis)
-
-	// Initialize distribution module genesis state with validator distribution info
-	// This is required when delegations exist - the distribution module needs validator distribution info
-	var distrGenesis *distrtypes.GenesisState
-	if distrGenStateBytes, ok := simState.GenState[distrtypes.ModuleName]; ok {
-		distrGenesis = &distrtypes.GenesisState{}
-		simState.Cdc.MustUnmarshalJSON(distrGenStateBytes, distrGenesis)
-	} else {
-		distrGenesis = distrtypes.DefaultGenesisState()
-	}
-
-	// Initialize validator distribution info for ALL validators
-	// This prevents "no delegation distribution info" errors during simulation
-	// Simulation operations may create delegations to any validator, so all validators need distribution info
-	for _, validator := range stakingGenesis.Validators {
-		valAddr, err := sdk.ValAddressFromBech32(validator.OperatorAddress)
-		if err != nil {
-			continue // Skip if address conversion fails
-		}
-		valAddrStr := valAddr.String()
-
-		// Check if validator current rewards already exists
+		state.AddressList = append(state.AddressList, &types.AddressRecord{Address: address, PlayerIndex: index})
+		state.PermissionList = append(state.PermissionList, &types.PermissionRecord{
+			PermissionId: string(keeper.GetAddressPermissionIDBytes(address)), Value: uint64(types.PermAll),
+		})
+		balance := sdk.NewInt64Coin("ualpha", 1_000_000)
 		found := false
-		for _, valRewards := range distrGenesis.ValidatorCurrentRewards {
-			if valRewards.ValidatorAddress == valAddrStr {
+		for j := range bank.Balances {
+			if bank.Balances[j].Address == address {
+				bank.Balances[j].Coins = bank.Balances[j].Coins.Add(balance)
 				found = true
 				break
 			}
 		}
-
-		// If not found, add validator current rewards (required for validators with delegations)
 		if !found {
-			distrGenesis.ValidatorCurrentRewards = append(distrGenesis.ValidatorCurrentRewards, distrtypes.ValidatorCurrentRewardsRecord{
-				ValidatorAddress: valAddrStr,
-				Rewards: distrtypes.ValidatorCurrentRewards{
-					Rewards: sdk.DecCoins{},
-					Period:  0,
-				},
-			})
+			bank.Balances = append(bank.Balances, banktypes.Balance{Address: address, Coins: sdk.NewCoins(balance)})
 		}
-
-		// Initialize validator historical rewards (required for reward calculations)
-		foundHistorical := false
-		for _, valHistorical := range distrGenesis.ValidatorHistoricalRewards {
-			if valHistorical.ValidatorAddress == valAddrStr {
-				foundHistorical = true
-				break
-			}
-		}
-		if !foundHistorical {
-			distrGenesis.ValidatorHistoricalRewards = append(distrGenesis.ValidatorHistoricalRewards, distrtypes.ValidatorHistoricalRewardsRecord{
-				ValidatorAddress: valAddrStr,
-				Period:           0,
-				Rewards: distrtypes.ValidatorHistoricalRewards{
-					CumulativeRewardRatio: sdk.DecCoins{},
-					ReferenceCount:        0,
-				},
-			})
-		}
-
-		// Initialize validator accumulated commissions
-		foundCommission := false
-		for _, valComm := range distrGenesis.ValidatorAccumulatedCommissions {
-			if valComm.ValidatorAddress == valAddrStr {
-				foundCommission = true
-				break
-			}
-		}
-		if !foundCommission {
-			distrGenesis.ValidatorAccumulatedCommissions = append(distrGenesis.ValidatorAccumulatedCommissions, distrtypes.ValidatorAccumulatedCommissionRecord{
-				ValidatorAddress: valAddrStr,
-				Accumulated: distrtypes.ValidatorAccumulatedCommission{
-					Commission: sdk.DecCoins{},
-				},
-			})
-		}
-
-		// Initialize outstanding rewards
-		foundOutstanding := false
-		for _, valOutstanding := range distrGenesis.OutstandingRewards {
-			if valOutstanding.ValidatorAddress == valAddrStr {
-				foundOutstanding = true
-				break
-			}
-		}
-		if !foundOutstanding {
-			distrGenesis.OutstandingRewards = append(distrGenesis.OutstandingRewards, distrtypes.ValidatorOutstandingRewardsRecord{
-				ValidatorAddress:   valAddrStr,
-				OutstandingRewards: sdk.DecCoins{},
-			})
+		if !bank.Supply.Empty() {
+			bank.Supply = bank.Supply.Add(balance)
 		}
 	}
-
-	// Initialize DelegatorStartingInfos for all delegations in genesis
-	// This is required for the distribution module to track delegator rewards correctly
-	for _, delegation := range stakingGenesis.Delegations {
-		valAddr, err := sdk.ValAddressFromBech32(delegation.ValidatorAddress)
-		if err != nil {
-			continue
-		}
-		delAddr, err := sdk.AccAddressFromBech32(delegation.DelegatorAddress)
-		if err != nil {
-			continue
-		}
-
-		// Create a unique key for this delegator-validator pair
-		// The distribution module uses this to track starting info
-		startingInfoKey := fmt.Sprintf("%s_%s", delAddr.String(), valAddr.String())
-
-		// Check if starting info already exists
-		found := false
-		for _, startingInfo := range distrGenesis.DelegatorStartingInfos {
-			if startingInfo.DelegatorAddress == delAddr.String() && startingInfo.ValidatorAddress == valAddr.String() {
-				found = true
-				break
-			}
-		}
-
-		// If not found, add delegator starting info
-		if !found {
-			distrGenesis.DelegatorStartingInfos = append(distrGenesis.DelegatorStartingInfos, distrtypes.DelegatorStartingInfoRecord{
-				DelegatorAddress: delAddr.String(),
-				ValidatorAddress: valAddr.String(),
-				StartingInfo: distrtypes.DelegatorStartingInfo{
-					PreviousPeriod: 0,
-					Stake:          delegation.Shares,
-					Height:         0,
-				},
-			})
-		}
-		_ = startingInfoKey // Avoid unused variable warning
+	if err := state.Validate(); err != nil {
+		panic(err)
 	}
-
-	// Update distribution genesis state
-	simState.GenState[distrtypes.ModuleName] = simState.Cdc.MustMarshalJSON(distrGenesis)
-
-	// Initialize slashing module genesis state with validator signing info
-	// This is required for all validators - the slashing module needs signing info for each validator
-	var slashingGenesis *slashingtypes.GenesisState
-	if slashingGenStateBytes, ok := simState.GenState[slashingtypes.ModuleName]; ok {
-		slashingGenesis = &slashingtypes.GenesisState{}
-		simState.Cdc.MustUnmarshalJSON(slashingGenStateBytes, slashingGenesis)
-	} else {
-		slashingGenesis = slashingtypes.DefaultGenesisState()
-	}
-
-	// Add signing info for all validators
-	for _, validator := range stakingGenesis.Validators {
-		// Get consensus pubkey from validator using the ConsPubKey() method
-		consPubKey, err := validator.ConsPubKey()
-		if err != nil {
-			continue // Skip if we can't get the consensus pubkey
-		}
-
-		// Get consensus address from pubkey
-		consAddr := sdk.ConsAddress(consPubKey.Address())
-		consAddrStr := consAddr.String()
-
-		// Check if signing info already exists for this validator
-		signingInfoFound := false
-		for j, signingInfo := range slashingGenesis.SigningInfos {
-			if signingInfo.Address == consAddrStr {
-				// Update existing signing info if needed
-				signingInfoFound = true
-				// Reset start height to 0 for genesis
-				slashingGenesis.SigningInfos[j].ValidatorSigningInfo.StartHeight = 0
-				slashingGenesis.SigningInfos[j].ValidatorSigningInfo.IndexOffset = 0
-				slashingGenesis.SigningInfos[j].ValidatorSigningInfo.MissedBlocksCounter = 0
-				break
-			}
-		}
-
-		// If no signing info exists, add one
-		if !signingInfoFound {
-			signingInfo := slashingtypes.SigningInfo{
-				Address: consAddrStr,
-				ValidatorSigningInfo: slashingtypes.ValidatorSigningInfo{
-					Address:             consAddrStr,
-					StartHeight:         0,
-					IndexOffset:         0,
-					JailedUntil:         time.Time{},
-					Tombstoned:          false,
-					MissedBlocksCounter: 0,
-				},
-			}
-			slashingGenesis.SigningInfos = append(slashingGenesis.SigningInfos, signingInfo)
-		}
-	}
-
-	// Update slashing genesis state
-	simState.GenState[slashingtypes.ModuleName] = simState.Cdc.MustMarshalJSON(slashingGenesis)
+	simState.GenState[banktypes.ModuleName] = simState.Cdc.MustMarshalJSON(&bank)
+	simState.GenState[types.ModuleName] = simState.Cdc.MustMarshalJSON(state)
 }
 
 // RegisterStoreDecoder registers a decoder.

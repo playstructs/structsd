@@ -24,6 +24,7 @@ func DefaultGenesis() *GenesisState {
 // Validate performs basic genesis state validation returning an error upon any
 // failure.
 func (gs GenesisState) Validate() error {
+	if err := gs.ValidateReactors(); err != nil { return err }
 	if err := gs.ValidateIbcAlphaWindows(); err != nil { return err }
 	if err := gs.ValidateProduction(); err != nil { return err }
 	if err := gs.ValidateGeneratorPowerQueue(); err != nil { return err }

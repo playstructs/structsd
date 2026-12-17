@@ -53,7 +53,7 @@ func SimulateMsgStructBuildInitiate(
 			}
 			// After exploring, the fleet needs to be set up
 			playerCache.GetFleet().MigrateToNewPlanet(playerCache.GetPlanet())
-			playerCache.Commit()
+			cc.CommitAll()
 		}
 
 		// Get available struct types (limit to reasonable range)
@@ -540,8 +540,10 @@ func SimulateMsgAddressRegister(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAddressRegister{}), "account not found"), nil, nil
 		}
 
-		// Get or create player for the creator
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAddressRegister{}), "player not found"), nil, nil
+		}
 
 		// Get a random account to register as a new address (different from creator)
 		newAccount, _ := simtypes.RandomAcc(r, accs)
@@ -611,8 +613,10 @@ func SimulateMsgPlayerSend(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlayerSend{}), "account not found"), nil, nil
 		}
 
-		// Get or create player for the sender
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlayerSend{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		// Check if sender has assets permission
@@ -681,7 +685,10 @@ func SimulateMsgGuildMembershipRequest(
 		}
 
 		// Get or create player
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgGuildMembershipRequest{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		// Get guilds, excluding the player's current guild (same-guild request would fail)
@@ -733,7 +740,10 @@ func SimulateMsgGuildMembershipJoin(
 		}
 
 		// Get or create player
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgGuildMembershipJoin{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		// Get guilds, excluding the player's current guild (same-guild join would fail)
@@ -785,7 +795,10 @@ func SimulateMsgPlanetExplore(
 		}
 
 		// Get or create player
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlanetExplore{}), "player not found"), nil, nil
+		}
 
 		msg := &types.MsgPlanetExplore{
 			Creator:  simAccount.Address.String(),
@@ -820,7 +833,10 @@ func SimulateMsgReactorInfuse(
 		}
 
 		// Get or create player
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgReactorInfuse{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		// Check if player is in a guild
@@ -908,7 +924,10 @@ func SimulateCommandShipBuildInitiate(
 		}
 
 		// Get or create player
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildInitiate{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		// Ensure player has explored a planet
@@ -920,7 +939,7 @@ func SimulateCommandShipBuildInitiate(
 			}
 			// After exploring, the fleet needs to be set up
 			playerCache.GetFleet().MigrateToNewPlanet(playerCache.GetPlanet())
-			playerCache.Commit()
+			cc.CommitAll()
 		}
 
 		// Check if player already has a command ship
@@ -1843,7 +1862,10 @@ func SimulateMsgFleetMove(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgFleetMove{}), "account not found"), nil, nil
 		}
 
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgFleetMove{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		if !playerCache.HasPlanet() {
@@ -3004,7 +3026,10 @@ func SimulateMsgPlanetRaidComplete(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlanetRaidComplete{}), "account not found"), nil, nil
 		}
 
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlanetRaidComplete{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		if !playerCache.HasPlanet() {

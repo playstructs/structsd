@@ -39,6 +39,7 @@ func (app *App) initChainerWithEconomyGenesis(ctx sdk.Context, req *abci.Request
 			return nil, err
 		}
 	}
+	if err := genesis.ValidateReactors(); err != nil { return nil, err }
 	var genutilGenesis genutiltypes.GenesisState
 	if raw := modules[genutiltypes.ModuleName]; raw != nil {
 		if err := app.appCodec.UnmarshalJSON(raw, &genutilGenesis); err != nil {
