@@ -14,8 +14,8 @@ import (
 // height: unearned consumer collateral plus the provider-cancellation amount
 // accrued over served blocks.
 //
-// Confiscation and the solvency invariant share this calculation. Duplicating it
-// would let a guild burn value the invariant still considers owed.
+// This is the immediate consumer claim only. Never use it as a sweep or
+// confiscation limit. Those must protect the full checkpoint reserve.
 func (k Keeper) ProviderCollateralObligation(ctx context.Context, provider types.Provider) math.Int {
 	if provider.Rate.Denom == "" || provider.Rate.Amount.IsNil() || provider.ProviderCancellationPenalty.IsNil() {
 		return math.ZeroInt()

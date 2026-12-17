@@ -99,6 +99,10 @@ func (k msgServer) AgreementOpen(goCtx context.Context, msg *types.MsgAgreementO
         return emptyResponse, types.NewPlayerAffordabilityError(activePlayer.GetPlayerId(), "agreement_open", collateralAmountCoin.String())
     }
 
+    if err := provider.reserveDeposit(collateralAmountCoin.Amount); err != nil {
+        return emptyResponse, err
+    }
+
     // move the funds from user to provider collateral pool
     errSend := k.bankKeeper.SendCoins(ctx, sources[0], provider.GetCollateralPoolLocation(), collateralAmountCoins)
     if errSend != nil {

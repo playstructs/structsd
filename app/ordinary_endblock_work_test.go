@@ -53,6 +53,10 @@ func TestOrdinaryEndBlockCombinedWork(t *testing.T) {
 				cc.GenesisImportAgreement(row)
 				ids = append(ids, row.Id)
 			}
+			ledger := cc.GetProvider(providerID)
+			ledger.GetProvider()
+			ledger.Provider.CollateralReserve = fmt.Sprintf("%d.000000000000000000", 21*scenario.agreements)
+			ledger.Changed = true
 			cc.CommitAll()
 			fundRedelegationAccount(t, bApp, ctx, keeperlib.GetProviderCollateralPoolLocation(providerID), sdk.NewCoins(sdk.NewInt64Coin("ualpha", int64(21*(scenario.agreements-1)))))
 			require.Len(t, k.GetAllAgreementIdByExpirationIndex(ctx, template.EndBlock), scenario.agreements)
@@ -140,9 +144,8 @@ func TestOrdinaryEndBlockCombinedWork(t *testing.T) {
 						require.NotEmpty(t, k.GetPermissionCleanupQueue(ctx))
 					}
 				}
-				// Full-term revenue follows the existing aggregate checkpoint and
-				// per-agreement truncation: floor(12.6*N) + 8*N, with dust retained.
-				earned := int64(126*scenario.agreements/10 + 8*scenario.agreements)
+				// Every fraction is released by the final expiry.
+				earned := int64(21*scenario.agreements)
 				require.Equal(t, earned, bApp.BankKeeper.GetBalance(ctx, keeperlib.GetProviderEarningsPoolLocation(providerID), "ualpha").Amount.Int64())
 				require.Equal(t, int64(21*scenario.agreements)-earned, bApp.BankKeeper.GetBalance(ctx, keeperlib.GetProviderCollateralPoolLocation(providerID), "ualpha").Amount.Int64())
 				require.True(t, bApp.BankKeeper.GetAllBalances(ctx, consumerVaults[0]).IsZero(), "a fully served consumer receives no refund")

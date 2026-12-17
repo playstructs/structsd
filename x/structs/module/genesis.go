@@ -395,6 +395,7 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 	// =========================================================================
 
 	cc.CommitAll()
+	if err := k.AuditProviderReserves(ctx, true); err != nil { panic(err) }
 	if err := k.InitIbcAlphaWindows(ctx, genState); err != nil {
 		panic(err)
 	}

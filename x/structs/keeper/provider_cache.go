@@ -132,19 +132,63 @@ func GetProviderEarningsPoolLocation(providerId string) sdk.AccAddress { return 
 func (cache *ProviderCache) GetCollateralPoolLocation() sdk.AccAddress { return GetProviderCollateralPoolLocation(cache.GetProviderId()) }
 func (cache *ProviderCache) GetEarningsPoolLocation() sdk.AccAddress { return GetProviderEarningsPoolLocation(cache.GetProviderId()) }
 
+func (cache *ProviderCache) setReserve(value math.LegacyDec) {
+    encoded := types.ReserveString(value)
+    if cache.Provider.CollateralReserve != encoded {
+        cache.Provider.CollateralReserve = encoded
+        cache.Changed = true
+    }
+}
+
+// Protect new principal before any checkpoint can use the deposit.
+func (cache *ProviderCache) reserveDeposit(amount math.Int) error {
+    reserve, pending, err := cache.GetProvider().Accounting()
+    if err != nil { return err }
+    next, err := types.AddReserve(reserve, math.LegacyNewDecFromInt(amount))
+    if err != nil { return err }
+    if _, err := next.Ceil().TruncateInt().SafeAdd(pending); err != nil { return err }
+    cache.setReserve(next)
+    return nil
+}
+
+// The difference of ceilings telescopes across all checkpoints and holdback
+// releases. The last fraction clears on final settlement, without treating
+// donations as revenue. Keep the path constant-time even in the EndBlocker.
+func (cache *ProviderCache) releaseRevenue(value math.LegacyDec, agreementID string) {
+    reserve, _, err := cache.GetProvider().Accounting()
+    if err != nil || value.IsNegative() || reserve.LT(value) {
+        cache.CC.k.logger.Error("Invalid provider reserve", "providerId", cache.ID(), "agreementId", agreementID)
+        return
+    }
+    next := reserve.Sub(value)
+    cache.setReserve(next)
+    released := reserve.Ceil().TruncateInt().Sub(next.Ceil().TruncateInt())
+    cache.SweepRevenue(cache.GetEarningsPoolLocation(), released, agreementID)
+}
+
 // SweepRevenue moves provider revenue out of the collateral pool, clamped to
-// what the pool actually holds.
+// what remains above the full reserve. Retry unpaid amounts even in the same block.
 //
 // Consumer collateral has first claim on the shared pool; provider revenue is
 // subordinate. A shortfall is reported rather than returned because block-hook
 // settlement must continue.
 func (cache *ProviderCache) SweepRevenue(destination sdk.AccAddress, amount math.Int, agreementId string) {
+    reserve, pending, err := cache.GetProvider().Accounting()
+    if err != nil {
+        cache.CC.k.logger.Error("Invalid provider ledger", "providerId", cache.ID(), "error", err)
+        return
+    }
+    amount = amount.Add(pending)
     if !amount.IsPositive() {
         return
     }
 
     denom := cache.GetRate().Denom
     available := cache.CC.k.bankKeeper.SpendableCoin(cache.CC.ctx, cache.GetCollateralPoolLocation(), denom).Amount
+    available = available.Sub(reserve.Ceil().TruncateInt())
+    if available.IsNegative() {
+        available = math.ZeroInt()
+    }
     paid := amount
     if available.LT(amount) {
         paid = available
@@ -165,6 +209,13 @@ func (cache *ProviderCache) SweepRevenue(destination sdk.AccAddress, amount math
     }
 
     shortfall := amount.Sub(paid)
+    if !shortfall.Equal(pending) {
+        cache.Provider.PendingEarnings = ""
+        if shortfall.IsPositive() {
+            cache.Provider.PendingEarnings = shortfall.String()
+        }
+        cache.Changed = true
+    }
     if shortfall.IsZero() {
         return
     }
@@ -220,6 +271,9 @@ func (cache *ProviderCache) AgreementVerify(capacity uint64, duration uint64) (e
 // agreement and later changing its capacity share this so a modification cannot
 // land outside the terms the provider advertised.
 func (cache *ProviderCache) AgreementCapacityVerify(capacity uint64) error {
+    if cache.GetProvider().Closing {
+        return types.NewProviderAccessError(cache.ID(), "provider_closing")
+    }
     if cache.GetCapacityMinimum() > capacity {
         return types.NewParameterValidationError("capacity", capacity, "below_minimum").WithRange(cache.GetCapacityMinimum(), cache.GetCapacityMaximum())
     }
@@ -230,6 +284,9 @@ func (cache *ProviderCache) AgreementCapacityVerify(capacity uint64) error {
 }
 
 func (cache *ProviderCache) AgreementDurationVerify(duration uint64) error {
+    if cache.GetProvider().Closing {
+        return types.NewProviderAccessError(cache.ID(), "provider_closing")
+    }
     if cache.GetDurationMinimum() > duration {
         return types.NewParameterValidationError("duration", duration, "below_minimum").WithRange(cache.GetDurationMinimum(), cache.GetDurationMaximum())
     }
@@ -342,17 +399,38 @@ func (cache *ProviderCache) WithdrawBalanceAndCommit(destinationAddress string) 
 
 
 
-func (cache *ProviderCache) Delete() (error) {
+const ProviderDeleteBatchMax = 32
 
-    // Get List of Agreements
-    // Each close checkpoints this provider before touching its own load, so the
-    // list is settled one agreement at a time rather than in bulk.
-    agreements := cache.CC.k.GetAllAgreementIdByProviderIndex(cache.CC.ctx, cache.GetProviderId())
+func (cache *ProviderCache) Delete() error {
+    return cache.DeleteBatch(0)
+}
+
+func (cache *ProviderCache) DeleteBatch(limit uint32) error {
+    if limit > ProviderDeleteBatchMax {
+        return types.NewParameterValidationError("batchSize", uint64(limit), "above_maximum").WithRange(1, ProviderDeleteBatchMax)
+    }
+    if limit == 0 {
+        limit = ProviderDeleteBatchMax
+    }
+    agreements, more := cache.CC.k.agreementBatch(cache.CC.ctx, cache.ID(), int(limit))
     for _, agreementId := range agreements {
-        agreement := cache.CC.GetAgreement(agreementId)
+        agreement, err := cache.CC.GetExistingAgreement(agreementId)
+        if err != nil { return err }
+        if agreement.GetProviderId() != cache.ID() {
+            return types.NewAgreementSettlementError(agreementId, "provider_index_mismatch")
+        }
         if err := agreement.PrematureCloseByProvider(); err != nil {
             return err
         }
+    }
+
+    if more {
+        cache.Provider.Closing = true
+        cache.Changed = true
+        return nil
+    }
+    if cache.GetAgreementLoad() != 0 || cache.GetProvider().CollateralReserve != "" {
+        return types.NewProviderAccessError(cache.ID(), "unsettled_collateral")
     }
 
     recovery := types.ProviderRecovery{ProviderId: cache.ID(), OwnerId: cache.GetOwnerId(), RateDenom: cache.GetRate().Denom}
@@ -452,6 +530,9 @@ func (cache *ProviderCache) Checkpoint() (error) {
 
     checkpointBlock := cache.GetCheckpointBlock()
     if checkpointBlock >= currentBlock {
+        if cache.GetProvider().PendingEarnings != "" {
+            cache.SweepRevenue(cache.GetEarningsPoolLocation(), math.ZeroInt(), "")
+        }
         return nil
     }
     blockDifference := currentBlock - checkpointBlock
@@ -460,9 +541,7 @@ func (cache *ProviderCache) Checkpoint() (error) {
     prePenaltyDeductionAmount := math.LegacyNewDecFromInt(gross)
     penaltyDeductionAmount := prePenaltyDeductionAmount.Mul(cache.GetProviderCancellationPenalty())
 
-    checkpointBalance := prePenaltyDeductionAmount.Sub(penaltyDeductionAmount).TruncateInt()
-
-    cache.SweepRevenue(cache.GetEarningsPoolLocation(), checkpointBalance, "")
+    cache.releaseRevenue(prePenaltyDeductionAmount.Sub(penaltyDeductionAmount), "")
 
     cache.SetCheckpointBlock(currentBlock)
 

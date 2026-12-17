@@ -5,6 +5,7 @@ import (
 	"sort"
 	"testing"
 
+	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 
 	keepertest "structs/testutil/keeper"
@@ -402,10 +403,13 @@ func TestGenesis_ProviderCheckpointSurvivesRoundTrip(t *testing.T) {
  */
 func TestGenesis_RejectsUnexpirableAgreement(t *testing.T) {
 	genesisState := types.DefaultGenesis()
-	genesisState.ProviderList = []types.Provider{{Id: "10-9", Index: 9, DurationMinimum: 1, DurationMaximum: 1000}}
+	genesisState.PlayerList = []types.Player{{Id:"1-1", Index:1}}
+	genesisState.ProviderList = []types.Provider{{Id: "10-9", Owner:"1-1", Index: 9, DurationMinimum: 1, DurationMaximum: 1000,
+		Rate: sdk.NewInt64Coin("ualpha", 1), ProviderCancellationPenalty: math.LegacyZeroDec(), ConsumerCancellationPenalty: math.LegacyZeroDec()}}
 	genesisState.AgreementList = []types.Agreement{{
 		Id:         "11-1",
 		ProviderId: "10-9",
+		Owner:      "1-1",
 		StartBlock: 0,
 		EndBlock:   30,
 		Capacity:   1,
@@ -422,10 +426,13 @@ func TestGenesis_RejectsUnexpirableAgreement(t *testing.T) {
 // fine, that agreement expires on the first block.
 func TestGenesis_AcceptsAgreementEndingOnTheGenesisBlock(t *testing.T) {
 	genesisState := types.DefaultGenesis()
-	genesisState.ProviderList = []types.Provider{{Id: "10-9", Index: 9, DurationMinimum: 1, DurationMaximum: 1000}}
+	genesisState.PlayerList = []types.Player{{Id:"1-1", Index:1}}
+	genesisState.ProviderList = []types.Provider{{Id: "10-9", Owner:"1-1", Index: 9, DurationMinimum: 1, DurationMaximum: 1000,
+		Rate: sdk.NewInt64Coin("ualpha", 1), ProviderCancellationPenalty: math.LegacyZeroDec(), ConsumerCancellationPenalty: math.LegacyZeroDec()}}
 	genesisState.AgreementList = []types.Agreement{{
 		Id:         "11-1",
 		ProviderId: "10-9",
+		Owner:      "1-1",
 		StartBlock: 0,
 		EndBlock:   100,
 		Capacity:   1,

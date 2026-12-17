@@ -719,15 +719,16 @@ by the current upgrade runner; don't run it against a current chain.
 ### Ordinary payment checks after billing-history removal
 
 Phase 16 uses `agreement_terms.py` to price confirmed open/resize/extension/close
-receipts with integer arithmetic. Resize remainders remain in collateral until
-provider deletion. Phase 16b checks cancellation priority and expiry. Phase 16c
+receipts with integer arithmetic. It checks that inexact resizes fail and
+that two exact halvings conserve all prepaid service. Phase 16b checks cancellation priority and expiry. Phase 16c
 uses `provider_lifecycle_accounting.py` for two live contracts, a lazy checkpoint
 withdrawal, then immediate consumer settlement and final pool draining.
 Phase 16d prices 1,000 mW increments at 3 ualpha per block. It rejects
 unusable provider ranges and partial purchases or resizes, then checks the
 physical load, deposit, extension charge, elapsed-block earnings and refund
-against the actual delivered heights. The preceding phases still exercise
-the default price per mW. There is no polling of historical claims or
+against the actual delivered heights. Phase 16e checks a sub-unit cancellation
+fee, final holdback release and retirement across two transactions with an
+intervening refused sale. Earlier phases exercise the default price per mW. There is no polling of historical claims or
 background billing workers.
 
 The quiet-upgrade and expiry oracles in `verify_upgrade_agreements.py` and

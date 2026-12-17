@@ -122,7 +122,7 @@ func TestSignedAgreementOpenSeparatesMarketAndTreasuryAuthority(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, block.TxResults, 1)
 				result := block.TxResults[0]
-				current := bApp.NewContext(false).WithBlockTime(ctx.BlockTime())
+				current := bApp.NewContext(false).WithBlockHeight(1).WithBlockTime(ctx.BlockTime())
 				ids := bApp.StructsKeeper.GetAllAgreementIdByProviderIndex(current, providerID)
 				associatedOwner, associated := bApp.StructsKeeper.GetVaultOwner(current, vault)
 				pool := keeperlib.GetProviderCollateralPoolLocation(providerID)

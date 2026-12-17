@@ -30,7 +30,7 @@ func (k msgServer) ProviderDelete(goCtx context.Context, msg *types.MsgProviderD
         return emptyResponse, permissionError
     }
 
-    paramErr := provider.Delete()
+    paramErr := provider.DeleteBatch(msg.BatchSize)
     if paramErr != nil {
         return emptyResponse, paramErr
     }

@@ -55,8 +55,24 @@ def expected_state(before, header, fixture):
     # records, and the new repeated field must still be present in the export.
     state.update(productionClock=clock, productionVersion=1, productionOwners=[],
                  providerRecoveries=[], ibcAlphaWindows=[])
+    # Compute the exact v0.23 ledger at each original checkpoint. No
+    # service from the pending upgrade block belongs to this balance.
+    checkpoints = {r['attributeId']: int(r['value']) for r in state['gridList']}
+    scale = 10**18
     for provider in state['providerList']:
-        provider['rateCapacity'] = '1'
+        checkpoint = checkpoints.get('14-' + provider['id'], 0)
+        reserved = 0
+        for agreement in state.get('agreementList', []):
+            if agreement['providerId'] != provider['id']:
+                continue
+            start, end = int(agreement['startBlock']), int(agreement['endBlock'])
+            require(start <= checkpoint <= int(block['height']) <= end, 'invalid agreement clock')
+            penalty = provider['providerCancellationPenalty'].split('.')
+            fraction = int(penalty[0]) * scale + int(penalty[1].ljust(18, '0'))
+            price = int(provider['rate']['amount']) * int(agreement['capacity'])
+            reserved += price * ((end-checkpoint)*scale + (checkpoint-start)*fraction)
+        provider.update(rateCapacity='1', closing=False, pendingEarnings='',
+                        collateralReserve=f'{reserved//scale}.{reserved%scale:018d}' if reserved else '')
     state['params']['production'] = RULES
     owner = fixture['players']['alice']
     grid = {r['attributeId']: r for r in state['gridList']}
@@ -176,9 +192,18 @@ def deny(runner, reason, *args, signer='alice'):
     raise ValueError('accepted invalid transaction ' + args[0])
 
 
+def wait_for_reopened_chain(runner, node, minimum):
+    # The old process can commit beyond minimum while exporting block results.
+    # RPC may already serve that height while the restarted node is replaying
+    # consensus. Require a fresh commit before sending simulated transactions.
+    runner.wait_height(runner.new, node, minimum)
+    observed = runner.height(runner.new)
+    runner.wait_height(runner.new, node, observed + 1)
+
+
 def continuation(runner, fixture, height, result):
     node = runner.node(runner.new, 'cold-reopen.log')
-    runner.wait_height(runner.new, node, height + 6)
+    wait_for_reopened_chain(runner, node, height + 6)
     applied = runner.cli(runner.new, 'query', 'upgrade', 'applied', 'v0.24.0')
     require(int(applied['height']) == height, 'upgrade marker missing')
     query = runner.query
@@ -227,7 +252,7 @@ def continuation(runner, fixture, height, result):
     runner.stop(node)
     after = runner.export(runner.new, last, 'post-transactions.json')
     node = runner.node(runner.new, 'restart.log')
-    runner.wait_height(runner.new, node, last + 8)
+    wait_for_reopened_chain(runner, node, last + 8)
     end = runner.height(runner.new)
     runner.stop(node)
     final = runner.export(runner.new, end, 'restart.json')

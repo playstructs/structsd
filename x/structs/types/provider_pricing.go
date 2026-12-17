@@ -1,6 +1,9 @@
 package types
 
 import (
+	"fmt"
+	stdmath "math"
+
 	"cosmossdk.io/math"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 )
@@ -73,14 +76,31 @@ func (gs GenesisState) ValidateProviderPricing() error {
 				return err
 			}
 		}
+		if _, _, err := p.Accounting(); err != nil { return err }
 		providers[p.Id] = p
 	}
+	seen := make(map[string]bool, len(gs.AgreementList))
+	load := make(map[string]uint64)
 	for _, a := range gs.AgreementList {
+		if a.Id == "" || seen[a.Id] {
+			return fmt.Errorf("missing or duplicate agreement id %q", a.Id)
+		}
+		seen[a.Id] = true
 		p, ok := providers[a.ProviderId]
 		if !ok {
 			return NewObjectNotFoundError("provider", a.ProviderId)
 		}
-		if err := p.ValidateIncrement(a.Capacity); err != nil {
+		if a.EndBlock <= a.StartBlock || a.EndBlock > stdmath.MaxInt64 {
+			return fmt.Errorf("agreement %s invalid service window", a.Id)
+		}
+		if stdmath.MaxUint64-load[p.Id] < a.Capacity {
+			return fmt.Errorf("provider %s load overflow", p.Id)
+		}
+		load[p.Id] += a.Capacity
+		if err := p.ValidatePenalties(); err != nil {
+			return err
+		}
+		if _, err := p.Quote(a.Capacity, a.EndBlock-a.StartBlock); err != nil {
 			return err
 		}
 	}

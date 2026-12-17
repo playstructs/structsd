@@ -18,9 +18,12 @@ func TestV24ProviderPricingPreservesFundedAgreements(t *testing.T) {
 	legacy, ok := k.GetProvider(ctx, id)
 	require.True(t, ok)
 	require.Zero(t, legacy.RateCapacity, "fixture must use the legacy wire format")
+	legacy.CollateralReserve = ""
+	_, err := k.SetProvider(ctx, legacy)
+	require.NoError(t, err)
 	second := legacy
 	second.Id, second.Index, second.RateCapacity = "10-777", 777, 100
-	_, err := k.SetProvider(ctx, second)
+	_, err = k.SetProvider(ctx, second)
 	require.NoError(t, err)
 	require.NoError(t, b.UpgradeKeeper.SetModuleVersionMap(ctx, b.ModuleManager.GetVersionMap()))
 	plan := upgradetypes.Plan{Name: v24.UpgradeName, Height: ctx.BlockHeight() + 1}
@@ -39,6 +42,7 @@ func TestV24ProviderPricingPreservesFundedAgreements(t *testing.T) {
 	require.NoError(t, b.UpgradeKeeper.ApplyUpgrade(ctx, plan))
 
 	legacy.RateCapacity = 1
+	legacy.CollateralReserve = "42.000000000000000000"
 	p, ok := k.GetProvider(ctx, id)
 	require.True(t, ok)
 	require.Equal(t, legacy, p)
@@ -61,4 +65,47 @@ func TestV24ProviderPricingPreservesFundedAgreements(t *testing.T) {
 		}
 	}
 	require.Equal(t, 1, events)
+}
+
+func TestV24RejectsUnderfundedOrInconsistentLegacyProvider(t *testing.T) {
+	for _, fault := range []string{"deficit", "future", "missing index", "missing agreement", "bad load", "ledger", "missing owner"} {
+		t.Run(fault, func(t *testing.T) {
+			b, ctx, id, ids, _ := setupFundedAgreements(t, 2)
+			k := b.StructsKeeper
+			p, found := k.GetProvider(ctx, id)
+			require.True(t, found)
+			p.CollateralReserve = ""
+			switch fault {
+			case "deficit":
+				// Both immediate refunds still fit at the next block, but the
+				// unbilled checkpoint reserve is one coin short.
+				require.NoError(t, b.BankKeeper.SendCoinsFromAccountToModule(ctx, keeper.GetProviderCollateralPoolLocation(id), types.ModuleName, sdk.NewCoins(sdk.NewInt64Coin("ualpha", 1))))
+			case "future":
+				k.SetGridAttribute(ctx, keeper.GetGridAttributeIDByObjectId(types.GridAttributeType_checkpointBlock, id), 99)
+			case "missing index":
+				require.NoError(t, k.RemoveAgreementProviderIndex(ctx, id, ids[0]))
+			case "missing agreement":
+				require.NoError(t, k.SetAgreementProviderIndex(ctx, id, "11-999"))
+			case "bad load":
+				k.SetGridAttribute(ctx, keeper.GetGridAttributeIDByObjectId(types.GridAttributeType_load, id), 3)
+			case "ledger":
+				p.CollateralReserve = "41.000000000000000000"
+			case "missing owner":
+				p.Owner = "1-999999"
+			}
+			_, err := k.SetProvider(ctx, p)
+			require.NoError(t, err)
+			current := ctx.WithBlockHeight(ctx.BlockHeight() + 1)
+			before := applicationAssetStateRows(b, current)
+			keepers := delegationUpgradeKeepers(b)
+			keepers.CircuitKeeper = &b.CircuitBreakerKeeper
+			handler := v24.CreateUpgradeHandler(b.ModuleManager, b.Configurator(), keepers)
+			_, err = handler(current, upgradetypes.Plan{Name: v24.UpgradeName}, b.ModuleManager.GetVersionMap())
+			require.ErrorContains(t, err, "provider pricing migration")
+			if fault == "deficit" {
+				require.ErrorContains(t, err, "deficit 1")
+			}
+			require.Equal(t, before, applicationAssetStateRows(b, current))
+		})
+	}
 }

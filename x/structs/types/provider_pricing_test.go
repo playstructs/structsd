@@ -66,3 +66,55 @@ func TestProviderPricingBounds(t *testing.T) {
 	require.Error(t, p.SetCapacityRange(math.MaxUint64, math.MaxUint64))
 	require.NoError(t, p.SetCapacityRange(math.MaxUint64-1, math.MaxUint64))
 }
+
+func TestProviderImportArithmetic(t *testing.T) {
+	p := types.Provider{Id: "10-1", Rate: sdk.NewInt64Coin("ualpha", 1), DurationMinimum: 1, DurationMaximum: 100,
+		ProviderCancellationPenalty: sdkmath.LegacyOneDec(), ConsumerCancellationPenalty: sdkmath.LegacyZeroDec()}
+	a := types.Agreement{Id: "11-1", ProviderId: p.Id, Capacity: 1, StartBlock: 1, EndBlock: 3}
+	for _, tc := range []struct {
+		name   string
+		mutate func(*types.Provider, *types.Agreement, *types.Agreement)
+	}{
+		{"duplicate", func(_ *types.Provider, a, b *types.Agreement) { b.Id = a.Id }},
+		{"empty", func(_ *types.Provider, a, _ *types.Agreement) { a.Id = "" }},
+		{"inverted", func(_ *types.Provider, a, _ *types.Agreement) { a.StartBlock = 4 }},
+		{"zero term", func(_ *types.Provider, a, _ *types.Agreement) { a.StartBlock = 3 }},
+		{"unreachable", func(_ *types.Provider, a, _ *types.Agreement) { a.EndBlock = math.MaxInt64 + 1 }},
+		{"load overflow", func(_ *types.Provider, a, _ *types.Agreement) { a.Capacity = math.MaxUint64 }},
+		{"provider penalty", func(p *types.Provider, _, _ *types.Agreement) {
+			p.ProviderCancellationPenalty = sdkmath.LegacyNewDec(2)
+		}},
+		{"consumer penalty", func(p *types.Provider, _, _ *types.Agreement) {
+			p.ConsumerCancellationPenalty = sdkmath.LegacyNewDec(-1)
+		}},
+		{"reserve precision", func(p *types.Provider, _, _ *types.Agreement) { p.CollateralReserve = "1.0000000000000000001" }},
+		{"negative reserve", func(p *types.Provider, _, _ *types.Agreement) { p.CollateralReserve = "-2.000000000000000000" }},
+		{"pending amount", func(p *types.Provider, _, _ *types.Agreement) { p.PendingEarnings = "-3" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gs := types.GenesisState{ProviderList: []types.Provider{p}, AgreementList: []types.Agreement{a, a}}
+			gs.AgreementList[1].Id = "11-2"
+			require.NoError(t, gs.ValidateProviderPricing())
+			tc.mutate(&gs.ProviderList[0], &gs.AgreementList[0], &gs.AgreementList[1])
+			require.Error(t, gs.ValidateProviderPricing())
+		})
+	}
+	// Two quotes fit individually but their sum cannot be represented.
+	p.Rate.Amount = sdkmath.NewIntFromBigInt(new(big.Int).Lsh(big.NewInt(1), 254))
+	_, _, err := p.ReserveAtCheckpoint([]types.Agreement{a, a}, 1, 1)
+	require.ErrorContains(t, err, "overflow")
+	maximum := sdkmath.NewIntFromBigInt(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1)))
+	limit := sdkmath.LegacyNewDecFromInt(maximum)
+	p.CollateralReserve = limit.String()
+	_, _, err = p.Accounting()
+	require.NoError(t, err)
+	p.PendingEarnings = "1"
+	_, _, err = p.Accounting()
+	require.Error(t, err)
+	p.PendingEarnings = ""
+	p.CollateralReserve = maximum.String() + ".000000000000000001"
+	_, _, err = p.Accounting()
+	require.Error(t, err)
+	_, err = types.AddReserve(limit, sdkmath.LegacySmallestDec())
+	require.Error(t, err)
+}

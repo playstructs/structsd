@@ -64,6 +64,10 @@ func (k msgServer) AgreementDurationIncrease(goCtx context.Context, msg *types.M
         return emptyResponse, types.NewPlayerAffordabilityError(activePlayer.GetPlayerId(), "agreement_duration_increase", collateralAmountCoin.String())
     }
 
+    if err := agreement.GetProvider().reserveDeposit(collateralAmountCoin.Amount); err != nil {
+        return emptyResponse, err
+    }
+
     // move the funds from user to provider collateral pool
     errSend := k.bankKeeper.SendCoins(ctx, sources[0], agreement.GetProvider().GetCollateralPoolLocation(), collateralAmountCoins)
     if errSend != nil {

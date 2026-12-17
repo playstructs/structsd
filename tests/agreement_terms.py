@@ -62,7 +62,8 @@ def update_terms(previous, operation, amount, tx, txhash):
             if duration == 0:
                 raise ValueError('capacity change buys no whole block')
             gross += (height-start)*capacity
-            credit += remainder
+            if remainder:
+                raise ValueError('inexact capacity resize')
             start, end, capacity = height, height+duration, next_capacity
         elif operation == 'extend':
             if delta == 0 or height >= end:

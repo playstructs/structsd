@@ -113,6 +113,8 @@ func TestSignedProviderDeletionSettlesConsumersBeforeOwner(t *testing.T) {
 				if deleteHeight > 1 {
 					ctx = bApp.NewUncachedContext(false, ctx.BlockHeader()).WithBlockHeight(deleteHeight).WithBlockTime(startTime.Add(time.Duration(deleteHeight-1) * time.Second))
 				}
+				original, found = k.GetProvider(ctx, id)
+				require.True(t, found)
 				beforeBalances := balances(ctx)
 				config := authtx.NewTxConfig(bApp.AppCodec(), authtx.DefaultSignModes)
 				signed := func(c sdk.Context, messages []sdk.Msg) []byte {
@@ -131,7 +133,7 @@ func TestSignedProviderDeletionSettlesConsumersBeforeOwner(t *testing.T) {
 				require.NoError(t, err)
 				require.Len(t, block.TxResults, 1)
 				result := block.TxResults[0]
-				current := bApp.NewContext(false)
+				current := bApp.NewContext(false).WithBlockHeight(deleteHeight)
 				success := strings.HasPrefix(scenario, "success")
 				require.Equal(t, scenario == "payout_failure", failedPayout)
 				if success {

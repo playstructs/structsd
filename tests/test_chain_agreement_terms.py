@@ -39,9 +39,9 @@ def transaction(height, start=None, end=None, capacity=None, deposit=0):
 
 def transcript(base=100):
     return [('open', '40', transaction(base, base, base+40, 50000, 2000000)),
-            ('increase', '25000', transaction(base+5, base+5, base+28, 75000)),
-            ('decrease', '10000', transaction(base+10, base+10, base+30, 65000)),
-            ('extend', '20', transaction(base+12, base+10, base+50, 65000, 1300000)),
+            ('decrease', '25000', transaction(base+5, base+5, base+75, 25000)),
+            ('decrease', '12500', transaction(base+10, base+10, base+140, 12500)),
+            ('extend', '20', transaction(base+12, base+10, base+160, 12500, 250000)),
             ('close', '0', transaction(base+20))]
 
 
@@ -51,14 +51,22 @@ class ServiceTermsTests(unittest.TestCase):
             state = INITIAL
             for op, amount, tx in transcript(base):
                 state = update_terms(state, op, amount, tx, HASH)
-            self.assertEqual(state['rounding_dust'], '75000')
-            self.assertEqual(state['principal'], '3300000')
-            self.assertEqual(state['provider_expected'], '1275000')
-            self.assertEqual(state['consumer_expected'], '1950000')
+            self.assertEqual(state['rounding_dust'], '0')
+            self.assertEqual(state['principal'], '2250000')
+            self.assertEqual(state['provider_expected'], '500000')
+            self.assertEqual(state['consumer_expected'], '1750000')
             self.assertEqual(final_balances(state, str(2**64), '17', '19'),
-                             {'vault': str(2**64-1350000), 'collateral': '75017', 'earnings': '1275019'})
+                             {'vault': str(2**64-500000), 'collateral': '17', 'earnings': '500019'})
             with self.assertRaises(ValueError):
                 update_terms(state, 'close', '0', transcript(base)[-1][2], HASH)
+
+    def test_exact_increase_and_rejected_remainder(self):
+        state = update_terms(INITIAL, *transcript()[0], HASH)
+        with self.assertRaisesRegex(ValueError, 'inexact'):
+            update_terms(state, 'increase', '25000', transaction(105, 105, 128, 75000), HASH)
+        state = update_terms(state, 'increase', '25000', transaction(104, 104, 128, 75000), HASH)
+        self.assertEqual(state['end'], '128')
+        self.assertEqual(state['rounding_dust'], '0')
 
     def test_unknown_wrong_terms_and_funding_are_rejected(self):
         good = transcript()[0][2]

@@ -413,7 +413,7 @@ func testGuildDenominatedAgreementLifecycle(t *testing.T, guildOwned, brownout b
 	_, err = ms.AgreementCapacityIncrease(ctx, &structstypes.MsgAgreementCapacityIncrease{
 		Creator:          consumer.Creator,
 		AgreementId:      agreementIds[0],
-		CapacityIncrease: 50,
+		CapacityIncrease: 25,
 	})
 	require.NoError(t, err)
 

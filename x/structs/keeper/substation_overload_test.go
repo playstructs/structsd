@@ -213,7 +213,7 @@ func TestBrownout_CannotOpenAgreementDuringBrownout(t *testing.T) {
 func TestBrownout_HeadroomStillSellableWhenHealthy(t *testing.T) {
 	f := setupTeardownFixture(t, 10, "0", "0")
 
-	const capacity, duration = 100, 50
+	const capacity, duration = 100, 60
 	agreement, _ := f.openAgreement(t, capacity, duration)
 
 	loadId := keeperlib.GetGridAttributeIDByObjectId(types.GridAttributeType_load, f.substationId)

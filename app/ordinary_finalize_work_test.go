@@ -79,6 +79,10 @@ func TestOrdinaryFinalizeBlockCombinedWork(t *testing.T) {
 		cc.GenesisImportAgreement(row)
 		ids = append(ids, row.Id)
 	}
+	ledger := cc.GetProvider(provider)
+	ledger.GetProvider()
+	ledger.Provider.CollateralReserve = fmt.Sprintf("%d.000000000000000000", 3*agreements)
+	ledger.Changed = true
 	cc.CommitAll()
 	fundRedelegationAccount(t, bApp, ctx, keeperlib.GetProviderCollateralPoolLocation(provider), sdk.NewCoins(sdk.NewInt64Coin("ualpha", 3*(agreements-1))))
 	for i := 0; i < types.PermissionCleanupBudget+1; i++ {
@@ -220,9 +224,8 @@ func TestOrdinaryFinalizeBlockCombinedWork(t *testing.T) {
 		}
 		require.Equal(t, int64(93), bApp.BankKeeper.GetBalance(ctx, vaults[0], "ualpha").Amount.Int64())
 		require.Equal(t, int64(7), bApp.BankKeeper.GetBalance(ctx, vaults[1], "ualpha").Amount.Int64())
-		// One served block: floor(1.8*N) aggregate earnings plus floor(1.2)
-		// per agreement; the remaining rounding dust stays in collateral.
-		const earned = 18*agreements/10 + agreements
+		// Every fraction is released by the final expiry.
+		earned := int64(3*agreements)
 		require.Equal(t, int64(earned), bApp.BankKeeper.GetBalance(ctx, keeperlib.GetProviderEarningsPoolLocation(provider), "ualpha").Amount.Int64())
 		require.Equal(t, int64(3*agreements-earned), bApp.BankKeeper.GetBalance(ctx, keeperlib.GetProviderCollateralPoolLocation(provider), "ualpha").Amount.Int64())
 		require.True(t, bApp.BankKeeper.GetAllBalances(ctx, consumers[0]).IsZero())

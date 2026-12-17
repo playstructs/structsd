@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 SOURCE = (ROOT/'test_chain.sh').read_text()
 HELPERS = '\n'.join(re.search(r'(?ms)^'+name+r'\(\) \{.*?^\}', SOURCE).group()
                     for name in ('assert_eq', 'jqr', 'record_agreement_terms'))
-BLOCK = SOURCE.split('# ─── agreement-capacity-increase ───', 1)[1].split('# ─── agreement-close ───', 1)[0]
+BLOCK = SOURCE.split('# ─── exact agreement resizes ───', 1)[1].split('# ─── agreement-close ───', 1)[0]
 
 
 class AgreementResizeTests(unittest.TestCase):
@@ -36,7 +36,7 @@ class AgreementResizeTests(unittest.TestCase):
                             if fault == 'missing_deposit':
                                 tx['events'].pop()
                             if fault in ('undercredit', 'overcredit'):
-                                tx['events'][1]['attributes'][2]['value'] = ('1299999' if fault == 'undercredit' else '1300001')+'ualpha'
+                                tx['events'][1]['attributes'][2]['value'] = ('249999' if fault == 'undercredit' else '250001')+'ualpha'
                         (directory/f'{index}.json').write_text(json.dumps(tx))
                     script = r'''set -euo pipefail
 GREEN='' RED='' NC='' PASS_COUNT=0 FAIL_COUNT=0 CALLS=0
@@ -60,9 +60,9 @@ run_tx() {
     shift
     CALLS=$((CALLS+1))
     case "$CALLS" in
-        1) [ "$*" = 'tx structs agreement-capacity-increase 11-1 25000 --from player_2' ]; CAPACITY=75000 POWER=75000 LOAD=75000; ADD=28 ;;
-        2) [ "$*" = 'tx structs agreement-capacity-decrease 11-1 10000 --from player_2' ]; CAPACITY=65000 POWER=65000 LOAD=65000; ADD=30 ;;
-        3) [ "$*" = 'tx structs agreement-duration-increase 11-1 20 --from player_2' ]; ADD=50 ;;
+        1) [ "$*" = 'tx structs agreement-capacity-decrease 11-1 25000 --from player_2' ]; CAPACITY=25000 POWER=25000 LOAD=25000; ADD=75 ;;
+        2) [ "$*" = 'tx structs agreement-capacity-decrease 11-1 12500 --from player_2' ]; CAPACITY=12500 POWER=12500 LOAD=12500; ADD=140 ;;
+        3) [ "$*" = 'tx structs agreement-duration-increase 11-1 20 --from player_2' ]; ADD=160 ;;
     esac
     END=$(python3 -c 'import sys; print(sum(map(int,sys.argv[1:])))' "$BASE" "$ADD")
     if [ "$CALLS" -eq "$stage" ]; then

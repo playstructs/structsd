@@ -53,12 +53,8 @@ func advanceBlocks(f *teardownFixture, blocks int64) {
 	f.ctx = uctx.WithBlockHeight(uctx.BlockHeight() + blocks)
 }
 
-// decreaseCapacity and increaseCapacity deliberately omit the checkpoint the
-// handlers run first, so the only thing that can move money is the capacity
-// method itself. That isolation is the point: it makes a payout-before-validation
-// regression visible without relying on the transaction rollback that masks it in
-// production. Nothing is committed on failure, exactly as a rejected message
-// would leave it.
+// Call the cache without a transaction rollback so any checkpoint or payout
+// on validation failure is visible in the mock bank.
 func decreaseCapacity(f *teardownFixture, agreementId string, amount uint64) error {
 	cc := f.k.NewCurrentContext(sdk.UnwrapSDKContext(f.ctx))
 	if err := cc.GetAgreement(agreementId).CapacityDecrease(amount); err != nil {
@@ -71,36 +67,6 @@ func decreaseCapacity(f *teardownFixture, agreementId string, amount uint64) err
 func increaseCapacity(f *teardownFixture, agreementId string, amount uint64) error {
 	cc := f.k.NewCurrentContext(sdk.UnwrapSDKContext(f.ctx))
 	if err := cc.GetAgreement(agreementId).CapacityIncrease(amount); err != nil {
-		return err
-	}
-	cc.CommitAll()
-	return nil
-}
-
-// checkpointedDecrease and checkpointedIncrease mirror the handlers exactly,
-// checkpointing before the load changes. Anything asserting on pool solvency has
-// to go through these: skipping the checkpoint bills the new load across the span
-// the old one was serving, which is a state the chain never actually reaches.
-func checkpointedDecrease(f *teardownFixture, agreementId string, amount uint64) error {
-	cc := f.k.NewCurrentContext(sdk.UnwrapSDKContext(f.ctx))
-	agreement := cc.GetAgreement(agreementId)
-	if err := agreement.GetProvider().Checkpoint(); err != nil {
-		return err
-	}
-	if err := agreement.CapacityDecrease(amount); err != nil {
-		return err
-	}
-	cc.CommitAll()
-	return nil
-}
-
-func checkpointedIncrease(f *teardownFixture, agreementId string, amount uint64) error {
-	cc := f.k.NewCurrentContext(sdk.UnwrapSDKContext(f.ctx))
-	agreement := cc.GetAgreement(agreementId)
-	if err := agreement.GetProvider().Checkpoint(); err != nil {
-		return err
-	}
-	if err := agreement.CapacityIncrease(amount); err != nil {
 		return err
 	}
 	cc.CommitAll()
@@ -216,11 +182,13 @@ func TestCapacityChange_RespectsPublishedCapacityRange(t *testing.T) {
 	requireUntouched(t, f, agreement.Id, before)
 
 	// A change that stays inside the published range still works.
-	require.NoError(t, decreaseCapacity(f, agreement.Id, 40))
+	require.ErrorContains(t, decreaseCapacity(f, agreement.Id, 40), "inexact_resize")
+	requireUntouched(t, f, agreement.Id, before)
+	require.NoError(t, decreaseCapacity(f, agreement.Id, 20))
 
 	updated, found := f.k.GetAgreement(f.ctx, agreement.Id)
 	require.True(t, found)
-	require.Equal(t, uint64(60), updated.Capacity)
+	require.Equal(t, uint64(80), updated.Capacity)
 }
 
 // TestCapacityChange_RespectsPublishedDurationRange is the escape this change
@@ -323,6 +291,9 @@ func TestCapacityChange_ValidDecreasePaysVoidedPenaltyOnce(t *testing.T) {
 	endBlock := agreement.EndBlock
 
 	advanceBlocks(f, 10)
+	cc := f.k.NewCurrentContext(f.ctx)
+	require.NoError(t, cc.GetProvider(f.provider.Id).Checkpoint())
+	cc.CommitAll()
 
 	before := snapshotPools(t, f, agreement.Id)
 
@@ -392,11 +363,11 @@ func TestCapacityChange_SolvencyInvariantHoldsAcrossCapacityChanges(t *testing.T
 	requireSolvent("two agreements open")
 
 	advanceBlocks(f, 10)
-	require.NoError(t, checkpointedDecrease(f, first.Id, 50))
+	require.NoError(t, decreaseCapacity(f, first.Id, 50))
 	requireSolvent("after decreasing the first")
 
 	advanceBlocks(f, 5)
-	require.NoError(t, checkpointedIncrease(f, second.Id, 100))
+	require.NoError(t, increaseCapacity(f, second.Id, 375))
 	requireSolvent("after increasing the second")
 
 	advanceBlocks(f, 5)
@@ -454,23 +425,9 @@ func TestCapacityChange_CheckpointBillsOnlyServedBlocks(t *testing.T) {
 		"the collateral pool should hold everything the sweep did not take")
 }
 
-// TestCapacityChange_HandlerCheckpointsBeforeRaisingLoad drives the message
-// server rather than the cache, because the checkpoint a capacity change depends
-// on lives in the handler and nothing else here exercises it.
-//
-// The rejection tests above deliberately skip that checkpoint, and
-// TestCapacityChange_CheckpointBillsOnlyServedBlocks calls Checkpoint directly,
-// so deleting agreement.GetProvider().Checkpoint() from the handler used to leave
-// the entire suite green. What the deletion costs is not a missing call but
-// retroactive billing: the checkpoint block stays at the opening height while
-// load rises, so the next checkpoint charges the new capacity across the span the
-// old one was serving, out of a collateral pool shared with every other agreement
-// of that provider.
-//
-// The provider penalty is zero so the handler's checkpoint is the only thing that
-// can move money — PayoutVoidedProviderCancellationPenalty prices off it and pays
-// nothing — which makes the first assertion read zero rather than merely low if
-// the checkpoint goes missing.
+// Exercise the complete message path. With no provider penalty the only
+// transfer is the checkpoint for service delivered at the old capacity. The
+// next checkpoint must bill only service since that change at the new load.
 //
 // The duration is long on purpose. An increase re-prices the unearned span as
 // remaining*old/new, so enlarging a short agreement is refused for a rescaled

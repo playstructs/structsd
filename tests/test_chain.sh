@@ -1457,7 +1457,7 @@ get_provider_load() {
 }
 
 # Phase 16b uses rate 1 ualpha and consumer penalty 0.25 (verified on creation).
-# SDK settlement truncates the penalty, not the final refund.
+# A positive cancellation fee rounds up to the next whole rate coin.
 expected_settlement_consumer_vault() {
     local before="$1" end="$2" capacity="$3" txhash delivered height
     txhash=$(_tx_json "${LAST_TX_OUTPUT}" | jq -er '.txhash | select(type == "string" and test("^[0-9A-Fa-f]{64}$"))') || return 1
@@ -1467,7 +1467,7 @@ expected_settlement_consumer_vault() {
 before, end, capacity, height = map(int, sys.argv[1:])
 assert before >= 0 and 0 <= height <= end < 2**64 and 0 < capacity < 2**64
 remaining = (end-height)*capacity
-print(before+remaining-remaining//4)' "${before}" "${end}" "${capacity}" "${height}"
+print(before+remaining-(remaining+3)//4)' "${before}" "${end}" "${capacity}" "${height}"
 }
 
 # Cancellation/trash can be swept before a latest-state query returns. Pin the
@@ -6809,9 +6809,9 @@ if [ -n "${PROVIDER_ID}" ]; then
     assert_eq "Provider accessPolicy update preserves other terms" "${PROV_EXPECTED}" "${PROV_ACTUAL}"
 
     # ─── provider-update-capacity-minimum / maximum ───
-    run_tx "Updating provider capacity minimum to 50000" \
-        tx structs provider-update-capacity-minimum "${PROVIDER_ID}" 50000 --from alice
-    PROV_EXPECTED=$(echo "${PROV_EXPECTED}" | jq -ceS --arg value "50000" '.capacityMinimum = $value')
+    run_tx "Updating provider capacity minimum to 10000" \
+        tx structs provider-update-capacity-minimum "${PROVIDER_ID}" 10000 --from alice
+    PROV_EXPECTED=$(echo "${PROV_EXPECTED}" | jq -ceS --arg value "10000" '.capacityMinimum = $value')
     PROV_ACTUAL=$(query query structs provider "${PROVIDER_ID}" | jq -ceS --arg id "${PROVIDER_ID}" "${PROV_RECORD_FILTER}")
     assert_eq "Provider capacityMinimum update preserves other terms" "${PROV_EXPECTED}" "${PROV_ACTUAL}"
 
@@ -6822,14 +6822,6 @@ if [ -n "${PROVIDER_ID}" ]; then
     assert_eq "Provider capacityMaximum update preserves other terms" "${PROV_EXPECTED}" "${PROV_ACTUAL}"
 
     # ─── provider-update-duration-minimum / maximum ───
-    # Kept at 1 deliberately. A capacity change re-prices the unearned span and
-    # now re-checks this minimum, so the capacity increase below (which computes
-    # two thirds of the remaining duration) would need eight blocks still on the
-    # clock against a minimum of 5. Blocks tick on wall time here, so that turns
-    # the rest of the phase into a race whose failure reads as "duration below
-    # minimum" rather than as the timeout it is. Nothing asserts a rejection
-    # against this minimum, so lowering it costs no coverage; the alternative is
-    # tripling the agreement collateral, which Player 2 needs for later phases.
     run_tx "Updating provider duration minimum to 1" \
         tx structs provider-update-duration-minimum "${PROVIDER_ID}" 1 --from alice
     PROV_EXPECTED=$(echo "${PROV_EXPECTED}" | jq -ceS --arg value "1" '.durationMinimum = $value')
@@ -6848,7 +6840,7 @@ if [ -n "${PROVIDER_ID}" ]; then
     AGREE_DURATION=$((40 * FIXTURE_DURATION_MULTIPLIER))
     AGREE_CAPACITY=50000
 
-    fund_vault_alpha "${PLAYER_2_ID}" $((AGREE_DURATION * AGREE_CAPACITY + 20 * (AGREE_CAPACITY + 25000)))
+    fund_vault_alpha "${PLAYER_2_ID}" $((AGREE_DURATION * AGREE_CAPACITY + 20 * (AGREE_CAPACITY / 4)))
     P2_ALPHA_BEFORE=$(get_balance "${PLAYER_2_VAULT}" "ualpha")
     info "Player 2 ualpha before agreement: ${P2_ALPHA_BEFORE}"
 
@@ -6937,30 +6929,35 @@ if [ -n "${PROVIDER_ID}" ]; then
             temp_substation_destroy "${AGREE_TEST_SUB_ID}" "agreement allocation connect test"
         fi
 
-        # ─── agreement-capacity-increase ───
-        run_tx "Increasing agreement capacity by 25000" \
-            tx structs agreement-capacity-increase "${AGREE_ID}" 25000 --from player_2
-        AGREE_SERVICE_TERMS=$(record_agreement_terms increase 25000 "${AGREE_SERVICE_TERMS}")
+        # 50001 is coprime to 50000 and exceeds this fixture's remaining term.
+        run_tx_expect_reject_matching "Reject resize that would discard prepaid service" 'inexact_resize' \
+            tx structs agreement-capacity-increase "${AGREE_ID}" 1 --from player_2
+        # Halving is exact regardless of how many blocks passed during the queries.
+        # ─── exact agreement resizes ───
+        # ─── agreement-capacity-decrease ───
+        run_tx "Decreasing agreement capacity by 25000" \
+            tx structs agreement-capacity-decrease "${AGREE_ID}" 25000 --from player_2
+        AGREE_SERVICE_TERMS=$(record_agreement_terms decrease 25000 "${AGREE_SERVICE_TERMS}")
 
         AGREE_JSON=$(query query structs agreement "${AGREE_ID}")
         AGREE_CAP_AFTER=$(jqr "${AGREE_JSON}" '.Agreement.capacity' '0')
-        info "Agreement capacity after increase: ${AGREE_CAP_AFTER}"
-        AGREE_EXPECTED_CAPACITY=$((AGREE_CAPACITY + 25000))
-        assert_eq "Agreement capacity increased by exact amount" "${AGREE_EXPECTED_CAPACITY}" "${AGREE_CAP_AFTER}"
+        info "Agreement capacity after decrease: ${AGREE_CAP_AFTER}"
+        AGREE_EXPECTED_CAPACITY=$((AGREE_CAPACITY - 25000))
+        assert_eq "Agreement capacity decreased by exact amount" "${AGREE_EXPECTED_CAPACITY}" "${AGREE_CAP_AFTER}"
         AGREE_RESIZE_POWER=$(query query structs allocation "${AGREE_ALLOC_ID}" | jq -er '.gridAttributes.power | select(type == "string")')
         AGREE_RESIZE_LOAD=$(query query structs provider "${PROVIDER_ID}" | jq -er '.gridAttributes.load | select(type == "string")')
         assert_eq "Resized agreement allocation power" "${AGREE_EXPECTED_CAPACITY}" "${AGREE_RESIZE_POWER}"
         assert_eq "Resized agreement provider load" "${AGREE_EXPECTED_CAPACITY}" "${AGREE_RESIZE_LOAD}"
 
         # ─── agreement-capacity-decrease ───
-        run_tx "Decreasing agreement capacity by 10000" \
-            tx structs agreement-capacity-decrease "${AGREE_ID}" 10000 --from player_2
-        AGREE_SERVICE_TERMS=$(record_agreement_terms decrease 10000 "${AGREE_SERVICE_TERMS}")
+        run_tx "Decreasing agreement capacity by 12500" \
+            tx structs agreement-capacity-decrease "${AGREE_ID}" 12500 --from player_2
+        AGREE_SERVICE_TERMS=$(record_agreement_terms decrease 12500 "${AGREE_SERVICE_TERMS}")
 
         AGREE_JSON=$(query query structs agreement "${AGREE_ID}")
         AGREE_CAP_AFTER_DEC=$(jqr "${AGREE_JSON}" '.Agreement.capacity' '0')
         info "Agreement capacity after decrease: ${AGREE_CAP_AFTER_DEC}"
-        AGREE_EXPECTED_CAPACITY=$((AGREE_CAPACITY + 25000 - 10000))
+        AGREE_EXPECTED_CAPACITY=$((AGREE_CAPACITY - 25000 - 12500))
         assert_eq "Agreement capacity decreased by exact amount" "${AGREE_EXPECTED_CAPACITY}" "${AGREE_CAP_AFTER_DEC}"
         AGREE_RESIZE_POWER=$(query query structs allocation "${AGREE_ALLOC_ID}" | jq -er '.gridAttributes.power | select(type == "string")')
         AGREE_RESIZE_LOAD=$(query query structs provider "${PROVIDER_ID}" | jq -er '.gridAttributes.load | select(type == "string")')
@@ -6991,8 +6988,7 @@ if [ -n "${PROVIDER_ID}" ]; then
 
         # ─── agreement-close ───
         # This healthy fixture has rate 1 and zero cancellation penalties. The
-        # transcript retains every capacity window and rounding credit; the
-        # provider checkpoint is not a pricing clock for captured agreements.
+        # transcript retains every capacity window and reconciles all deposits.
         AGREE_CLOSE_PROVIDER=$(query query structs provider "${PROVIDER_ID}")
         echo "${AGREE_CLOSE_PROVIDER}" | jq -e '.Provider | .rate.denom == "ualpha" and .rate.amount == "1" and (.providerCancellationPenalty | test("^0(\\.0+)?$")) and (.consumerCancellationPenalty | test("^0(\\.0+)?$"))' >/dev/null
         run_tx "Closing agreement" \
@@ -7541,6 +7537,43 @@ assert_eq "Closing releases all remaining collateral" 0 "$(get_balance "${UNIT_P
 run_tx "Delete whole-increment provider" tx structs provider-delete "${UNIT_PROVIDER}" --from alice
 assert_object_missing "Whole-increment provider deleted" provider "${UNIT_PROVIDER}"
 # ─── fixed capacity pricing complete ───
+
+section "PHASE 16e: Fractional reserve and batched provider closure"
+run_tx "Create provider with fractional holdback and a small positive cancellation fee" \
+    tx structs provider-create "${SUBSTATION_ID}" 1ualpha open-market 0.1 0.000001 1 5000 1 5000 --rate-capacity 1000 --from alice
+BATCH_PROVIDER=$(get_created_provider_id "${PLAYER_1_ID}" "${SUBSTATION_ID}")
+BATCH_POOL=$(query query structs provider-collateral-address "${BATCH_PROVIDER}" | jq -er '.internalAddressAssociation[0].address')
+BATCH_EARN=$(query query structs provider-earnings-address "${BATCH_PROVIDER}" | jq -er '.internalAddressAssociation[0].address')
+fund_vault_alpha "${PLAYER_2_ID}" 3000
+BATCH_BEFORE=$(get_balance "${PLAYER_2_VAULT}" ualpha)
+run_tx "Open one pricing increment" tx structs agreement-open "${BATCH_PROVIDER}" 1000 1000 --from player_2
+BATCH_RECORD=$(get_opened_agreement_record "${BATCH_PROVIDER}" "${PLAYER_2_ID}" 1000)
+BATCH_ID=$(echo "${BATCH_RECORD}" | jq -er '.id')
+BATCH_START=$(echo "${BATCH_RECORD}" | jq -er '.startBlock')
+run_tx "Close with a sub-unit consumer penalty" tx structs agreement-close "${BATCH_ID}" --from player_2
+BATCH_HASH=$(_tx_json "${LAST_TX_OUTPUT}" | jq -er '.txhash')
+BATCH_END=$(query query tx "${BATCH_HASH}" | jq -er '.height')
+BATCH_COST=$((BATCH_END - BATCH_START + 1))
+assert_eq "Small positive fee costs exactly one additional coin" "$((BATCH_BEFORE - BATCH_COST))" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
+assert_eq "All service and fee revenue reaches earnings" "${BATCH_COST}" "$(get_balance "${BATCH_EARN}" ualpha)"
+assert_eq "No fractional residue after settlement" 0 "$(get_balance "${BATCH_POOL}" ualpha)"
+run_tx "Open first retirement contract" tx structs agreement-open "${BATCH_PROVIDER}" 1000 1000 --from player_2
+BATCH_FIRST=$(get_opened_agreement_id "${BATCH_PROVIDER}" "${PLAYER_2_ID}" 1000)
+run_tx "Open second retirement contract" tx structs agreement-open "${BATCH_PROVIDER}" 1000 1000 --from player_2
+BATCH_SECOND=$(get_opened_agreement_id "${BATCH_PROVIDER}" "${PLAYER_2_ID}" 1000)
+run_tx "Settle only one contract" tx structs provider-delete "${BATCH_PROVIDER}" --batch-size 1 --from alice
+BATCH_STATE=$(query query structs provider "${BATCH_PROVIDER}")
+assert_eq "Closing flag visible to clients" true "$(echo "${BATCH_STATE}" | jq -er '.Provider.closing')"
+assert_eq "Exactly one contract remains" 1000 "$(echo "${BATCH_STATE}" | jq -er '.gridAttributes.load')"
+run_tx_expect_reject_matching "Closing provider refuses sales" 'provider_closing' \
+    tx structs agreement-open "${BATCH_PROVIDER}" 1000 1000 --from player_2
+run_tx "Finish bounded retirement" tx structs provider-delete "${BATCH_PROVIDER}" --from alice
+assert_object_missing "Batched provider removed" provider "${BATCH_PROVIDER}"
+assert_object_missing "First retirement contract settled" agreement "${BATCH_FIRST}"
+assert_object_missing "Second retirement contract settled" agreement "${BATCH_SECOND}"
+assert_eq "Final retirement releases collateral" 0 "$(get_balance "${BATCH_POOL}" ualpha)"
+assert_eq "Final retirement releases earnings" 0 "$(get_balance "${BATCH_EARN}" ualpha)"
+
 
 fi # phase 16
 

@@ -45,6 +45,16 @@ def fixture():
 
 
 class TestV24Rehearsal(unittest.TestCase):
+    def test_restart_waits_for_a_new_commit_beyond_saved_height(self):
+        from unittest.mock import Mock, call
+        from verify_v024_upgrade import wait_for_reopened_chain
+        runner = Mock()
+        node = object()
+        runner.height.return_value = 15345
+        wait_for_reopened_chain(runner, node, 15341)
+        self.assertEqual(runner.wait_height.call_args_list,
+                         [call(runner.new, node, 15341), call(runner.new, node, 15346)])
+
     def test_boundary(self):
         args = fixture()
         original = copy.deepcopy(args)
@@ -64,6 +74,18 @@ class TestV24Rehearsal(unittest.TestCase):
         provider['rateCapacity'] = '1000'
         with self.assertRaises(ValueError):
             verify_transition(*args)
+
+    def test_funded_reserve_is_priced_at_checkpoint(self):
+        before, _, _, header, data = fixture()
+        old = before['app_state']['structs']
+        old['gridList'].append(dict(attributeId='14-10-1', value='98'))
+        old['providerList'][0]['providerCancellationPenalty'] = '0.100000000000000000'
+        old['agreementList'] = [dict(providerId='10-1', capacity='3', startBlock='97', endBlock='110')]
+        state, _ = expected_state(before, header, data)
+        p = state['providerList'][0]
+        self.assertEqual(p['collateralReserve'], '72.600000000000000000')
+        self.assertFalse(p['closing'])
+        self.assertEqual(p['pendingEarnings'], '')
 
     def test_upgrade_requires_empty_alpha_window_export(self):
         for value in (None, [], [{"channelId": "channel-0"}], {}):

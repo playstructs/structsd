@@ -263,9 +263,16 @@ invariant measures what each consumer is owed from that agreement's `StartBlock`
 raises the load and checkpoints the provider in the opening block, so `StartBlock` is that same
 height — not the next one. Offsetting them by a single block bills the provider for a block of
 service no consumer received and leaves the collateral pool short by
-`capacity * rate * (1 - providerCancellationPenalty)` per agreement, which is real insolvency, not
-rounding. `MigrateAgreementCheckpointOverbill` in `app/upgrades/v0_21_0` is the one-time claw-back
+`ServiceCost(capacity, 1) * (1 - providerCancellationPenalty)` per agreement, which is real
+insolvency, not rounding. `MigrateAgreementCheckpointOverbill` in `app/upgrades/v0_21_0` is the one-time claw-back
 for agreements written before the two clocks agreed.
+
+**Price an agreement only through `Provider.Quote` and `Provider.ServiceCost`.** `rate` buys
+`rateCapacity` milliwatts for one block, so multiplying it by a capacity overcharges every provider
+whose increment is not 1. `Quote` is for a new obligation: it refuses partial increments and
+overflow. `ServiceCost` prices capacity already admitted. Grid load, allocation power and capacity
+bounds stay in milliwatts. The increment is fixed at creation, because changing it would re-price
+collateral already escrowed.
 
 **Changing an agreement's capacity is settlement too, and re-prices the rest of it.**
 `CapacityIncrease` and `CapacityDecrease` release the voided provider cancellation penalty and
@@ -280,18 +287,12 @@ zero is rejected rather than treated as a free re-base.
 `x/structs/keeper/agreement_capacity_test.go` drives the cache methods directly, without the
 transaction rollback that would otherwise mask a payout moving back ahead of validation.
 
-**The checkpoint for a capacity change lives in the handler, so test it there.** Unlike a teardown,
-which checkpoints inside `agreement_cache.go` and is held to it by
-`TestArch_TeardownPathsCheckpointBeforeMutating`, `CapacityIncrease` and `CapacityDecrease` are
-checkpointed by their message handlers. That put the ordering outside everything that was watching
-it: the arch test only walks functions calling `beginTeardown()`, and every capacity test drove the
-cache method with its own local checkpoint, so deleting `Checkpoint()` from either handler left the
-suite green while the next checkpoint billed the new capacity across the span the old one served.
-`TestCapacityChange_HandlerCheckpointsBeforeRaisingLoad` and its `LoweringLoad` sibling go through
-the message server for exactly that reason. Note that only one direction is visible to the solvency
-invariant — an increase overbills and leaves the pool short, while a decrease underbills and leaves
-it over-funded with the revenue stranded — so both assert the amount swept rather than relying on
-the invariant.
+**Validate the resize before checkpointing.** Both capacity methods in
+`agreement_cache.go` require an exact whole-block exchange of remaining service,
+then checkpoint the old load before releasing the old holdback or changing power.
+Test the handlers and the cache methods so transaction rollback cannot hide a
+payout on rejection. Consumer cancellation fees round up, capped at unused
+collateral. Provider cancellation refunds still round the holdback down.
 
 **A destroyed struct is still there, so every handler must reject it.** Destruction does not
 delete: `DestroyAndCommit` sets the Destroyed flag, leaves the Built flag alone and deliberately
@@ -481,8 +482,9 @@ a bank send restriction rather than an ante check because ordinary bank sends an
 execution bypass the structs ante, and it makes IBC escrow fail closed without tracking ibc-go's
 address derivations. The restriction is destination-only, so a pre-upgrade balance at an unusual
 address can always leave for a player. Provider pools are not safe-deposit boxes: earnings are
-fully confiscatable, and collateral is protected only up to
-`ProviderCollateralObligation`, the same helper the solvency invariant uses. Excess deposits remain
+fully confiscatable. The confiscation gate and invariant use `checkProviderReserve`
+to protect the aggregate checkpoint reserve rounded up plus pending earnings.
+`ProviderCollateralObligation` prices immediate refunds only. Excess deposits remain
 confiscatable. `ProviderPoolAddressKey` is derived state but load-bearing — write both rows beside
 provider pool creation, clear them only after deletion drains both pools, rebuild them during
 genesis import, and backfill them before any upgrade migration moves balances. Pre-upgrade IBC

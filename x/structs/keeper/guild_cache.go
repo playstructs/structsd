@@ -652,7 +652,13 @@ func (cache *GuildCache) BankConfiscateAndBurn(amountToken math.Int, address str
 		if providerCache.LoadProvider() {
 			provider := providerCache.GetProvider()
 			if provider.Rate.Denom == cache.GetBankDenom() {
-				protected = cache.CC.k.ProviderCollateralObligation(cache.CC.ctx, provider)
+				var err error
+				protected, err = cache.CC.checkProviderReserve(provider, false)
+				if err != nil {
+					return types.NewGuildBankConfiscationError(
+						cache.GetGuildId(), cache.GetBankDenom(), canonicalAddress, "invalid_provider_reserve",
+					)
+				}
 			}
 		} else if _, recovering := cache.CC.k.GetProviderRecovery(cache.CC.ctx, providerId); !recovering {
 			return types.NewGuildBankConfiscationError(

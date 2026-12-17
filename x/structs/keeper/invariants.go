@@ -57,54 +57,13 @@ func VaultOwnershipConsistencyInvariant(k Keeper) sdk.Invariant {
 
 
 
-// ProviderCollateralSolvencyInvariant asserts that every provider's collateral
-// pool still holds at least what its open agreements are owed.
-//
-// The pool is keyed only by provider, so all of a provider's agreements share
-// one account and nothing about the account itself prevents one agreement's
-// teardown from being funded by another's collateral. This invariant is what
-// makes that detectable: it is the check that would have caught the reciprocal
-// teardown paying the same agreement twice.
-//
-// Per open agreement the pool should hold:
-//
-//   - the unearned collateral, which the consumer gets back if the agreement
-//     ends now, and
-//   - the provider cancellation penalty accrued so far, which Checkpoint
-//     deliberately leaves behind and which settles to one side or the other
-//     only when the agreement ends.
-//
-// The comparison is greater-or-equal rather than exact because truncation on
-// every payout leaves dust behind, and because revenue accrued since the last
-// checkpoint is still sitting in the pool.
+// ProviderCollateralSolvencyInvariant checks the complete checkpoint reserve,
+// including unbilled service, fractional holdbacks and unpaid earnings.
 func ProviderCollateralSolvencyInvariant(k Keeper) sdk.Invariant {
 	return func(ctx sdk.Context) (string, bool) {
-		var broken bool
-		var msg strings.Builder
-
-		for _, provider := range k.GetAllProvider(ctx) {
-			owed := k.ProviderCollateralObligation(ctx, provider)
-
-			if !owed.IsPositive() {
-				continue
-			}
-
-			collateralPool := GetProviderCollateralPoolLocation(provider.Id)
-			held := k.bankKeeper.SpendableCoin(ctx, collateralPool, provider.Rate.Denom).Amount
-
-			if held.LT(owed) {
-				broken = true
-				msg.WriteString(fmt.Sprintf(
-					"\tprovider %s collateral pool holds %s%s but owes %s%s (deficit %s)\n",
-					provider.Id, held.String(), provider.Rate.Denom,
-					owed.String(), provider.Rate.Denom,
-					owed.Sub(held).String(),
-				))
-			}
-		}
-
-		return sdk.FormatInvariant(types.ModuleName, "provider-collateral-solvency",
-			fmt.Sprintf("insolvent provider collateral pools found\n%s", msg.String())), broken
+		err := k.AuditProviderReserves(ctx, false)
+		if err == nil { return "", false }
+		return sdk.FormatInvariant(types.ModuleName, "provider-collateral-solvency", err.Error()), true
 	}
 }
 

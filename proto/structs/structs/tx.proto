@@ -1361,6 +1361,8 @@ message MsgProviderDelete {
 
   string creator            = 1;
   string providerId         = 2;
+  // Zero uses the maximum of 32 agreements per transaction.
+  uint32 batchSize          = 3;
 }
 
 message MsgProviderResponse {}

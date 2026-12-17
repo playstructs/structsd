@@ -797,7 +797,10 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                  {
                     RpcMethod:      "ProviderDelete",
                     Use:            "provider-delete [provider id]",
-                    Short:          "Delete an Energy Provider and Cancel all Agreements",
+                    Short:          "Close up to 32 agreements. Repeat while the provider is closing to finish deletion.",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "batchSize": {Name: "batch-size", Usage: "Agreements to settle per call (1-32, default 32)"},
+                    },
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "providerId"}},
                  },
                  {
