@@ -138,6 +138,11 @@ Keep the generated homes private. Only share the sanitized report.
 
 ## Focused v0.23.0 to v0.24.0 upgrade rehearsal
 
+For binary checks, the upgrade and consensus runners accept both Make's
+`v0.24.0` and GoReleaser's `0.24.0` (likewise for the previous version).
+The on-chain proposal and Cosmovisor directory still require exactly
+`v0.24.0`. Prereleases and other suffixes fail the stable release check.
+
 Run from the repository root with the v0.23.0 tag, Python 3.11+ and free
 loopback ports 26656, 26657 and 9090. The runner creates a private home,
 generates disposable keys and refuses to run alongside another native node.

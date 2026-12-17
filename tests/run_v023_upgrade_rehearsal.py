@@ -24,6 +24,7 @@ from prepare_upgrade_rehearsal import bootstrap
 from run_export_restart import assert_no_nodes
 from run_upgrade_rehearsal import Rehearsal
 from seed_upgrade_agreements import created_object
+from upgrade_checkpoint import matches_daemon_version
 from verify_upgrade_bank import attributes, balances, coins
 from verify_upgrade_staking import staking_projection
 
@@ -246,14 +247,19 @@ class V23Rehearsal(Rehearsal):
         return verification
 
 
+def check_binary_versions(old, new, versions):
+    for path, version in ((old, versions[0]), (new, versions[1])):
+        reported = subprocess.check_output([str(path), 'version'], text=True).strip()
+        if not matches_daemon_version(reported, version):
+            raise ValueError(f'binary version mismatch: {path} reported {reported!r}, expected {version}')
+
+
 def prepare(parent, old, new, *, versions=("v0.22.0", "v0.23.0"), chain_id="structs-local-v023-rehearsal",
             commit_ms=500, scripts=()):
+    check_binary_versions(old, new, versions)
     assert_no_nodes()
     with socket.socket() as connection:
         connection.bind(('127.0.0.1', 9090))
-    for path, version in ((old, versions[0]), (new, versions[1])):
-        if subprocess.check_output([str(path), 'version'], text=True).strip() != version:
-            raise ValueError('binary version mismatch: ' + str(path))
     directory = Path(tempfile.mkdtemp(prefix='fresh-chain-', dir=parent)).resolve()
     directory.chmod(0o700)
     manifest = {'binary': str(old), 'binary_sha256': digest(old), 'new_binary': str(new),
@@ -263,7 +269,7 @@ def prepare(parent, old, new, *, versions=("v0.22.0", "v0.23.0"), chain_id="stru
         (directory / (label + '-modules.txt')).write_text(subprocess.check_output(['go', 'version', '-m', str(binary)], text=True))
     manifest['scripts_sha256'] = {name: digest(Path(__file__).with_name(name)) for name in (
         'run_v023_upgrade_rehearsal.py', 'run_upgrade_rehearsal.py', 'prepare_upgrade_rehearsal.py',
-        'verify_upgrade_bank.py', 'verify_upgrade_staking.py', *scripts)}
+        'upgrade_checkpoint.py', 'verify_upgrade_bank.py', 'verify_upgrade_staking.py', *scripts)}
     (directory / 'manifest.json').write_text(json.dumps(manifest, indent=2))
     bootstrap(directory, chain_id=chain_id)
     genesis_path = directory / 'chain/config/genesis.json'

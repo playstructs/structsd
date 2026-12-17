@@ -7,6 +7,11 @@ import shutil
 import tempfile
 
 
+def matches_daemon_version(reported, plan):
+    """Make embeds the plan name. GoReleaser's .Version omits its leading v."""
+    return reported.strip() in (plan, plan.removeprefix('v'))
+
+
 def file_hash(path):
     digest = hashlib.sha256()
     with path.open('rb') as stream:

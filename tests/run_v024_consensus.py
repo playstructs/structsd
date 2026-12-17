@@ -14,7 +14,7 @@ import tempfile
 
 from run_export_restart import assert_no_nodes, save
 from run_hermes_recovery import Chain, check, run, wait_for
-from upgrade_checkpoint import file_hash
+from upgrade_checkpoint import file_hash, matches_daemon_version
 
 PLAN = "v0.24.0"
 PORTS = [(41656, 41657, 41901), (42656, 42657, 42901), (43656, 43657, 43901)]
@@ -192,7 +192,7 @@ def main():
         parser.add_argument("--" + flag, type=Path, required=True)
     args = parser.parse_args()
     old, new, visor = [p.resolve(strict=True) for p in (args.old_binary, args.new_binary, args.cosmovisor)]
-    check(run(old, "version").lstrip("v") == "0.23.0" and run(new, "version").lstrip("v") == PLAN[1:],
+    check(matches_daemon_version(run(old, "version"), "v0.23.0") and matches_daemon_version(run(new, "version"), PLAN),
           "wrong daemon versions")
     os.umask(0o077)
     assert_no_nodes(sum(PORTS, ()))
