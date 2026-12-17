@@ -143,6 +143,19 @@ For binary checks, the upgrade and consensus runners accept both Make's
 The on-chain proposal and Cosmovisor directory still require exactly
 `v0.24.0`. Prereleases and other suffixes fail the stable release check.
 
+For release qualification, replace the two Make builds below with the
+executables extracted from the matching platform archives. Verify both
+archives against their release checksums and compare the extracted hashes
+with `binary_sha256` and `new_binary_sha256` in the rehearsal manifest.
+For an unpublished candidate, use the workflow's Go and GoReleaser versions
+and `TM_VERSION` in a clean, disposable clone with pushing disabled. Tag
+the candidate only inside that clone and run
+`goreleaser release --parallelism 2 --skip=publish,announce`. A version
+override alone can leave a development module version in the executable.
+Check `go version -m` for the tag, full revision and `vcs.modified=false`.
+Compare `dist/checksums.txt` across two clean builds of the same commit.
+Pushing a release tag publishes the release.
+
 Run from the repository root with the v0.23.0 tag, Python 3.11+ and free
 loopback ports 26656, 26657 and 9090. The runner creates a private home,
 generates disposable keys and refuses to run alongside another native node.
@@ -156,7 +169,7 @@ git archive v0.23.0 | tar -x -C "$ROOT/source-v023"
 make -C "$ROOT/source-v023" -o go.sum build VERSION=v0.23.0 COMMIT="$(git rev-parse v0.23.0^{commit})" BUILDDIR="$ROOT/old"
 make -o go.sum build VERSION=v0.24.0 BUILDDIR="$ROOT/new"
 python3 -B tests/run_v024_upgrade_rehearsal.py --old-binary "$ROOT/old/structsd" --new-binary "$ROOT/new/structsd" --output-parent "$ROOT"
-STRUCTS_V024_REHEARSAL=$(find "$ROOT" -maxdepth 1 -name 'fresh-chain-*' -type d) go test -count=1 ./app -run '^TestV24NativeCheckpointDeterministicReplay$'
+STRUCTS_V024_REHEARSAL=$(find "$ROOT" -maxdepth 1 -name 'fresh-chain-*' -type d) go test -count=1 -v ./app -run '^TestV24Native(CheckpointDeterministicReplay|RestartInvariants)$'
 ```
 
 The local commit timeout is 15 ms and voting takes 12 seconds. The test
@@ -178,10 +191,22 @@ backing, then closes Alice's agreement. The final exports must show no residual
 agreement, allocation or reserve for these contracts. See `transition-verification.json`
 and `result.json` for the balances and per-agreement settlements in ualpha.
 
-The optional Go test copies only the stopped application database twice and
-compares four synthetic block results and exports. Use each output directory
-once. Separate offline tests run with
+The Go replay compares four synthetic block results and exports from two
+copies of the stopped pre-upgrade application database. A separate test
+opens a temporary copy of the actual restarted application database after
+agreement settlement and proof submission. Both run all six Structs
+invariants directly, plus staking and distribution checks. Use each replay
+output directory once.
+Separate offline tests run with
 `python3 -B -m unittest discover -s tests -p 'test_v02*_upgrade_rehearsal.py'`.
+
+Inspect `cold-reopen.log` and `restart.log` for consensus errors. With the
+15 ms local commit timeout, the node can stop partway through proposing.
+In the v0.24.0 archive rehearsal, both first proposals after restart logged
+`invalid proposal signature` at round zero. Each height committed in round
+one. Confirm the same height commits and subsequent blocks advance. Stop
+and investigate repeated failures or conflicting signatures. Preserve the
+validator's signing state and consensus WAL.
 
 ## Focused v0.22.0 to v0.23.0 upgrade rehearsal
 

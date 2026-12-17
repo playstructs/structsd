@@ -24,7 +24,7 @@ builds:
       - -X github.com/cosmos/cosmos-sdk/version.Name=structs
       - -X github.com/cosmos/cosmos-sdk/version.AppName=structsd
       - -X github.com/cosmos/cosmos-sdk/version.Version={{ .Version }}
-      - -X github.com/cosmos/cosmos-sdk/version.Commit={{ .Commit }}
+      - -X github.com/cosmos/cosmos-sdk/version.Commit={{ .FullCommit }}
       - -X "github.com/cosmos/cosmos-sdk/version.BuildTags=netgo,ledger"
       - -X github.com/cometbft/cometbft/version.TMCoreSemVer={{ .Env.TM_VERSION }}
     tags:
@@ -35,11 +35,26 @@ builds:
       - -trimpath
 
 archives:
-  - format: tar.gz
+  - formats: [tar.gz]
     name_template: "structsd-{{ .Version }}-{{ .Os }}-{{ .Arch }}"
+    # Keep the archive independent of the runner's user, umask and build time.
+    builds_info:
+      owner: root
+      group: root
+      mode: 0755
+      mtime: "{{ .CommitDate }}"
+    files:
+      - src: LICENSE
+        info: &document
+          owner: root
+          group: root
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
+      - src: readme.md
+        info: *document
     format_overrides:
       - goos: windows
-        format: zip
+        formats: [zip]
 
 checksum:
   name_template: "checksums.txt"
