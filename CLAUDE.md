@@ -55,7 +55,7 @@ outbound allocations and its inbound allocations through exactly those three, an
 provider at all. Add a new index beside the write that populates it, and clear it under the same key
 it was written under. `GetAllX(ctx)` is a full store scan and belongs only where every row genuinely
 is the question: upgrade migrations, genesis import and export, `EventAllGenesis` (guarded to block
-1), and the six Structs invariants. SDK v0.53.9 leaves the crisis registry empty. Run the checks
+1), and the seven Structs invariants. SDK v0.53.9 leaves the crisis registry empty. Run the checks
 directly on a stopped, migrated copy before activation with `TestV24MigratedCopyInvariants`
 (see `tests/README.md`). Watch for similar names. `Keeper.GetAllPlayerBySubstation` iterates
 every player and filters. `CurrentContext.GetAllPlayerBySubstation` reads the index and is the

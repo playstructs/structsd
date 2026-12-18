@@ -36,6 +36,9 @@ func CreateUpgradeHandler(
 		if err := MigrateValidatorUnbondingIDs(cached, keepers.StakingKeeper); err != nil {
 			return nil, err
 		}
+		// Reconcile visitor queues and occupied fleet slots before enabling
+		// Fleet Depot trading. Inactive defense assignments stay intact.
+		keepers.StructsKeeper.MigrateLegacyFleetState(cached)
 		// Repair agreement indexes and load before pricing at the stored
 		// checkpoint. Hold revenue if pricing or backing cannot be verified.
 		keepers.StructsKeeper.MigrateProviderReserves(cached)

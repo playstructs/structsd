@@ -194,7 +194,7 @@ and `result.json` for the balances and per-agreement settlements in ualpha.
 The Go replay compares four synthetic block results and exports from two
 copies of the stopped pre-upgrade application database. A separate test
 opens a temporary copy of the actual restarted application database after
-agreement settlement and proof submission. Both run all six Structs
+agreement settlement and proof submission. Both run all seven Structs
 invariants directly, plus staking and distribution checks. Use each replay
 output directory once.
 Separate offline tests run with
@@ -223,8 +223,11 @@ STRUCTS_V024_CHAIN_ID=your-chain-id \
 go test -mod=readonly -count=1 -v ./app -run '^TestV24MigratedCopyInvariants$'
 ```
 
-Require a `PASS` for the test and a `height ... checked` log naming all six
+Require a `PASS` for the test and a `height ... checked` log naming all seven
 Structs invariants, staking and distribution. An unset home skips this test.
+Check `fleet-defense-consistency` on the native database before either
+restart. Import sends visitors home and rebuilds defense registrations,
+so a successful restart alone cannot verify the original queues.
 Investigate failures on the same snapshot before activation. In particular,
 both export modes can preserve an unresolved provider or skipped guild.
 The direct checks report these exceptions. SDK v0.53.9 leaves the shipped

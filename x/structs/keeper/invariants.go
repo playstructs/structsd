@@ -12,6 +12,7 @@ import (
 // RegisterInvariants installs the checks in an explicit registry. SDK v0.53
 // leaves the production crisis registry empty. See the native replay tests.
 func RegisterInvariants(ir sdk.InvariantRegistry, k Keeper) {
+	ir.RegisterRoute(types.ModuleName, "fleet-defense-consistency", FleetAndDefenseConsistencyInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "fleet-depot-consistency", func(ctx sdk.Context) (string, bool) {
 		if err := k.AuditFleetDepots(ctx); err != nil {
 			return sdk.FormatInvariant(types.ModuleName, "fleet-depot-consistency", err.Error()), true
@@ -36,6 +37,27 @@ func RegisterInvariants(ir sdk.InvariantRegistry, k Keeper) {
 	ir.RegisterRoute(types.ModuleName, "provider-collateral-solvency", ProviderCollateralSolvencyInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "agreement-expiry-liveness", AgreementExpiryLivenessInvariant(k))
 	ir.RegisterRoute(types.ModuleName, "vault-ownership-consistency", VaultOwnershipConsistencyInvariant(k))
+}
+
+// FleetAndDefenseConsistencyInvariant checks the records used to find the
+// ships at a battle and to admit a ship to the Fleet Depot. Both checks
+// share the same snapshot of the primary structs.
+func FleetAndDefenseConsistencyInvariant(k Keeper) sdk.Invariant {
+	return func(ctx sdk.Context) (string, bool) {
+		rows := k.GetAllStruct(ctx)
+		structures := make(map[string]types.Struct, len(rows))
+		for _, s := range rows {
+			structures[s.Id] = s
+		}
+		err := k.checkFleetState(ctx, structures)
+		if err == nil {
+			err = k.checkDefenseState(ctx, structures)
+		}
+		if err != nil {
+			return sdk.FormatInvariant(types.ModuleName, "fleet-defense-consistency", err.Error()), true
+		}
+		return "", false
+	}
 }
 
 func ReactorDiversityConsistencyInvariant(k Keeper) sdk.Invariant {

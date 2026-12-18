@@ -154,7 +154,7 @@ func requireNativeAccounting(t *testing.T, instance *app.App, ctx sdk.Context, v
 		}
 		if version == "v0.23.0" {
 			switch route.Route {
-			case "fleet-depot-consistency", "production-accounting":
+			case "fleet-defense-consistency", "fleet-depot-consistency", "production-accounting":
 				continue
 			case "provider-collateral-solvency":
 				// v0.23.0 checks immediate claims. The checkpoint reserve
@@ -179,7 +179,7 @@ func requireNativeAccounting(t *testing.T, instance *app.App, ctx sdk.Context, v
 	}
 	expected := []string{"reactor-diversity-consistency", "provider-collateral-solvency", "agreement-expiry-liveness", "vault-ownership-consistency"}
 	if version == "v0.24.0" {
-		expected = append(expected, "fleet-depot-consistency", "production-accounting")
+		expected = append(expected, "fleet-defense-consistency", "fleet-depot-consistency", "production-accounting")
 	}
 	require.ElementsMatch(t, expected, checked)
 	requireStakingAndDistributionHealthy(t, instance, ctx)
