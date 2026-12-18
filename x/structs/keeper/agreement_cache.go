@@ -359,16 +359,27 @@ func (cache *AgreementCache) PayoutVoidedProviderCancellationPenalty() {
 }
 
 func (cache *AgreementCache) PayoutConsumerCancellationPenaltyAndReturnCollateral() error {
-	remaining := cache.GetRemainingCollateral()
-	// Splitting a contract must never turn a positive cancellation fee into zero.
-	penalty := math.LegacyNewDecFromInt(remaining).Mul(cache.GetProvider().GetConsumerCancellationPenalty()).Ceil().TruncateInt()
-	if penalty.GT(remaining) {
-		penalty = remaining
+	return cache.settleConsumerCancellation(cache.GetRemainingCollateral())
+}
+
+// Closing cancels all unused service. A resize cancels only what no longer
+// buys a whole block. Round up on each cancellation so splitting the amount
+// cannot reduce the fee, and pay the consumer before releasing any revenue.
+func (cache *AgreementCache) settleConsumerCancellation(cancelled math.Int) error {
+	if cancelled.IsZero() {
+		return nil
 	}
-	if err := cache.payConsumer(remaining.Sub(penalty)); err != nil {
+	provider := cache.GetProvider()
+	penalty := math.LegacyNewDecFromInt(cancelled).Mul(provider.GetConsumerCancellationPenalty()).Ceil().TruncateInt()
+	if penalty.GT(cancelled) {
+		penalty = cancelled
+	}
+	if err := cache.payConsumer(cancelled.Sub(penalty)); err != nil {
 		return err
 	}
-	cache.GetProvider().releaseRevenue(math.LegacyNewDecFromInt(penalty), cache.ID())
+	if penalty.IsPositive() {
+		provider.releaseRevenue(math.LegacyNewDecFromInt(penalty), cache.ID())
+	}
 	return nil
 }
 
@@ -782,11 +793,10 @@ func (cache *AgreementCache) rescaledDuration(newCapacity uint64) (uint64, error
 	return rescaled, nil
 }
 
-// resizeRefund is the unearned collateral that no longer buys a whole block at
-// the new capacity. It is the consumer's own money, so it is returned exactly.
-func (cache *AgreementCache) resizeRefund(newCapacity, newDuration uint64) math.Int {
+// Price the discarded service against the old window before rebasing it.
+func (cache *AgreementCache) settleResizeRemainder(newCapacity, newDuration uint64) error {
 	kept := cache.GetProvider().GetProvider().ServiceCost(newCapacity, newDuration)
-	return cache.GetRemainingCollateral().Sub(kept)
+	return cache.settleConsumerCancellation(cache.GetRemainingCollateral().Sub(kept))
 }
 
 func (cache *AgreementCache) CapacityIncrease(amount uint64) error {
@@ -829,12 +839,11 @@ func (cache *AgreementCache) CapacityIncrease(amount uint64) error {
 		return err
 	}
 
-	// Bill the old load before any payout, then return the fraction of a block
-	// the new capacity cannot buy. Both can refuse, so they precede the sweep.
+	// Settle the old load and any partial cancellation before the rebase.
 	if err := cache.checkpointProvider(); err != nil {
 		return err
 	}
-	if err := cache.payConsumer(cache.resizeRefund(newCapacity, newDuration)); err != nil {
+	if err := cache.settleResizeRemainder(newCapacity, newDuration); err != nil {
 		return err
 	}
 	// Everything that can fail is behind us. The penalty has to be priced before
@@ -904,12 +913,11 @@ func (cache *AgreementCache) CapacityDecrease(amount uint64) error {
 		return err
 	}
 
-	// Bill the old load before any payout, then return the fraction of a block
-	// the new capacity cannot buy. Both can refuse, so they precede the sweep.
+	// Settle the old load and any partial cancellation before the rebase.
 	if err := cache.checkpointProvider(); err != nil {
 		return err
 	}
-	if err := cache.payConsumer(cache.resizeRefund(newCapacity, newDuration)); err != nil {
+	if err := cache.settleResizeRemainder(newCapacity, newDuration); err != nil {
 		return err
 	}
 	// Everything that can fail is behind us. The penalty has to be priced before

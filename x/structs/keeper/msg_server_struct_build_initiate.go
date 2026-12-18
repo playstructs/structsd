@@ -60,13 +60,13 @@ func (k msgServer) StructBuildInitiate(goCtx context.Context, msg *types.MsgStru
     }
 
 
-    if !owner.IsOnline(){
+    available, online := owner.getPowerHeadroom()
+    if !online {
         return emptyResponse, types.NewPlayerPowerError(owner.GetPlayerId(), "offline")
     }
 
-
-    if !owner.CanSupportLoadAddition(structType.GetStructType().BuildDraw) {
-        return emptyResponse, types.NewPlayerPowerError(owner.GetPlayerId(), "capacity_exceeded").WithCapacity(structType.GetStructType().BuildDraw, owner.GetAvailableCapacity())
+    if draw := structType.GetStructType().BuildDraw; available < draw {
+        return emptyResponse, types.NewPlayerPowerError(owner.GetPlayerId(), "capacity_exceeded").WithCapacity(draw, available)
     }
 
     k.logger.Info("Struct Materializing", "structType", structType.GetStructType().Type, "ambit", msg.OperatingAmbit, "slot", msg.Slot)
@@ -80,6 +80,8 @@ func (k msgServer) StructBuildInitiate(goCtx context.Context, msg *types.MsgStru
 	if cc.productionErr != nil {
 		return emptyResponse, cc.productionErr
 	}
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return nil, err
+	}
 	return &types.MsgStructStatusResponse{Struct: structure.GetStruct()}, nil
 }

@@ -80,6 +80,8 @@ func (k msgServer) ReactorBeginMigration(goCtx context.Context, msg *types.MsgRe
 		),
 	})
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgReactorBeginMigrationResponse{CompletionTime: completionTime,}, nil
 }

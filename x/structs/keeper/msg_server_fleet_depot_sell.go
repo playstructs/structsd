@@ -27,7 +27,8 @@ func (k msgServer) FleetDepotSell(goCtx context.Context, msg *types.MsgFleetDepo
 	if err = h.CanSellBy(p); err != nil {
 		return nil, err
 	}
-	if err = h.saleReady(p); err != nil {
+	defenders, err := h.saleReady(p)
+	if err != nil {
 		return nil, err
 	}
 	s := h.Structure
@@ -39,10 +40,6 @@ func (k msgServer) FleetDepotSell(goCtx context.Context, msg *types.MsgFleetDepo
 		return nil, depotError("price_or_currency")
 	}
 	if err = h.verifySale(msg); err != nil {
-		return nil, err
-	}
-	defenders, err := cc.defenseKeys(s.Id)
-	if err != nil {
 		return nil, err
 	}
 	before := uint64(h.GetStatus())

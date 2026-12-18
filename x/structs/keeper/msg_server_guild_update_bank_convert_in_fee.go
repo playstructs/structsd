@@ -35,6 +35,5 @@ func (k msgServer) GuildUpdateBankConvertInFee(goCtx context.Context, msg *types
 		return emptyResponse, setErr
 	}
 
-	cc.CommitAll()
-	return &types.MsgGuildUpdateResponse{}, nil
+	return &types.MsgGuildUpdateResponse{}, cc.CommitAll()
 }

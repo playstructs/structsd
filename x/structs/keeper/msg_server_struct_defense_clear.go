@@ -67,6 +67,5 @@ func (k msgServer) StructDefenseClear(goCtx context.Context, msg *types.MsgStruc
 
     structure.GetOwner().Discharge()
 
-	cc.CommitAll()
-	return &types.MsgStructStatusResponse{}, nil
+	return &types.MsgStructStatusResponse{}, cc.CommitAll()
 }

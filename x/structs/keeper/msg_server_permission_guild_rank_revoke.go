@@ -55,6 +55,5 @@ func (k msgServer) PermissionGuildRankRevoke(goCtx context.Context, msg *types.M
 	}
 
 	cc.RemovePermissionsGuildRank(permissionedObject, guild, types.Permission(msg.Permission))
-	cc.CommitAll()
-	return &types.MsgPermissionResponse{}, nil
+	return &types.MsgPermissionResponse{}, cc.CommitAll()
 }

@@ -47,6 +47,8 @@ func (k msgServer) SubstationAllocationConnect(goCtx context.Context, msg *types
         return emptyResponse, err
     }
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgSubstationAllocationConnectResponse{}, err
 }

@@ -152,7 +152,7 @@ func (k Keeper) FleetDepotSellWork(ctx context.Context, r *types.QueryFleetDepot
 	if err != nil {
 		return nil, err
 	}
-	if err = h.saleReady(p); err != nil {
+	if _, err = h.saleReady(p); err != nil {
 		w.BlockedReason = err.Error()
 	}
 	return w, nil
@@ -230,7 +230,7 @@ func (k Keeper) FleetDepotQuote(ctx context.Context, r *types.QueryFleetDepotQuo
 			if h.Structure.Type != r.TypeId {
 				return nil, depotError("wrong_type")
 			}
-			if err = h.saleReady(p); err != nil {
+			if _, err = h.saleReady(p); err != nil {
 				return blocked(err)
 			}
 			v.RequiredPower = plan.stock.DrawAfter - plan.stock.DrawBefore

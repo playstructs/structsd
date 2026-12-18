@@ -54,6 +54,5 @@ func (k msgServer) PermissionGuildRankSet(goCtx context.Context, msg *types.MsgP
 	}
 
 	cc.SetPermissionsGuildRank(permissionedObject, guild, types.Permission(msg.Permission), msg.Rank)
-	cc.CommitAll()
-	return &types.MsgPermissionResponse{}, nil
+	return &types.MsgPermissionResponse{}, cc.CommitAll()
 }

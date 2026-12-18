@@ -24,23 +24,26 @@ func (cc *CurrentContext) GetExistingFleet(id string) (*FleetCache, error) {
 	return f, nil
 }
 
-func (cc *CurrentContext) tradeFleet(p *PlayerCache) (*FleetCache, error) {
+// Delivery also needs the headroom from the live power check. No load or
+// stake changes between this check and validating the new ship's draw.
+func (cc *CurrentContext) tradeFleet(p *PlayerCache) (*FleetCache, uint64, error) {
 	f, err := cc.GetExistingFleet(p.GetFleetId())
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if !p.IsOnline() || f.GetOwnerId() != p.ID() || !f.IsOnStation() ||
+	available, online := p.getPowerHeadroom()
+	if !online || f.GetOwnerId() != p.ID() || !f.IsOnStation() ||
 		f.GetLocationType() != types.ObjectType_planet || f.GetLocationId() != p.GetPlanetId() ||
 		p.GetPlanetId() == "" {
-		return nil, depotError("not_home_online")
+		return nil, 0, depotError("not_home_online")
 	}
 	home := p.GetPlanet()
 	if !home.LoadPlanet() || home.GetPlanet().Id != p.GetPlanetId() || home.GetOwnerId() != p.ID() ||
 		!home.IsActive() || home.GetLocationListStart() != "" || home.GetLocationListLast() != "" ||
 		home.GetLocationListCount() != 0 {
-		return nil, depotError("planet_unavailable")
+		return nil, 0, depotError("planet_unavailable")
 	}
-	return f, nil
+	return f, available, nil
 }
 
 func fleetSlotMatches(f types.Fleet, s types.Struct) bool {
@@ -64,7 +67,7 @@ func fleetSlotMatches(f types.Fleet, s types.Struct) bool {
 
 func (cc *CurrentContext) delivery(p *PlayerCache, t uint64, ambit types.Ambit, slot uint64) (types.Struct, error) {
 	var empty types.Struct
-	f, err := cc.tradeFleet(p)
+	f, available, err := cc.tradeFleet(p)
 	if err != nil {
 		return empty, err
 	}
@@ -83,7 +86,7 @@ func (cc *CurrentContext) delivery(p *PlayerCache, t uint64, ambit types.Ambit, 
 	}
 	n := p.GetBuiltQuantity(t)
 	if n == math.MaxUint64 || st.StructType.BuildLimit != 0 && n >= st.StructType.BuildLimit ||
-		!p.CanSupportLoadAddition(st.StructType.PassiveDraw) {
+		available < st.StructType.PassiveDraw {
 		return empty, depotError("ship_capacity")
 	}
 	s := types.CreateBaseStruct(t, p.GetPrimaryAddress(), p.ID(), types.ObjectType_fleet, ambit)
@@ -128,41 +131,37 @@ func (cc *CurrentContext) saleHull(id string) (*StructCache, error) {
 	return h, nil
 }
 
-func (h *StructCache) saleReady(p *PlayerCache) error {
+// Check the same defense limit for quotes, work previews and execution.
+// Ship-out consumes the checked IDs without a second walk of the index.
+func (h *StructCache) saleReady(p *PlayerCache) ([]string, error) {
 	s := h.Structure
 	if s.Owner != p.ID() {
-		return depotError("not_ship_owner")
+		return nil, depotError("not_ship_owner")
 	}
-	f, err := h.CC.tradeFleet(p)
+	f, _, err := h.CC.tradeFleet(p)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	flags := h.GetStatus()
 	const required = types.StructStateMaterialized | types.StructStateBuilt | types.StructStateOnline
 	if flags&^(types.StructStateHidden|types.StructStateShippedIn) != required || s.LocationId != f.ID() ||
 		!fleetSlotMatches(f.Fleet, s) {
-		return depotError("ineligible_hull")
+		return nil, depotError("ineligible_hull")
 	}
 	t, ok := h.CC.GetStructType(s.Type)
 	if !ok || t.StructType.Id != s.Type || t.StructType.Category != types.ObjectType_fleet ||
 		types.Ambit_flag[s.OperatingAmbit]&t.StructType.PossibleAmbit == 0 || h.GetHealth() != t.StructType.MaxHealth ||
 		p.GetBuiltQuantity(s.Type) == 0 || p.GetStructsLoad() < t.StructType.PassiveDraw {
-		return depotError("damaged_or_unaccounted_ship")
+		return nil, depotError("damaged_or_unaccounted_ship")
 	}
-	return nil
+	return h.CC.defenseKeys(s.Id)
 }
 
 // Cap both admission and cleanup. Read keys first, never mutate while iterating.
 func (cc *CurrentContext) defenseKeys(id string) ([]string, error) {
-	store := prefix.NewStore(runtime.KVStoreAdapter(cc.k.storeService.OpenKVStore(cc.ctx)), DefenderKeyPrefix(id))
-	it := store.Iterator(nil, nil)
-	defer it.Close()
-	var ids []string
-	for ; it.Valid(); it.Next() {
-		if len(ids) == types.FleetDepotDefenseLimit {
-			return nil, depotError("defense_limit")
-		}
-		ids = append(ids, string(it.Key()))
+	ids, more := cc.defenseKeyPage(id)
+	if more {
+		return nil, depotError("defense_limit")
 	}
 	return ids, nil
 }

@@ -78,6 +78,5 @@ func (k msgServer) GuildBankConvertToken(goCtx context.Context, msg *types.MsgGu
 		},
 	})
 
-	cc.CommitAll()
-	return &types.MsgGuildBankConvertTokenResponse{}, nil
+	return &types.MsgGuildBankConvertTokenResponse{}, cc.CommitAll()
 }

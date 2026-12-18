@@ -57,6 +57,8 @@ func (k msgServer) StructDeactivateBatch(goCtx context.Context, msg *types.MsgSt
 	if cc.productionErr != nil {
 		return emptyResponse, cc.productionErr
 	}
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgStructDeactivateBatchResponse{Structs: deactivated}, nil
 }

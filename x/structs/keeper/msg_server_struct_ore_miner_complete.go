@@ -37,6 +37,8 @@ func (k msgServer) StructOreMinerComplete(goCtx context.Context, msg *types.MsgS
 	if err != nil {
 		return empty, err
 	}
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return empty, err
+	}
 	return &types.MsgStructOreMinerStatusResponse{Struct: structure.GetStruct(), Production: result}, nil
 }

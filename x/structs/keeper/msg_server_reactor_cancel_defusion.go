@@ -145,6 +145,5 @@ func (k msgServer) ReactorCancelDefusion(goCtx context.Context, msg *types.MsgRe
 //
 
 
-	cc.CommitAll()
-	return &types.MsgReactorCancelDefusionResponse{}, nil
+	return &types.MsgReactorCancelDefusionResponse{}, cc.CommitAll()
 }

@@ -46,6 +46,5 @@ func (k msgServer) GuildUpdateJoinInfusionMinimumBypassByInvite(goCtx context.Co
         }
     }
 
-	cc.CommitAll()
-	return &types.MsgGuildUpdateResponse{}, nil
+	return &types.MsgGuildUpdateResponse{}, cc.CommitAll()
 }

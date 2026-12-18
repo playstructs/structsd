@@ -43,6 +43,5 @@ func (k msgServer) GuildBankConvert(goCtx context.Context, msg *types.MsgGuildBa
 		return emptyResponse, err
 	}
 
-	cc.CommitAll()
-	return &types.MsgGuildBankConvertResponse{}, nil
+	return &types.MsgGuildBankConvertResponse{}, cc.CommitAll()
 }

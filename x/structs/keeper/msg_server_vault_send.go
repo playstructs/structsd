@@ -57,6 +57,5 @@ func (k msgServer) VaultSend(goCtx context.Context, msg *types.MsgVaultSend) (*t
 		return nil, err
 	}
 	k.AddressEmitActivity(ctx, msg.Creator)
-	cc.CommitAll()
-	return &types.MsgVaultSendResponse{}, nil
+	return &types.MsgVaultSendResponse{}, cc.CommitAll()
 }

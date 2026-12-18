@@ -601,15 +601,38 @@ func TestFleetDepotCommitReportsReceiptFailure(t *testing.T) {
 
 func TestFleetDepotMaximumDefenseCleanup(t *testing.T) {
 	f := newDepotFixture(t)
+	preview := func(reason string) string {
+		t.Helper()
+		work, err := f.k.FleetDepotSellWork(f.ctx, &types.QueryFleetDepotSellWorkRequest{StructId: "5-123", ReferenceHeight: 100})
+		require.NoError(t, err)
+		quote, err := f.k.FleetDepotQuote(f.ctx, &types.QueryFleetDepotQuoteRequest{PlayerId: "1-42", DepotId: "12-1", TypeId: 9, StructId: "5-123"})
+		require.NoError(t, err)
+		require.Equal(t, quote.Height, work.Height)
+		require.Equal(t, quote.BlockedReason, work.BlockedReason)
+		if reason == "" {
+			require.Empty(t, work.BlockedReason)
+		} else {
+			require.Contains(t, work.BlockedReason, reason)
+		}
+		require.NotEmpty(t, work.Challenge)
+		return work.Challenge
+	}
+	// Builders can prepare a proof before the hull is eligible to sell.
+	require.NoError(t, f.k.SetStructAttribute(f.ctx, "1-5-123", uint64(types.StructStateMaterialized)))
+	challenge := preview("ineligible_hull")
+	require.NoError(t, f.k.SetStructAttribute(f.ctx, "1-5-123", uint64(types.StructStateMaterialized|types.StructStateBuilt|types.StructStateOnline)))
 	for i := 0; i < types.FleetDepotDefenseLimit; i++ {
 		f.k.SetStructDefender(f.ctx, "5-123", 123, fmt.Sprintf("5-%d", i+200))
 	}
 	require.Len(t, f.k.GetAllStructDefender(f.ctx, "5-123"), types.FleetDepotDefenseLimit)
+	require.Equal(t, challenge, preview(""))
 	f.k.SetStructDefender(f.ctx, "5-123", 123, "5-500")
+	require.Equal(t, challenge, preview("defense_limit"))
 	_, err := f.m.FleetDepotSell(f.ctx, f.sale())
 	require.ErrorContains(t, err, "defense_limit")
 	require.Equal(t, int64(500), f.balance("12-1"))
 	f.k.ClearStructDefender(f.ctx, "5-123", "5-500")
+	require.Equal(t, challenge, preview(""))
 	_, err = f.m.FleetDepotSell(f.ctx, f.sale())
 	require.NoError(t, err)
 	require.Empty(t, f.k.GetAllStructDefender(f.ctx, "5-123"))

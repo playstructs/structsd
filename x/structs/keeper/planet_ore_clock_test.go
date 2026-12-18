@@ -219,19 +219,25 @@ func TestProductionFixedAcrossSkippedWindows(t *testing.T) {
 	require.Error(t, d.k.AdvanceProduction(d.ctx.WithBlockTime(time.Unix(1, 0))))
 }
 
+func (d *dailyFixture) prepareBuild(id string) *types.MsgStructBuildComplete {
+	d.t.Helper()
+	d.at(0, 1000000000)
+	u := d.k.NewCurrentContext(d.ctx).GetStruct(id)
+	d.k.SetStructAttribute(d.ctx, u.StatusAttributeId, uint64(types.StructStateMaterialized))
+	d.k.SetStructAttribute(d.ctx, u.BlockStartBuildAttributeId, 1)
+	d.k.SetGridAttribute(d.ctx, "4-1-1", types.PlayerPassiveDraw+u.GetStructType().BuildDraw)
+	s := u.GetStruct()
+	s.BuildOpening = &types.WorkOpening{StartHeight: 1, Header: d.ctx.HeaderHash()}
+	d.k.SetStruct(d.ctx, s)
+	nonce, proof := testTimedProof(d.t, s.BuildChallenge(d.ctx.ChainID()))
+	return &types.MsgStructBuildComplete{Creator: d.signer, StructId: id, Nonce: nonce, Proof: proof}
+}
+
 func TestProductionBuildOffline(t *testing.T) {
 	for _, id := range []string{"5-1", "5-2"} {
 		d := newDaily(t)
-		d.at(0, 1000000000)
-		u := d.k.NewCurrentContext(d.ctx).GetStruct(id)
-		d.k.SetStructAttribute(d.ctx, u.StatusAttributeId, uint64(types.StructStateMaterialized))
-		d.k.SetStructAttribute(d.ctx, u.BlockStartBuildAttributeId, 1)
-		d.k.SetGridAttribute(d.ctx, "4-1-1", types.PlayerPassiveDraw+u.GetStructType().BuildDraw)
-		s := u.GetStruct()
-		s.BuildOpening = &types.WorkOpening{StartHeight: 1, Header: d.ctx.HeaderHash()}
-		d.k.SetStruct(d.ctx, s)
-		nonce, proof := testTimedProof(t, s.BuildChallenge(d.ctx.ChainID()))
-		_, err := d.ms.StructBuildComplete(d.ctx, &types.MsgStructBuildComplete{Creator: d.signer, StructId: id, Nonce: nonce, Proof: proof})
+		msg := d.prepareBuild(id)
+		_, err := d.ms.StructBuildComplete(d.ctx, msg)
 		require.NoError(t, err)
 		require.Nil(t, d.view(id).Job)
 		require.False(t, d.view(id).Online)

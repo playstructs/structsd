@@ -43,11 +43,11 @@ type Committable interface {
 //	    ctx := sdk.UnwrapSDKContext(goCtx)
 //	    cc := k.NewCurrentContext(ctx)
 //	    // ... use cc.GetStruct(), cc.GetPlayer(), etc.
-//	    cc.CommitAll()
-//	    return response, nil
+//	    return response, cc.CommitAll()
 //	}
 //
-// Message handlers commit only after every validation and mutation succeeds.
+// Message handlers return commit failures so BaseApp discards the transaction.
+// Check the error before publishing a child context or building a receipt.
 // Hook entry points that own their context may defer CommitAll when every return
 // should flush the work accumulated so far.
 type CurrentContext struct {

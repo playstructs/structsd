@@ -51,7 +51,9 @@ func (k msgServer) AllocationDelete(goCtx context.Context, msg *types.MsgAllocat
         return emptyResponse, err
     }
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgAllocationDeleteResponse{
 		AllocationId: msg.AllocationId,
 	}, nil

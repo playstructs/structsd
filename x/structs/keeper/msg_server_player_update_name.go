@@ -37,6 +37,5 @@ func (k msgServer) PlayerUpdateName(goCtx context.Context, msg *types.MsgPlayerU
 	player.SetName(msg.Name)
 	emitUGCModerationEventIfActorIsNotOwner(ctx, player, activePlayer, types.UGCFieldName, oldName, msg.Name)
 
-	cc.CommitAll()
-	return &types.MsgPlayerUpdateResponse{}, nil
+	return &types.MsgPlayerUpdateResponse{}, cc.CommitAll()
 }

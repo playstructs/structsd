@@ -54,6 +54,5 @@ func (k msgServer) SubstationPlayerMigrate(goCtx context.Context, msg *types.Msg
         migratePlayer.MigrateSubstation(substation.GetSubstationId())
     }
 
-	cc.CommitAll()
-	return &types.MsgSubstationPlayerMigrateResponse{}, nil
+	return &types.MsgSubstationPlayerMigrateResponse{}, cc.CommitAll()
 }

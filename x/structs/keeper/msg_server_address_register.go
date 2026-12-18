@@ -133,6 +133,5 @@ func (k msgServer) AddressRegister(goCtx context.Context, msg *types.MsgAddressR
         return emptyResponse, err
     }
 
-	cc.CommitAll()
-	return &types.MsgAddressRegisterResponse{}, nil
+	return &types.MsgAddressRegisterResponse{}, cc.CommitAll()
 }

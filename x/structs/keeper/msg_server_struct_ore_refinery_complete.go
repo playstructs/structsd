@@ -37,6 +37,8 @@ func (k msgServer) StructOreRefineryComplete(goCtx context.Context, msg *types.M
 	if err != nil {
 		return empty, err
 	}
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return empty, err
+	}
 	return &types.MsgStructOreRefineryStatusResponse{Struct: structure.GetStruct(), Production: result}, nil
 }

@@ -40,7 +40,9 @@ func (k msgServer) ProviderRecoverBalance(goCtx context.Context, msg *types.MsgP
 		k.RemoveProviderPoolAddresses(ctx, r.ProviderId)
 	}
 	k.AddressEmitActivity(ctx, msg.Creator)
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return nil, err
+	}
 	write()
 	return &types.MsgProviderRecoverBalanceResponse{Incomplete: incomplete}, nil
 }

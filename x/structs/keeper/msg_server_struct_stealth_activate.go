@@ -56,6 +56,8 @@ func (k msgServer) StructStealthActivate(goCtx context.Context, msg *types.MsgSt
     // Set the struct status flag to include hidden
     structure.StatusAddHidden()
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgStructStatusResponse{Struct: structure.GetStruct() }, nil
 }

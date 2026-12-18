@@ -106,6 +106,8 @@ func (k msgServer) StructBuildComplete(goCtx context.Context, msg *types.MsgStru
 	if cc.productionErr != nil {
 		return emptyResponse, cc.productionErr
 	}
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgStructStatusResponse{Struct: structure.GetStruct()}, nil
 }

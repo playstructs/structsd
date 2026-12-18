@@ -35,7 +35,9 @@ func (k msgServer) AllocationUpdate(goCtx context.Context, msg *types.MsgAllocat
         return emptyResponse, setErr
     }
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgAllocationUpdateResponse{
 		AllocationId: msg.AllocationId,
 	}, err

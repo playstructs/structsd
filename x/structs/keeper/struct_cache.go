@@ -547,14 +547,18 @@ func (cache *StructCache) isReachable(targetLocationId string, targetPlanetId st
 	case types.ObjectType_planet:
 		return cache.GetPlanet().GetLocationListStart() == targetLocationId
 	case types.ObjectType_fleet:
-		if cache.GetFleet().IsOnStation() {
-			return cache.GetPlanet().GetLocationListStart() == targetLocationId
+		fleet, err := cache.CC.GetExistingFleet(cache.GetOwner().GetFleetId())
+		if err != nil {
+			return false
 		}
-		if cache.GetFleet().GetLocationListForward() == "" && cache.GetPlanetId() == targetPlanetId {
+		if fleet.IsOnStation() {
+			return cache.CC.GetPlanet(fleet.GetLocationId()).GetLocationListStart() == targetLocationId
+		}
+		if fleet.GetLocationListForward() == "" && fleet.GetLocationId() == targetPlanetId {
 			return true
 		}
-		return cache.GetFleet().GetLocationListForward() == targetLocationId ||
-			cache.GetFleet().GetLocationListBackward() == targetLocationId
+		return fleet.GetLocationListForward() == targetLocationId ||
+			fleet.GetLocationListBackward() == targetLocationId
 	default:
 		return false
 	}
@@ -586,7 +590,7 @@ func (cache *StructCache) IsProtecting(target *StructCache) bool {
 	targetLocType := target.GetLocationType()
 
 	if defenderLocType == types.ObjectType_fleet && targetLocType == types.ObjectType_planet {
-		defenderFleet, err := cache.CC.GetFleetById(cache.GetLocationId())
+		defenderFleet, err := cache.CC.GetExistingFleet(cache.GetLocationId())
 		if err != nil {
 			return false
 		}
@@ -594,7 +598,7 @@ func (cache *StructCache) IsProtecting(target *StructCache) bool {
 	}
 
 	if defenderLocType == types.ObjectType_planet && targetLocType == types.ObjectType_fleet {
-		targetFleet, err := cache.CC.GetFleetById(target.GetLocationId())
+		targetFleet, err := cache.CC.GetExistingFleet(target.GetLocationId())
 		if err != nil {
 			return false
 		}
@@ -632,7 +636,12 @@ func (cache *StructCache) CanCounterAttack(attackerStruct *StructCache) (err err
 	if readinessError != nil {
 		return readinessError
 	}
+	return cache.checkCounterTarget(attackerStruct)
+}
 
+// Check targeting separately so ResolveDefenders can skip the owner's
+// readiness check when neither a counter nor a block is possible.
+func (cache *StructCache) checkCounterTarget(attackerStruct *StructCache) error {
 	if cache.IsCounterSpent() {
 		return types.NewCombatTargetingError(cache.StructId, attackerStruct.StructId, "counter", "spent").AsCounter()
 	}

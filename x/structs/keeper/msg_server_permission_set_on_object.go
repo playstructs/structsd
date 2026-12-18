@@ -62,6 +62,5 @@ func (k msgServer) PermissionSetOnObject(goCtx context.Context, msg *types.MsgPe
 
     cc.SetPermissions(targetPlayerPermissionId, types.Permission(msg.Permissions))
 
-	cc.CommitAll()
-	return &types.MsgPermissionResponse{}, nil
+	return &types.MsgPermissionResponse{}, cc.CommitAll()
 }

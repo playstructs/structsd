@@ -67,6 +67,5 @@ func (k msgServer) PlayerUpdatePrimaryAddress(goCtx context.Context, msg *types.
     // This process sets the primary address and upgrades the new address to full rights (careful!)
     player.SetPrimaryAddress(msg.PrimaryAddress)
 
-	cc.CommitAll()
-	return &types.MsgPlayerUpdatePrimaryAddressResponse{}, nil
+	return &types.MsgPlayerUpdatePrimaryAddressResponse{}, cc.CommitAll()
 }

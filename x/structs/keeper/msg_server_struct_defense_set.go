@@ -111,6 +111,5 @@ func (k msgServer) StructDefenseSet(goCtx context.Context, msg *types.MsgStructD
 
     structure.GetOwner().Discharge()
 
-	cc.CommitAll()
-	return &types.MsgStructStatusResponse{}, nil
+	return &types.MsgStructStatusResponse{}, cc.CommitAll()
 }

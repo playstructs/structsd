@@ -77,6 +77,5 @@ func (k msgServer) AddressRevoke(goCtx context.Context, msg *types.MsgAddressRev
     // Clear Address Index
     k.RevokePlayerIndexForAddress(ctx, msg.Address, player.GetIndex())
 
-	cc.CommitAll()
-	return &types.MsgAddressRevokeResponse{}, nil
+	return &types.MsgAddressRevokeResponse{}, cc.CommitAll()
 }

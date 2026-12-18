@@ -48,6 +48,5 @@ func (k msgServer) PermissionSetOnAddress(goCtx context.Context, msg *types.MsgP
 
     cc.SetPermissions(targetAddressPermissionId, types.Permission(msg.Permissions))
 
-	cc.CommitAll()
-	return &types.MsgPermissionResponse{}, nil
+	return &types.MsgPermissionResponse{}, cc.CommitAll()
 }

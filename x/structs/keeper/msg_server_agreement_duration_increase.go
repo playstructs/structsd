@@ -74,6 +74,5 @@ func (k msgServer) AgreementDurationIncrease(goCtx context.Context, msg *types.M
         return emptyResponse, errSend
     }
 
-	cc.CommitAll()
-	return &types.MsgAgreementResponse{}, nil
+	return &types.MsgAgreementResponse{}, cc.CommitAll()
 }

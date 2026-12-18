@@ -27,6 +27,5 @@ func (k msgServer) SubstationUpdateConnectionCapacityMaximum(goCtx context.Conte
 	}
 
 	substation.SetConnectionCapacityMaximum(msg.ConnectionCapacityMaximum)
-	cc.CommitAll()
-	return emptyResponse, nil
+	return emptyResponse, cc.CommitAll()
 }

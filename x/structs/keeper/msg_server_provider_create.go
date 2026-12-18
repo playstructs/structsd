@@ -119,6 +119,5 @@ func (k msgServer) ProviderCreate(goCtx context.Context, msg *types.MsgProviderC
         cc.SetPermissions(providerPermissionId, types.PermProviderAll)
     }
 
-	cc.CommitAll()
-	return &types.MsgProviderResponse{}, nil
+	return &types.MsgProviderResponse{}, cc.CommitAll()
 }

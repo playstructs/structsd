@@ -124,6 +124,31 @@ func TestBuildWorkRejectsMismatchedOpening(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestRaidWorkDoesNotProvisionMissingDefenderFleet(t *testing.T) {
+	k, _, wrapped := setupMsgServer(t)
+	ctx := sdk.UnwrapSDKContext(wrapped).WithChainID("raid-test").WithBlockHeight(100)
+	owner := testAppendPlayer(k, ctx, types.Player{FleetId: "9-1"})
+	planet := testAppendPlanet(k, ctx, types.Planet{Owner: owner.Id, LocationListStart: "9-2",
+		RaidOpening: &types.WorkOpening{StartHeight: 1, Header: make([]byte, 32)}})
+	owner.PlanetId = planet.Id
+	k.SetPlayer(ctx, owner)
+	k.SetPlanetAttribute(ctx, "10-"+planet.Id, 1)
+	k.SetFleet(ctx, types.Fleet{Id: "9-2", Owner: "1-2", LocationId: planet.Id, LocationType: types.ObjectType_planet, Status: types.FleetStatus_away})
+	// A provisioning lookup would give the defender a powered Command Ship.
+	k.SetStructType(ctx, types.CreateStructTypeGenesis()[0])
+	k.SetGridAttribute(ctx, "2-"+owner.Id, 1000000)
+	_, found := k.GetFleet(ctx, owner.FleetId)
+	require.False(t, found)
+	count, fleets, ships := k.GetStructCount(ctx), k.GetAllFleet(ctx), k.GetAllStruct(ctx)
+	v, err := k.RaidWork(ctx, &types.QueryRaidWorkRequest{FleetId: "9-2"})
+	require.NoError(t, err)
+	require.Equal(t, count, k.GetStructCount(ctx))
+	require.Equal(t, fleets, k.GetAllFleet(ctx))
+	require.Equal(t, ships, k.GetAllStruct(ctx))
+	require.Equal(t, "eligible", v.Status)
+	require.Len(t, v.Challenge, 32)
+}
+
 // Shield and range are visible before a breach. The job itself is not.
 func TestRaidWorkPreviewsShieldWhileClosed(t *testing.T) {
 	k, _, wrapped := setupMsgServer(t)

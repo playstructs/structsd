@@ -74,6 +74,5 @@ func (k msgServer) GuildUpdatePrimaryReactor(goCtx context.Context, msg *types.M
 		guild.SetPrimaryReactorId(msg.ReactorId)
 	}
 
-	cc.CommitAll()
-	return &types.MsgGuildUpdateResponse{}, nil
+	return &types.MsgGuildUpdateResponse{}, cc.CommitAll()
 }

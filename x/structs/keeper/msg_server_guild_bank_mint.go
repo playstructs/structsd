@@ -51,6 +51,5 @@ func (k msgServer) GuildBankMint(goCtx context.Context, msg *types.MsgGuildBankM
         return emptyResponse, err
     }
 
-	cc.CommitAll()
-	return &types.MsgGuildBankMintResponse{}, nil
+	return &types.MsgGuildBankMintResponse{}, cc.CommitAll()
 }

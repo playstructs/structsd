@@ -42,6 +42,5 @@ func (k msgServer) SubstationPlayerDisconnect(goCtx context.Context, msg *types.
 	// This call handles the disconnection from other substations as well
     targetPlayer.DisconnectSubstation()
 
-	cc.CommitAll()
-	return &types.MsgSubstationPlayerDisconnectResponse{}, nil
+	return &types.MsgSubstationPlayerDisconnectResponse{}, cc.CommitAll()
 }

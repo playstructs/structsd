@@ -80,7 +80,9 @@ func (k msgServer) StructAttack(goCtx context.Context, msg *types.MsgStructAttac
 
 		evaded := ac.ResolveEvasion()
 
-		ac.ResolveDefenders(evaded)
+		if err := ac.ResolveDefenders(evaded); err != nil {
+			return emptyResponse, err
+		}
 		if !evaded {
 		    ac.ResolveAttackDamage()
 		}

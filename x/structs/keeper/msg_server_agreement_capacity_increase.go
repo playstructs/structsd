@@ -34,6 +34,5 @@ func (k msgServer) AgreementCapacityIncrease(goCtx context.Context, msg *types.M
         return emptyResponse, err
     }
 
-	cc.CommitAll()
-	return &types.MsgAgreementResponse{}, nil
+	return &types.MsgAgreementResponse{}, cc.CommitAll()
 }

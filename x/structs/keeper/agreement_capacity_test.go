@@ -182,16 +182,55 @@ func TestCapacityChange_RespectsPublishedCapacityRange(t *testing.T) {
 	requireUntouched(t, f, agreement.Id, before)
 
 	// A change that stays inside the published range still works. Forty
-	// remaining blocks at 100 buy 66 whole blocks at 60; the 40 mW-blocks that
-	// do not fit are returned to the consumer at rate 10.
+	// remaining blocks at 100 buy 66 whole blocks at 60. The 40 mW-blocks
+	// discarded at rate 10 return 300 coins after the 25% cancellation fee.
 	consumer := f.balance(f.consumerAcc)
 	require.NoError(t, decreaseCapacity(f, agreement.Id, 40))
-	require.Equal(t, int64(400), f.balance(f.consumerAcc).Sub(consumer).Int64())
+	require.Equal(t, int64(300), f.balance(f.consumerAcc).Sub(consumer).Int64())
 
 	updated, found := f.k.GetAgreement(f.ctx, agreement.Id)
 	require.True(t, found)
 	require.Equal(t, uint64(60), updated.Capacity)
 	require.Equal(t, uint64(66), updated.EndBlock-updated.StartBlock)
+}
+
+// Two resizes and a close on different blocks must preserve another
+// agreement's fractional holdback in the same collateral pool.
+func TestCapacityChange_PartialCancellationAcrossBlocks(t *testing.T) {
+	f := setupTeardownFixture(t, 1, "0.5", "0.25")
+	a, _ := f.openAgreement(t, 10, 100)
+	other, _ := f.openAgreement(t, 1, 100)
+	check := func(refunded, earned, held int64, reserve string) {
+		t.Helper()
+		require.Equal(t, refunded, f.balance(f.consumerAcc).Int64())
+		require.Equal(t, earned, f.balance(f.earningsAcc).Int64())
+		require.Equal(t, held, f.balance(f.collateralAcc).Int64())
+		p, found := f.k.GetProvider(f.ctx, f.provider.Id)
+		require.True(t, found)
+		require.Equal(t, reserve, p.CollateralReserve)
+		require.Empty(t, p.PendingEarnings)
+		require.NoError(t, f.k.AuditProviderReserves(sdk.UnwrapSDKContext(f.ctx), false))
+	}
+
+	// 990 buys 76 blocks at 13. Discarding two coins costs one.
+	advanceBlocks(f, 1)
+	require.NoError(t, increaseCapacity(f, a.Id, 3))
+	check(1, 11, 1088, "1087.500000000000000000")
+
+	// 962 buys 106 blocks at 9. Discarding eight coins costs two.
+	advanceBlocks(f, 2)
+	require.NoError(t, decreaseCapacity(f, a.Id, 4))
+	check(7, 40, 1053, "1052.500000000000000000")
+
+	// Closing on the next block cancels 945 coins and costs 237.
+	advanceBlocks(f, 1)
+	_, err := f.ms.AgreementClose(f.ctx, &types.MsgAgreementClose{Creator: f.consumer.Creator, AgreementId: a.Id})
+	require.NoError(t, err)
+	check(715, 287, 98, "98.000000000000000000")
+	cc := f.k.NewCurrentContext(f.ctx)
+	require.NoError(t, cc.GetAgreement(other.Id).PrematureCloseByProvider())
+	require.NoError(t, cc.CommitAll())
+	check(813, 287, 0, "")
 }
 
 // TestCapacityChange_RespectsPublishedDurationRange is the escape this change

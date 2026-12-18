@@ -180,10 +180,8 @@ func (cache *PlanetCache) GetLocationListStart() string {
 // Ship is home." A defender who moves their fleet away (to raid elsewhere)
 // leaves their home planet undefended even with an online Command Ship.
 //
-// Ordering matters here: PlayerCache.GetFleet() falls back to creating a
-// fleet (and a pre-built, online Command Ship) when the player has no
-// FleetId yet, so the empty-FleetId check must happen before any fleet
-// load to keep this a pure read.
+// FleetCache.LoadFleet provisions a starter Command Ship on a missing row.
+// Neither an empty fleet ID nor a dangling one should create a defense.
 func (cache *PlanetCache) IsDefenderCommandStructVulnerable() bool {
     if (cache.GetOwnerId() == "") {
         return true
@@ -194,8 +192,8 @@ func (cache *PlanetCache) IsDefenderCommandStructVulnerable() bool {
         return true
     }
 
-    defenderFleet, defenderFleetError := cache.CC.GetFleetById(defender.GetFleetId())
-    if (defenderFleetError != nil) {
+    defenderFleet, defenderFleetError := cache.CC.GetExistingFleet(defender.GetFleetId())
+    if defenderFleetError != nil || defenderFleet.GetOwnerId() != defender.ID() {
         return true
     }
 

@@ -79,6 +79,5 @@ func (k msgServer) PlayerSend(goCtx context.Context, msg *types.MsgPlayerSend) (
         return emptyResponse, err
     }
 
-	cc.CommitAll()
-	return &types.MsgPlayerSendResponse{}, nil
+	return &types.MsgPlayerSendResponse{}, cc.CommitAll()
 }

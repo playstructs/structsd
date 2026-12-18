@@ -29,9 +29,13 @@ feedback, scope it: `golangci-lint run ./x/structs/keeper/...`.
 
 **Follow the handler pattern.** Every `msg_server_*.go` has the same shape: unwrap the SDK
 context, `cc := k.NewCurrentContext(ctx)`, load entities through `cc.GetX(...)`, check permission
-and charge (usually via methods on the loaded objects), mutate, then `cc.CommitAll()`. Read a
-neighbouring handler before writing a new one. Don't write to the KV store directly when a cache
-exists — caches deduplicate loads per operation and commit once.
+and charge (usually via methods on the loaded objects), mutate, then return the error from
+`cc.CommitAll()`. For an empty response, `return &types.MsgExampleResponse{}, cc.CommitAll()`
+is sufficient. Check the error before building a receipt or calling a child context's `write()`.
+A required event can fail after a cache has written to the transaction store. BaseApp needs the
+error to discard those writes. `TestArch_MessageHandlersDoNotDiscardCommitErrors` guards this.
+Read a neighbouring handler before writing a new one. Use the caches to deduplicate loads per
+operation and commit once.
 
 **Efficiency is a correctness concern here, because every read and write is metered.** This is a
 chain: a keeper read is a KV store read and somebody pays for it. On a transaction path that is
@@ -306,11 +310,22 @@ transaction rollback that would otherwise mask a payout moving back ahead of val
 
 **Validate the resize before checkpointing.** Both capacity methods in
 `agreement_cache.go` round the remaining service down to whole blocks at the new
-capacity, checkpoint the old load, refund the fraction of a block that no longer
-fits through `payConsumer`, and only then release the old holdback or change power.
-Test the handlers and the cache methods so transaction rollback cannot hide a
-payout on rejection. Consumer cancellation fees round up, capped at unused
-collateral. Provider cancellation refunds still round the holdback down.
+capacity and checkpoint the old load. Treat the collateral for service that
+no longer fits as a partial cancellation. `settleConsumerCancellation` rounds
+the fee up on each cancelled portion, caps it at that portion and pays the
+net refund through `payConsumer` before releasing the fee. Only then release
+the old holdback and change power. Exact resizes cost no fee. Test the handlers
+and the cache methods so transaction rollback cannot hide a payout on rejection.
+Provider cancellation refunds still round the holdback down.
+
+**Check defender range before live player power.** Defense assignments survive fleet
+movement. A departed defender cannot counter or block, but checking its owner's power can
+read the entire staking portfolio. Keep the order of eligible defenders and reuse readiness
+within that pass. For long lists, `CombatDefenderIDs` checks the battle's occupants against
+the registration keys in sorted order. Never truncate the list at the depot limit or scan
+every past visitor. Use `GetExistingFleet` for read-only lookups. A lazy load may issue a
+starter Command Ship. For fleet delivery and construction, use both results of
+`getPowerHeadroom` for the online and draw checks. Recompute after any change to power or load.
 
 **A destroyed struct is still there, so every handler must reject it.** Destruction does not
 delete: `DestroyAndCommit` sets the Destroyed flag, leaves the Built flag alone and deliberately

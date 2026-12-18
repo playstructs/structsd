@@ -20,6 +20,21 @@ func DefenderKeyPrefix(objectId string) []byte {
 	return []byte(types.StructDefenderKey + objectId + "/")
 }
 
+// The depot needs a complete list or a refusal. Combat can look up the
+// current occupants directly if the registrations exceed one page.
+func (cc *CurrentContext) defenseKeyPage(id string) (ids []string, more bool) {
+	store := prefix.NewStore(runtime.KVStoreAdapter(cc.k.storeService.OpenKVStore(cc.ctx)), DefenderKeyPrefix(id))
+	it := store.Iterator(nil, nil)
+	defer it.Close()
+	for ; it.Valid(); it.Next() {
+		if len(ids) == types.FleetDepotDefenseLimit {
+			return nil, true
+		}
+		ids = append(ids, string(it.Key()))
+	}
+	return ids, false
+}
+
 // AppendStruct appends a struct in the store with a new id and update the count
 func (k Keeper) SetStructDefender(
 	ctx context.Context,

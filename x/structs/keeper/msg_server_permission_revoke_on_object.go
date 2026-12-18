@@ -58,6 +58,5 @@ func (k msgServer) PermissionRevokeOnObject(goCtx context.Context, msg *types.Ms
     targetPlayerPermissionId := GetObjectPermissionIDBytes(msg.ObjectId, msg.PlayerId)
     cc.PermissionRemove(targetPlayerPermissionId, types.Permission(msg.Permissions))
 
-	cc.CommitAll()
-	return &types.MsgPermissionResponse{}, nil
+	return &types.MsgPermissionResponse{}, cc.CommitAll()
 }

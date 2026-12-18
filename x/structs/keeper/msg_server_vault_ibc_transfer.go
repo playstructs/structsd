@@ -59,6 +59,8 @@ func (k msgServer) VaultIBCTransfer(goCtx context.Context, msg *types.MsgVaultIB
 		return nil, err
 	}
 	k.AddressEmitActivity(ctx, msg.Creator)
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return nil, err
+	}
 	return &types.MsgVaultIBCTransferResponse{Sequence: result.Sequence}, nil
 }

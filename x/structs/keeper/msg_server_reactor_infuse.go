@@ -72,6 +72,5 @@ func (k msgServer) ReactorInfuse(goCtx context.Context, msg *types.MsgReactorInf
 
 
 
-	cc.CommitAll()
-	return &types.MsgReactorInfuseResponse{}, nil
+	return &types.MsgReactorInfuseResponse{}, cc.CommitAll()
 }

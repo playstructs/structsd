@@ -83,7 +83,9 @@ func (k msgServer) AllocationCreate(goCtx context.Context, msg *types.MsgAllocat
 		cc.SetPermissions(allocationPermissionId, creatorPermissions)
 	}
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgAllocationCreateResponse{
 		AllocationId: allocation.GetAllocationId(),
 	}, nil

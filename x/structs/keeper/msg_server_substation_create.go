@@ -56,6 +56,8 @@ func (k msgServer) SubstationCreate(goCtx context.Context, msg *types.MsgSubstat
         player.MigrateSubstation(substation.GetSubstationId())
     */
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgSubstationCreateResponse{SubstationId: substation.GetSubstationId()}, err
 }

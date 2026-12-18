@@ -43,6 +43,5 @@ func (k msgServer) PermissionRevokeOnAddress(goCtx context.Context, msg *types.M
 
     cc.PermissionRemove(targetAddressPermissionId, types.Permission(msg.Permissions))
 
-	cc.CommitAll()
-	return &types.MsgPermissionResponse{}, nil
+	return &types.MsgPermissionResponse{}, cc.CommitAll()
 }

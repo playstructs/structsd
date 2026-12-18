@@ -165,6 +165,5 @@ func (k msgServer) AgreementOpen(goCtx context.Context, msg *types.MsgAgreementO
     // principal and joins the bounded settlement queue in this same context.
     // The upgrade must enroll older balances with their own earned baseline.
 
-	cc.CommitAll()
-	return &types.MsgAgreementResponse{}, nil
+	return &types.MsgAgreementResponse{}, cc.CommitAll()
 }

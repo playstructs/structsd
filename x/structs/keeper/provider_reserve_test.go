@@ -37,22 +37,42 @@ func TestReserveCheckpointTiming(t *testing.T) {
 	}
 }
 
-// Nineteen unit-blocks buy one whole block at ten units. The nine that do not
-// fit return to the consumer at once instead of refusing the change.
+// Nineteen unit-blocks buy one whole block at ten units. Cancelling the
+// remaining nine costs three coins after rounding up the 25% fee.
 func TestReservePricingResize(t *testing.T) {
 	f := pricedProvider(t, 1)
 	a, _ := f.openAgreement(t, 1000, 20)
 	advanceBlocks(f, 1)
 	_, err := f.ms.AgreementCapacityIncrease(f.ctx, &types.MsgAgreementCapacityIncrease{Creator: f.consumer.Creator, AgreementId: a.Id, CapacityIncrease: 9000})
 	require.NoError(t, err)
-	require.Equal(t, int64(9), f.balance(f.consumerAcc).Int64())
+	require.Equal(t, int64(6), f.balance(f.consumerAcc).Int64())
+	require.Equal(t, int64(4), f.balance(f.earningsAcc).Int64())
 	require.NoError(t, f.k.AuditProviderReserves(sdk.UnwrapSDKContext(f.ctx), false))
 	advanceBlocks(f, 1)
 	cc := f.k.NewCurrentContext(f.ctx)
 	cc.AgreementExpirations()
 	cc.CommitAll()
-	require.Equal(t, int64(11), f.balance(f.earningsAcc).Int64())
+	require.Equal(t, int64(14), f.balance(f.earningsAcc).Int64())
 	require.True(t, f.balance(f.collateralAcc).IsZero())
+}
+
+func TestReserveResizeRefundPrecedesCancellationFee(t *testing.T) {
+	f := pricedProvider(t, 1)
+	a, _ := f.openAgreement(t, 1000, 19)
+	// Ten units discard nine coins. The pool can cover the three-coin
+	// fee alone but cannot return the six owed to the consumer.
+	require.NoError(t, f.k.BankKeeper().SendCoins(f.ctx, f.collateralAcc, f.ownerAcc, sdk.NewCoins(sdk.NewInt64Coin(teardownDenom, 16))))
+	cc := f.k.NewCurrentContext(f.ctx)
+	agreement := cc.GetAgreement(a.Id)
+	provider := agreement.GetProvider()
+	before := provider.GetProvider()
+	require.ErrorContains(t, agreement.CapacityIncrease(9000), "collateral payout of 6")
+	require.Equal(t, before, provider.GetProvider(), "the fee must not even become pending")
+	require.Equal(t, a, agreement.GetAgreement())
+	require.Equal(t, a.Capacity, provider.GetAgreementLoad())
+	require.Equal(t, int64(3), f.balance(f.collateralAcc).Int64())
+	require.True(t, f.balance(f.earningsAcc).IsZero())
+	require.True(t, f.balance(f.consumerAcc).IsZero())
 }
 
 func TestReserveConsumerPenalty(t *testing.T) {
@@ -156,9 +176,9 @@ func TestReserveNormalSettlement(t *testing.T) {
 					err = decreaseCapacity(f, c.id, uint64((c.units-n)*unit))
 				}
 				require.NoError(t, err)
-				// The fraction of a block the new capacity cannot buy is refunded.
-				leftover := ((c.total-c.elapsed)*c.units - blocks*n) * rate
-				require.Equal(t, leftover, f.balance(f.consumerAcc).Int64()-before)
+				cancelled := ((c.total-c.elapsed)*c.units - blocks*n) * rate
+				refund := cancelled - (cancelled+3)/4
+				require.Equal(t, refund, f.balance(f.consumerAcc).Int64()-before)
 				c.units, c.total, c.elapsed = n, blocks, 0
 			case 4, 5:
 				c := active[idx]

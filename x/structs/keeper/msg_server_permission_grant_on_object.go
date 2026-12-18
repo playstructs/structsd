@@ -60,6 +60,5 @@ func (k msgServer) PermissionGrantOnObject(goCtx context.Context, msg *types.Msg
     targetPlayerPermissionId := GetObjectPermissionIDBytes(msg.ObjectId, msg.PlayerId)
     cc.PermissionAdd(targetPlayerPermissionId, types.Permission(msg.Permissions))
 
-	cc.CommitAll()
-	return &types.MsgPermissionResponse{}, nil
+	return &types.MsgPermissionResponse{}, cc.CommitAll()
 }

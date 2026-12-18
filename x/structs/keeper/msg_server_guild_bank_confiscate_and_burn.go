@@ -46,6 +46,5 @@ func (k msgServer) GuildBankConfiscateAndBurn(goCtx context.Context, msg *types.
         return emptyResponse, err
     }
 
-	cc.CommitAll()
-	return &types.MsgGuildBankConfiscateAndBurnResponse{}, nil
+	return &types.MsgGuildBankConfiscateAndBurnResponse{}, cc.CommitAll()
 }
