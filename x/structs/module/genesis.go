@@ -14,6 +14,8 @@ import (
 // InitGenesis initializes the module's state from a provided genesis state.
 func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) {
 	if err := genState.ValidateDepots(); err != nil { panic(err) }
+	structStatusMap, err := genState.ValidateWorkOpenings()
+	if err != nil { panic(err) }
 	if err := genState.ValidateReactors(); err != nil { panic(err) }
     k.SuspendReactorDiversity(ctx)
     genState.Params = genState.Params.WithReactorDefaults()
@@ -53,18 +55,6 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 	playerPlanetMap := make(map[string]string)
 	for _, player := range genState.PlayerList {
 		playerPlanetMap[player.Id] = player.PlanetId
-	}
-
-	structStatusMap := make(map[string]uint64)
-	for _, attr := range genState.StructAttributeList {
-		attrTypeId, ok := parseAttributeTypeId(attr.AttributeId)
-		if !ok {
-			continue
-		}
-		if types.StructAttributeType(attrTypeId) == types.StructAttributeType_status {
-			structId := objectIdFromAttributeId(attr.AttributeId)
-			structStatusMap[structId] = attr.Value
-		}
 	}
 
 	allocationPowerMap := make(map[string]uint64)
@@ -246,8 +236,8 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 	var pendingBuilds []string
 	for _, s := range genState.StructList {
 		importedStatus := structStatusMap[s.Id]
-        cc.GenesisImportStruct(s, importedStatus)
-        if importedStatus&uint64(types.StructStateMaterialized|types.StructStateDestroyed|types.StructStateBuilt) == uint64(types.StructStateMaterialized) {
+        cc.GenesisImportStruct(s, uint64(importedStatus))
+        if importedStatus.IsPendingBuild() {
             pendingBuilds = append(pendingBuilds, s.Id)
         }
     }
@@ -414,7 +404,7 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 		panic(err)
 	}
 
-	if err := k.InitFleetDepots(ctx, genState.GuildList, genState.FleetDepotList, false); err != nil { panic(err) }
+	if err := k.ImportFleetDepots(ctx, genState); err != nil { panic(err) }
 
 	// Guild names are stored on guild records, while the normalized lookup is
 	// derived state. Rebuild it on every import in list order; first wins is
@@ -495,6 +485,7 @@ func ExportGenesis(ctx sdk.Context, k keeper.Keeper) *types.GenesisState {
 
 	genesis.GuildList = k.GetAllGuild(ctx)
 	genesis.FleetDepotList = k.GetAllFleetDepots(ctx)
+	genesis.SkippedFleetDepotGuilds = k.GetSkippedFleetDepotGuilds(ctx)
 	genesis.GuildCount = k.GetGuildCount(ctx)
 	genesis.GuildMembershipApplicationList = k.GetAllGuildMembershipApplicationExport(ctx)
 	genesis.GuildCharterAnchor, _ = k.GetGuildCharterAnchor(ctx)

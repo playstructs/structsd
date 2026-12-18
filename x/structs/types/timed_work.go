@@ -5,6 +5,8 @@ import (
 	"encoding/binary"
 	"math"
 	"math/big"
+	"strconv"
+	"strings"
 )
 
 const (
@@ -113,25 +115,95 @@ func RaidRange(displayed uint64) uint64 {
 	return displayed - band + band*RaidBonusPercent/100
 }
 
-// Legacy exports have no openings. For v1 an opening and its public
-// attribute must agree before import, even though import restarts the job.
-func (gs GenesisState) validateWorkOpenings() error {
+func (s StructState) IsPendingBuild() bool {
+	return s&(StructStateMaterialized|StructStateDestroyed|StructStateBuilt) == StructStateMaterialized
+}
+
+// A legacy build may have no opening or usable start. The first authenticated
+// block supplies both, but cannot repair the identity or its references.
+func (gs GenesisState) validatePendingBuilds(pending []*Struct) error {
+	catalog := map[uint64]ObjectType{}
+	for _, t := range CreateStructTypeGenesis() {
+		catalog[t.Id] = t.Category
+	}
+	// Keep only the references needed by the queue, even in a large export.
+	type reference struct {
+		kind      ObjectType
+		id, owner string
+	}
+	missing := map[reference]bool{}
+	seen := map[string]bool{}
+	for _, s := range pending {
+		category, known := catalog[s.Type]
+		if !IsCanonicalObjectID(s.Id, ObjectType_struct) || seen[s.Id] || !known ||
+			!IsCanonicalObjectID(s.Owner, ObjectType_player) {
+			return ErrInvalidParameters.Wrapf("invalid pending build %q", s.Id)
+		}
+		seen[s.Id] = true
+		missing[reference{ObjectType_player, s.Owner, ""}] = true
+		// Older genesis files can omit the location entirely.
+		if s.LocationId != "" || s.LocationType != 0 {
+			if s.LocationType != category || !IsCanonicalObjectID(s.LocationId, category) {
+				return ErrInvalidParameters.Wrapf("invalid location for pending build %s", s.Id)
+			}
+			missing[reference{category, s.LocationId, s.Owner}] = true
+		}
+	}
+	for _, p := range gs.PlayerList {
+		delete(missing, reference{ObjectType_player, p.Id, ""})
+	}
+	for _, f := range gs.FleetList {
+		delete(missing, reference{ObjectType_fleet, f.Id, f.Owner})
+	}
+	for _, p := range gs.PlanetList {
+		delete(missing, reference{ObjectType_planet, p.Id, p.Owner})
+	}
+	if len(missing) != 0 {
+		return ErrInvalidParameters.Wrap("unresolved pending build owner or location")
+	}
+	return nil
+}
+
+// ValidateWorkOpenings returns the same status map used to import and queue
+// builds. An opening, when present, must agree with its public start attribute.
+func (gs GenesisState) ValidateWorkOpenings() (map[string]StructState, error) {
+	statuses := map[string]StructState{}
+	for _, a := range gs.StructAttributeList {
+		if a == nil {
+			return nil, ErrInvalidParameters.Wrap("missing struct attribute")
+		}
+		prefix, id, _ := strings.Cut(a.AttributeId, "-")
+		n, err := strconv.ParseUint(prefix, 10, 64)
+		if err == nil && StructAttributeType(n) == StructAttributeType_status {
+			statuses[id] = StructState(a.Value)
+		}
+	}
 	builds, raids := map[string]uint64{}, map[string]uint64{}
-	for _, s := range gs.StructList {
+	var pending []*Struct
+	for i := range gs.StructList {
+		s := &gs.StructList[i]
+		if statuses[s.Id].IsPendingBuild() {
+			pending = append(pending, s)
+		}
 		if s.BuildOpening == nil {
 			continue
 		}
 		if !s.BuildOpening.Valid() || s.Type == 0 || !IsCanonicalObjectID(s.Id, ObjectType_struct) || !IsCanonicalObjectID(s.Owner, ObjectType_player) {
-			return ErrInvalidParameters.Wrap("invalid build opening")
+			return nil, ErrInvalidParameters.Wrap("invalid build opening")
 		}
 		builds["2-"+s.Id] = s.BuildOpening.StartHeight
+	}
+	if len(pending) != 0 {
+		if err := gs.validatePendingBuilds(pending); err != nil {
+			return nil, err
+		}
 	}
 	for _, p := range gs.PlanetList {
 		if p.RaidOpening == nil {
 			continue
 		}
 		if !p.RaidOpening.Valid() || p.Status != PlanetStatus_active || !IsCanonicalObjectID(p.Id, ObjectType_planet) || !IsCanonicalObjectID(p.LocationListStart, ObjectType_fleet) {
-			return ErrInvalidParameters.Wrap("invalid raid opening")
+			return nil, ErrInvalidParameters.Wrap("invalid raid opening")
 		}
 		raids["10-"+p.Id] = p.RaidOpening.StartHeight
 	}
@@ -150,7 +222,7 @@ func (gs GenesisState) validateWorkOpenings() error {
 		}
 	}
 	if len(builds)+len(raids) != 0 {
-		return ErrInvalidParameters.Wrap("opening does not match start attribute")
+		return nil, ErrInvalidParameters.Wrap("opening does not match start attribute")
 	}
-	return nil
+	return statuses, nil
 }

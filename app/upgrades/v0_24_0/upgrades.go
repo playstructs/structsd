@@ -30,8 +30,8 @@ func CreateUpgradeHandler(
 		if err := ibcpolicy.MigrateCircuit(cached, keepers.CircuitKeeper); err != nil {
 			return nil, err
 		}
-		// Rebuild the legacy pricing unit and reserve at each stored clock.
-		// A provider that cannot be priced is reported and set aside.
+		// Repair agreement indexes and load before pricing at the stored
+		// checkpoint. Hold revenue if pricing or backing cannot be verified.
 		keepers.StructsKeeper.MigrateProviderReserves(cached)
 		// The catalog is persisted. Price in-flight Command builds with
 		// the same range as fresh genesis before emitting replacement jobs.

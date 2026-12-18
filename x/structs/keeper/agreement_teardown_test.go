@@ -941,14 +941,7 @@ func TestTeardown_ProviderDeleteDrainsBothPools(t *testing.T) {
 	require.Equal(t, keyBefore, f.balance(f.ownerAcc), "provider proceeds stay in the vault")
 }
 
-// TestExpiryLivenessInvariant_DetectsAnAgreementPastItsEnd covers the standing
-// check on the one thing the solvency invariant structurally cannot see.
-//
-// Solvency clamps every span to the agreement's own window, so an agreement left
-// behind past its end block reads as one that has simply been fully served, and
-// it only breaks once the pool is already visibly short — by which point the
-// draining has happened. Liveness catches the state itself, before the money
-// moves.
+// An overdue row must be visible even before a checkpoint moves any money.
 func TestExpiryLivenessInvariant_DetectsAnAgreementPastItsEnd(t *testing.T) {
 	f := setupTeardownFixture(t, 10, "0", "0")
 
@@ -965,9 +958,7 @@ func TestExpiryLivenessInvariant_DetectsAnAgreementPastItsEnd(t *testing.T) {
 	msg, broken = atHeight(agreement.EndBlock - 1)
 	require.False(t, broken, "an agreement still inside its window is not overdue: %s", msg)
 
-	// The EndBlocker expires an agreement during its end block, and the crisis
-	// module may run invariants either side of that, so the end block itself has
-	// to be slack rather than a break.
+	// A check before EndBlock must allow the scheduled expiration to run.
 	msg, broken = atHeight(agreement.EndBlock)
 	require.False(t, broken, "an agreement has its whole end block to be expired in: %s", msg)
 

@@ -119,6 +119,7 @@ def expected_state(before, header, fixture):
                  providerRecoveries=[], ibcAlphaWindows=[])
     # Each healthy legacy guild gets a disconnected depot and an empty vault.
     # The native fixture has no pre-existing conflicts in the depot namespace.
+    state['skippedFleetDepotGuilds'] = []
     state['fleetDepotList'] = [
         dict(id='12-' + guild['id'].removeprefix('0-'), substationId='',
              listings=[dict(typeId=str(i), bid='0', ask='0', maximum='0', stock='0')
@@ -185,7 +186,9 @@ def expected_state(before, header, fixture):
 
 def verify_transition(before, after, blocks, header, fixture):
     expected, challenges = expected_state(before, header, fixture)
-    new = after['app_state']['structs']
+    # Replays recorded before field 53 omit the list. They still have to
+    # match every expected depot, vault and event.
+    new = {'skippedFleetDepotGuilds': [], **after['app_state']['structs']}
     changed = sorted(k for k in new.keys() | expected.keys() if new.get(k) != expected.get(k))
     require(expected == new, f'unexpected Structs changes {changed}')
     allowed = {'/ibc.applications.transfer.v1.MsgTransfer', '/ibc.core.channel.v1.MsgRecvPacket'}
@@ -321,6 +324,7 @@ def verify_close(fixture, signer, tx, collateral, remaining):
 
 def verify_settled(document, fixture, funded, settlements):
     state = document['app_state']['structs']
+    require(state.get('skippedFleetDepotGuilds', []) == [], 'expected empty skippedFleetDepotGuilds after settlement')
     provider, = state['providerList']
     grid = {r['attributeId']: int(r['value']) for r in state['gridList']}
     retired = {r['allocationId'] for r in fixture['funded'].values()}

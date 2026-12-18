@@ -51,9 +51,11 @@ outbound allocations and its inbound allocations through exactly those three, an
 provider at all. Add a new index beside the write that populates it, and clear it under the same key
 it was written under. `GetAllX(ctx)` is a full store scan and belongs only where every row genuinely
 is the question: upgrade migrations, genesis import and export, `EventAllGenesis` (guarded to block
-1), and the registered invariants, which the crisis module runs on demand. The trap is that both
-spellings exist — `Keeper.GetAllPlayerBySubstation` iterates every player and filters, while
-`CurrentContext.GetAllPlayerBySubstation` reads the index, and only the second is on a live path.
+1), and the six Structs invariants. SDK v0.53.9 leaves the crisis registry empty. Run the checks
+directly on a stopped, migrated copy before activation with `TestV24MigratedCopyInvariants`
+(see `tests/README.md`). Watch for similar names. `Keeper.GetAllPlayerBySubstation` iterates
+every player and filters. `CurrentContext.GetAllPlayerBySubstation` reads the index and is the
+one to use on a live path.
 
 The caches are part of this rather than a convenience: `CurrentContext` deduplicates loads within an
 operation and writes once at `CommitAll`, so going around it to the store pays again for reads it
@@ -101,8 +103,8 @@ across the whole span since the last checkpoint — change the load before check
 load gets billed over the old span. Skipping it strands money rather than misplacing it: once the
 load is decremented and the agreement removed, no later checkpoint can account for the span it was
 live, and the revenue it earned sits in the collateral pool where neither `Checkpoint()` nor a
-withdrawal can reach it, both being computed from load. The solvency invariant cannot see that —
-stranded revenue leaves the pool over-funded, not short — so `TestArch_TeardownPathsCheckpointBeforeMutating`
+withdrawal can reach it, both being computed from load. Excess bank backing alone is valid, so
+`TestArch_TeardownPathsCheckpointBeforeMutating`
 is the enforcement: it finds every path that calls `beginTeardown()` and requires
 `checkpointProvider()` ahead of every payout, `AgreementLoadDecrease`, `SetStartBlock` and
 `removeAgreement`. A provider's collateral pool is keyed only by provider, so all
@@ -126,10 +128,25 @@ not fix. An allocation that is already gone is the case to know: it is nothing t
 failure, and `destroyAllocation` treats it that way on both the path where `cc.allocations` has
 never heard of it and the path where only `Destroy`'s re-read notices. `Expire()` keeps its error
 return for future paths, but no live one can strand today. `agreement-expiry-liveness` is the
-standing check — the solvency invariant cannot see this, because it clamps every span to the
-agreement's own window and so reads an overdue agreement as a fully served one. Deleting a provider
-pays the owner from both pools. Retain the recovery row and pool indexes until both pools
-are empty so a bounded payout never loses the link to the owner vault.
+standing check for overdue rows and missing expiry entries. Discard a stale bucket entry if
+its height disagrees with the agreement. Deleting a provider pays the owner from both pools.
+Retain the recovery row and pool indexes until both pools are empty so a bounded payout never
+loses the link to the owner vault. The agreements and allocations in a retirement batch share
+a cleanup budget. Resolve each permission target through an existence check so a queued grant
+on a retired object cannot authorize another write.
+
+**A zero provider load alone cannot release collateral.** Decrements saturate at zero.
+`releaseIdleReserve` runs after agreement removal and checks both zero load and an empty
+provider prefix with a bounded read. Migration repairs load and indexes from primary agreements
+before billing. A provider with `ReserveSetAside` refuses new commitments, resizes and extensions.
+Hold its revenue, including pending retries and zero-height settlement, while agreements remain.
+Keep valid consumer refunds exact. An explicitly held pool or skipped Fleet Depot can survive
+a restart. The direct invariants must still flag each unresolved condition.
+
+**Resolve staking rewards against the live depot index.** A withdrawal address can become a
+Fleet Depot after the delegation was created. Keep `app/distribution.go` and the bank restriction
+on the same `FleetDepotVaultID` lookup. Reject new depot preferences and resolve stale ones through
+the SDK default. Test positive rewards through `FinalizeBlock`, downtime and key revocation.
 
 **A brownout is a normal state, so never subtract load from capacity unguarded.** Grid load is
 allowed to exceed capacity: an allocation feeding a substation can shrink or disappear mid-block,
@@ -213,7 +230,7 @@ their own eviction, and refusing gains the player nothing, since that key could 
 undelegated the stake outright. The blocked delegation stays bonded and its infusion is destroyed
 instead. `x/structs/keeper/delegation_transfer_test.go` covers the assembly against the mock,
 `app/delegation_transfer_test.go` against real staking and distribution — including the SDK
-accounting checks that `AllInvariants` used to provide before v0.53 retired the crisis module.
+accounting checks that require explicit invocation under SDK v0.53.
 
 The reason all of this survived so long is worth its own line: **`testutil/keeper`'s
 `MockStakingKeeper` fires no hooks at all.** Every keeper test that "exercises" a staking path is

@@ -89,3 +89,34 @@ func TestFleetDepotGenesisGuards(t *testing.T) {
 		require.Error(t, g.ValidateDepots())
 	}
 }
+
+func TestSkippedFleetDepotGenesisGuards(t *testing.T) {
+	fixture := func() *types.GenesisState {
+		g := types.DefaultGenesis()
+		g.GuildList = []types.Guild{{Id: "0-1"}, {Id: "0-2"}}
+		g.FleetDepotList = []types.FleetDepot{types.NewFleetDepot("0-1")}
+		g.VaultOwnerList = []string{"12-1"}
+		g.SkippedFleetDepotGuilds = []string{"0-2"}
+		return g
+	}
+	require.NoError(t, fixture().ValidateDepots())
+	for _, bad := range []func(*types.GenesisState){
+		func(g *types.GenesisState) { g.SkippedFleetDepotGuilds = nil },
+		func(g *types.GenesisState) { g.SkippedFleetDepotGuilds = []string{"0-2", "0-2"} },
+		func(g *types.GenesisState) { g.SkippedFleetDepotGuilds = []string{"0-1"} },
+		func(g *types.GenesisState) { g.SkippedFleetDepotGuilds = []string{"0-3"} },
+		func(g *types.GenesisState) { g.SkippedFleetDepotGuilds = []string{"0-02"} },
+		func(g *types.GenesisState) { g.VaultOwnerList = append(g.VaultOwnerList, "12-2") },
+		func(g *types.GenesisState) { g.FleetDepotList, g.VaultOwnerList = nil, nil },
+		func(g *types.GenesisState) {
+			g.PermissionList = []*types.PermissionRecord{{PermissionId: "12-2@1-1", Value: 1}}
+		},
+		func(g *types.GenesisState) {
+			g.GuildRankPermissionList = []*types.GuildRankPermissionRecord{{ObjectId: "12-2", GuildId: "0-2", Rank: 1, Permissions: uint64(types.PermTokenTransfer)}}
+		},
+	} {
+		g := fixture()
+		bad(g)
+		require.Error(t, g.ValidateDepots())
+	}
+}

@@ -69,9 +69,10 @@ func TestV24ProviderPricingPreservesFundedAgreements(t *testing.T) {
 
 // An upgrade handler's error halts the chain, so a legacy provider the ledger
 // cannot reconstruct is reported and set aside instead of refusing the upgrade.
-// A short pool keeps its exact reserve; any other fault reserves the whole pool.
-func TestV24SetsAsideUnderfundedOrInconsistentLegacyProvider(t *testing.T) {
-	for _, fault := range []string{"deficit", "future", "missing index", "missing agreement", "bad load", "ledger", "missing owner"} {
+// Derived state is rebuilt from the primary rows. An underfunded pool retains
+// its original contracts and holds all remaining funds for those consumers.
+func TestV24RepairsOrSetsAsideLegacyProvider(t *testing.T) {
+	for _, fault := range []string{"deficit", "future", "missing index", "missing agreement", "high load", "low load", "ledger", "missing owner"} {
 		t.Run(fault, func(t *testing.T) {
 			b, ctx, id, ids, _ := setupFundedAgreements(t, 2)
 			k := b.StructsKeeper
@@ -89,8 +90,10 @@ func TestV24SetsAsideUnderfundedOrInconsistentLegacyProvider(t *testing.T) {
 				require.NoError(t, k.RemoveAgreementProviderIndex(ctx, id, ids[0]))
 			case "missing agreement":
 				require.NoError(t, k.SetAgreementProviderIndex(ctx, id, "11-999"))
-			case "bad load":
+			case "high load":
 				k.SetGridAttribute(ctx, keeper.GetGridAttributeIDByObjectId(types.GridAttributeType_load, id), 3)
+			case "low load":
+				k.SetGridAttribute(ctx, keeper.GetGridAttributeIDByObjectId(types.GridAttributeType_load, id), 1)
 			case "ledger":
 				p.CollateralReserve = "41.000000000000000000"
 			case "missing owner":
@@ -112,6 +115,7 @@ func TestV24SetsAsideUnderfundedOrInconsistentLegacyProvider(t *testing.T) {
 			require.True(t, found)
 			want := "42.000000000000000000"
 			if fault == "deficit" {
+				want = "41.000000000000000000"
 				require.Equal(t, "41ualpha", held.String(), "the shortfall is reported, never repaired")
 			} else {
 				require.Equal(t, "42ualpha", held.String())
@@ -120,12 +124,16 @@ func TestV24SetsAsideUnderfundedOrInconsistentLegacyProvider(t *testing.T) {
 			require.Equal(t, uint64(1), after.RateCapacity)
 			require.Equal(t, held, b.BankKeeper.GetBalance(current, pool, "ualpha"))
 			require.Equal(t, agreements, k.GetAllAgreement(current))
-			require.Equal(t, fault != "deficit", after.ReserveSetAside)
-			// Import rebuilds the provider index from the agreement rows, so the
-			// missing index cannot survive an export.
-			if fault != "deficit" && fault != "missing index" {
-				require.NoError(t, k.AuditProviderReserves(current, true), "an export of this state must import")
+			repaired := fault == "missing index" || fault == "missing agreement" || fault == "high load" || fault == "low load"
+			require.Equal(t, !repaired, after.ReserveSetAside)
+			require.Equal(t, uint64(2), k.NewCurrentContext(current).GetProvider(id).GetAgreementLoad())
+			require.ElementsMatch(t, ids, k.GetAllAgreementIdByProviderIndex(current, id))
+			message, broken := keeper.ProviderCollateralSolvencyInvariant(k)(current)
+			require.Equal(t, !repaired, broken, message)
+			if fault == "deficit" {
+				require.Contains(t, message, "deficit 1")
 			}
+			require.NoError(t, k.AuditProviderReserves(current, true), "restart preserves the exception")
 		})
 	}
 }

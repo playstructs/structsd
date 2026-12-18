@@ -193,6 +193,7 @@ func New(
 		// merge the AppConfig and other configuration in one config
 		appConfig = depinject.Configs(
 			AppConfig(),
+			app.distributionConfig(),
 			depinject.Supply(
 				// Supply the application options
 				appOpts,

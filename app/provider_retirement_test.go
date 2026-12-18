@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"encoding/binary"
 	"testing"
 	"time"
 
@@ -65,6 +66,7 @@ func TestProviderRetirementGasAndSettlement(t *testing.T) {
 	}
 	t.Logf("peak gas for %d agreements per message: %d", keeper.ProviderDeleteBatchMax, peak)
 	require.Less(t, peak, ante.DefaultFreeGasCap/2)
+	require.Empty(t, k.GetPermissionCleanupQueue(ctx), "ordinary grants fit the inline pass")
 	for i, v := range vaults {
 		require.Equal(t, int64(3*(50+i%40)-4), b.BankKeeper.GetBalance(ctx, v, "ualpha").Amount.Int64())
 	}
@@ -73,6 +75,87 @@ func TestProviderRetirementGasAndSettlement(t *testing.T) {
 	require.Equal(t, int64(contracts*4), b.BankKeeper.GetBalance(ctx, owner, "ualpha").Amount.Int64())
 	require.True(t, b.BankKeeper.GetBalance(ctx, keeper.GetProviderCollateralPoolLocation(id), "ualpha").IsZero())
 	require.True(t, b.BankKeeper.GetBalance(ctx, keeper.GetProviderEarningsPoolLocation(id), "ualpha").IsZero())
+}
+
+func TestProviderRetirementDenseGrants(t *testing.T) {
+	b, ctx, id, ids, vaults := setupFundedAgreements(t, keeper.ProviderDeleteBatchMax)
+	k := b.StructsKeeper
+	p, ok := k.GetProvider(ctx, id)
+	require.True(t, ok)
+	var objects []string
+	for _, agreementID := range ids {
+		a, found := k.GetAgreement(ctx, agreementID)
+		require.True(t, found)
+		objects = append(objects, a.Id, a.AllocationId)
+	}
+	// Each object already has its consumer's grant. Give the rest to real
+	// players, including an administrator who sorts after the inline pass.
+	const grants = 256
+	const rights = types.PermAdmin | types.PermUpdate
+	var delegate types.Player
+	for i := 1; i < grants; i++ {
+		address := make(sdk.AccAddress, 20)
+		address[0] = 0x73
+		binary.BigEndian.PutUint64(address[12:], uint64(i))
+		player := appendAppPlayer(t, k, ctx, address)
+		if player.Id > delegate.Id {
+			delegate = player
+		}
+		for _, object := range objects {
+			k.SetPermissionsByBytes(ctx, keeper.GetObjectPermissionIDBytes(object, player.Id), rights)
+		}
+	}
+	for _, object := range objects {
+		require.Len(t, k.GetPermissionsByObject(ctx, object), grants)
+	}
+	k.SetPermissionsByBytes(ctx, keeper.GetObjectPermissionIDBytes(id, delegate.Id), types.PermDelete)
+	ctx = ctx.WithBlockHeight(ctx.BlockHeight() + 2)
+	server := keeper.NewMsgServerImpl(k)
+	meter := store.NewGasMeter(ante.DefaultFreeGasCap)
+	_, err := server.ProviderDelete(ctx.WithGasMeter(meter), &types.MsgProviderDelete{Creator: delegate.Creator, ProviderId: id})
+	require.NoError(t, err)
+	t.Logf("gas to settle %d agreements with %d grants per object: %d", len(ids), grants, meter.GasConsumed())
+	require.Less(t, meter.GasConsumed(), ante.DefaultFreeGasCap)
+	_, found := k.GetProvider(ctx, id)
+	require.False(t, found)
+	require.Empty(t, k.GetPermissionsByObject(ctx, id))
+	require.Empty(t, k.GetAllAgreementIdByProviderIndex(ctx, id))
+	require.ElementsMatch(t, objects, k.GetPermissionCleanupQueue(ctx))
+	owner, err := types.VaultAddress(p.Owner)
+	require.NoError(t, err)
+	checkBalances := func() {
+		t.Helper()
+		for _, vault := range vaults {
+			// Five unserved blocks at three coins, plus the two-coin holdback.
+			require.Equal(t, int64(17), b.BankKeeper.GetBalance(ctx, vault, "ualpha").Amount.Int64())
+		}
+		require.Equal(t, int64(4*len(ids)), b.BankKeeper.GetBalance(ctx, owner, "ualpha").Amount.Int64())
+		require.True(t, b.BankKeeper.GetBalance(ctx, keeper.GetProviderCollateralPoolLocation(id), "ualpha").IsZero())
+		require.True(t, b.BankKeeper.GetBalance(ctx, keeper.GetProviderEarningsPoolLocation(id), "ualpha").IsZero())
+	}
+	checkBalances()
+	for _, object := range objects[:2] {
+		require.Equal(t, rights, k.GetPermissionsByBytes(ctx, keeper.GetObjectPermissionIDBytes(object, delegate.Id)))
+		_, err := server.PermissionGrantOnObject(ctx, &types.MsgPermissionGrantOnObject{
+			Creator: delegate.Creator, ObjectId: object, PlayerId: p.Owner, Permissions: uint64(types.PermUpdate),
+		})
+		require.Error(t, err, "a queued admin grant cannot authorize another grant")
+	}
+	_, err = server.AgreementClose(ctx, &types.MsgAgreementClose{Creator: delegate.Creator, AgreementId: ids[0]})
+	require.ErrorContains(t, err, "not found")
+	_, err = server.AllocationTransfer(ctx, &types.MsgAllocationTransfer{Creator: delegate.Creator, AllocationId: objects[1], Controller: p.Owner})
+	require.ErrorContains(t, err, "not found")
+
+	for pass := 0; len(k.GetPermissionCleanupQueue(ctx)) != 0; pass++ {
+		require.Less(t, pass, 2*len(objects))
+		ctx = ctx.WithBlockHeight(ctx.BlockHeight() + 1).WithEventManager(sdk.NewEventManager())
+		k.ProcessPermissionCleanupQueue(ctx)
+		require.LessOrEqual(t, len(ctx.EventManager().Events()), types.PermissionCleanupBudget)
+	}
+	for _, object := range objects {
+		require.Empty(t, k.GetPermissionsByObject(ctx, object))
+	}
+	checkBalances()
 }
 
 func TestProviderRetirementAndFractionSurviveLevelDBRestart(t *testing.T) {

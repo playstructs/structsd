@@ -20,8 +20,8 @@ import (
 type poolResult struct {
 	ID, Denom, Held, Required, Deficit string
 	Agreements                         int
-	// SetAside is why the upgrade would set this provider aside: reserve its
-	// whole pool and hold its revenue instead of pricing it.
+	// SetAside records an unresolved exception or load discrepancy. The
+	// migration can rebuild load, but operators should review the discrepancy.
 	SetAside string `json:",omitempty"`
 }
 
@@ -138,9 +138,7 @@ func inspect(data []byte) (report, error) {
 	return r, nil
 }
 
-// price applies the checks the upgrade applies to one provider. An idle one is
-// not validated, because the chain does not price it either. An error is what
-// would make the upgrade set the provider aside.
+// Check the original export before migration repairs any derived load.
 func price(p types.Provider, rows []types.Agreement, owners map[string]bool, grid map[string]uint64, height uint64) (math.Int, error) {
 	zero := math.ZeroInt()
 	if p.ReserveSetAside {
@@ -149,16 +147,11 @@ func price(p types.Provider, rows []types.Agreement, owners map[string]bool, gri
 	if err := (types.GenesisState{ProviderList: []types.Provider{p}}).ValidateProviderPricing(); err != nil {
 		return zero, err
 	}
-	if len(rows) > 0 || p.PendingEarnings != "" {
-		if !owners[p.Owner] {
-			return zero, fmt.Errorf("missing provider owner %s", p.Owner)
-		}
-		if err := types.ValidateProviderRate(p.Rate); err != nil {
-			return zero, err
-		}
-		if err := p.ValidatePenalties(); err != nil {
-			return zero, err
-		}
+	if err := p.ValidateTerms(); err != nil {
+		return zero, err
+	}
+	if !owners[p.Owner] {
+		return zero, fmt.Errorf("missing provider owner %s", p.Owner)
 	}
 	for _, a := range rows {
 		if !owners[a.Owner] {

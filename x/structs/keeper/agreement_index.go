@@ -41,9 +41,9 @@ func (k Keeper) RemoveAgreementProviderIndex(ctx context.Context, providerId str
 }
 
 
-func (k Keeper) hasAgreementProviderIndex(ctx context.Context, providerID, agreementID string) bool {
-	store := prefix.NewStore(runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx)), AgreementProviderKeyPrefix(providerID))
-	return store.Has([]byte(agreementID))
+func (k Keeper) hasAgreementExpiration(ctx context.Context, a types.Agreement) bool {
+	store := prefix.NewStore(runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx)), AgreementExpirationKeyPrefix(a.EndBlock))
+	return store.Has([]byte(a.Id))
 }
 
 // Close the iterator before settlement removes any rows. The remaining

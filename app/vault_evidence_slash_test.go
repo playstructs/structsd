@@ -23,6 +23,15 @@ import (
 // This exercises its ABCI delivery, the production upgrade, real slashing
 // hooks and public block events; it does not test CometBFT signature checking.
 func TestRetainedStakeSourceEvidenceSlashesOnceThroughFinalizeBlock(t *testing.T) {
+	testRetainedStakeEvidence(t, false)
+}
+
+func TestFleetDepotWithdrawalDuringEvidence(t *testing.T) {
+	testRetainedStakeEvidence(t, true)
+}
+
+func testRetainedStakeEvidence(t *testing.T, depotPreference bool) {
+	t.Helper()
 	bApp, ctx := setupJailGateApp(t)
 	start := ctx.BlockTime()
 	denom, err := bApp.StakingKeeper.BondDenom(ctx)
@@ -30,7 +39,7 @@ func TestRetainedStakeSourceEvidenceSlashesOnceThroughFinalizeBlock(t *testing.T
 	server := stakingkeeper.NewMsgServerImpl(bApp.StakingKeeper)
 	source := createRedelegationValidator(t, bApp, ctx, server, denom, "evidence-source")
 	destination := createRedelegationValidator(t, bApp, ctx, server, denom, "evidence-destination")
-	primary, _, _ := newTransferPlayer(t, bApp, ctx)
+	primary, _, owner := newTransferPlayer(t, bApp, ctx)
 	delegate(t, bApp, ctx, server, denom, primary, source, math.NewInt(2000000))
 	params, err := bApp.SlashingKeeper.GetParams(ctx)
 	require.NoError(t, err)
@@ -56,6 +65,11 @@ func TestRetainedStakeSourceEvidenceSlashesOnceThroughFinalizeBlock(t *testing.T
 	require.NoError(t, err)
 	_, err = server.Undelegate(ctx, stakingtypes.NewMsgUndelegate(primary.String(), destination.String(), sdk.NewInt64Coin(denom, 100000)))
 	require.NoError(t, err)
+	var depot sdk.AccAddress
+	if depotPreference {
+		depot = provisionRewardDepot(t, bApp, ctx, owner, primary)
+		allocateDepotTestRewards(t, bApp, ctx, destination, denom)
+	}
 	// Seed the legacy pending operations through real keepers after this
 	// fixture block's FinalizeBlock, then persist that branch before Commit.
 	bApp.SimWriteState()
@@ -77,7 +91,12 @@ func TestRetainedStakeSourceEvidenceSlashesOnceThroughFinalizeBlock(t *testing.T
 	require.Len(t, redelegation.Entries, 1)
 	require.Equal(t, int64(2), redelegation.Entries[0].CreationHeight)
 	beforeSupply := bApp.BankKeeper.GetSupply(ctx, denom).Amount
-	beforeLiquid := bApp.BankKeeper.GetAllBalances(ctx, vault)
+	wantLiquid := bApp.BankKeeper.GetAllBalances(ctx, vault)
+	if depotPreference {
+		// Measure the exact accrued reward on a discarded branch. Slashing
+		// the destination changes shares and must pay that amount first.
+		wantLiquid = wantLiquid.Add(previewDepotRewards(t, bApp, ctx, vault, destination)...)
+	}
 	beforeSource, err := bApp.StakingKeeper.GetValidator(ctx, source)
 	require.NoError(t, err)
 	beforeDestination, err := bApp.StakingKeeper.GetValidator(ctx, destination)
@@ -98,7 +117,10 @@ func TestRetainedStakeSourceEvidenceSlashesOnceThroughFinalizeBlock(t *testing.T
 	// The pending 100,000 and active 50,000 split the one 150,000 penalty.
 	wantBurn := wantTotal
 	require.True(t, beforeSupply.Sub(bApp.BankKeeper.GetSupply(ctx, denom).Amount).Equal(wantBurn))
-	require.Equal(t, beforeLiquid, bApp.BankKeeper.GetAllBalances(ctx, vault))
+	require.Equal(t, wantLiquid, bApp.BankKeeper.GetAllBalances(ctx, vault))
+	if depotPreference {
+		requireDepotBalance(t, bApp, ctx, depot)
+	}
 	afterSource, err := bApp.StakingKeeper.GetValidator(ctx, source)
 	require.NoError(t, err)
 	require.True(t, afterSource.IsJailed())

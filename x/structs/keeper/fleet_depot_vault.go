@@ -70,18 +70,29 @@ func depotTransferContext(ctx context.Context, from, to sdk.AccAddress, coins sd
 	return sdk.UnwrapSDKContext(ctx).WithValue(depotPermitKey{}, depotPermit{from, to, coins})
 }
 
+// FleetDepotVaultID classifies a restricted address in one indexed read.
+// Distribution and bank must agree even if a malformed association would
+// fail the derivation check in GetVaultOwner. This grants no authority.
+func (k Keeper) FleetDepotVaultID(ctx context.Context, address sdk.AccAddress) (string, error) {
+	raw, err := k.storeService.OpenKVStore(ctx).Get(append([]byte(types.VaultOwnerKey), address...))
+	if err != nil || !types.IsDepot(string(raw)) {
+		return "", err
+	}
+	return string(raw), nil
+}
+
 // Check the final recipient as well as the source, including raw bank sends,
 // multisends and IBC receive. The permit lives only on this keeper call.
 func (k Keeper) FleetDepotSendRestriction(ctx context.Context, from, to sdk.AccAddress, coins sdk.Coins) (sdk.AccAddress, error) {
 	for _, a := range []sdk.AccAddress{from, to} {
-		raw, err := k.storeService.OpenKVStore(ctx).Get(append([]byte(types.VaultOwnerKey), a...))
+		id, err := k.FleetDepotVaultID(ctx, a)
 		if err != nil {
 			return nil, err
 		}
-		if !types.IsDepot(string(raw)) {
+		if id == "" {
 			continue
 		}
-		addr, err := types.VaultAddress(string(raw))
+		addr, err := types.VaultAddress(id)
 		permit, ok := ctx.Value(depotPermitKey{}).(depotPermit)
 		if err != nil || !addr.Equals(a) || !ok || !from.Equals(permit.from) || !to.Equals(permit.to) || !coins.Equal(permit.coins) {
 			return nil, depotError("restricted_vault")

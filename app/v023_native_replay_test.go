@@ -114,6 +114,29 @@ func TestV24NativeRestartInvariants(t *testing.T) {
 	requireNativeAccounting(t, instance, ctx, "v0.24.0")
 }
 
+// Operators can check a stopped, migrated copy without running the local
+// rehearsal or opening the source database. Only the application DB is needed.
+func TestV24MigratedCopyInvariants(t *testing.T) {
+	root := os.Getenv("STRUCTS_V024_MIGRATED_HOME")
+	if root == "" {
+		t.Skip("set STRUCTS_V024_MIGRATED_HOME to an isolated, stopped v0.24.0 node home")
+	}
+	chain := os.Getenv("STRUCTS_V024_CHAIN_ID")
+	require.NotEmpty(t, chain, "set STRUCTS_V024_CHAIN_ID to the original chain ID")
+	home := t.TempDir()
+	require.NoError(t, os.CopyFS(filepath.Join(home, "data", "application.db"),
+		os.DirFS(filepath.Join(root, "data", "application.db"))))
+	instance := openReplayCopy(t, home, chain)
+	t.Cleanup(func() { require.NoError(t, instance.Close()) })
+	height := instance.LastBlockHeight()
+	ctx := instance.NewUncachedContext(false, cmtproto.Header{ChainID: chain, Height: height})
+	done, err := instance.UpgradeKeeper.GetDoneHeight(ctx, "v0.24.0")
+	require.NoError(t, err)
+	require.Positive(t, done, "the source has not applied v0.24.0")
+	require.LessOrEqual(t, done, height)
+	requireNativeAccounting(t, instance, ctx, "v0.24.0")
+}
+
 func requireNativeAccounting(t *testing.T, instance *app.App, ctx sdk.Context, version string) {
 	t.Helper()
 	// These two invariants tolerate absent initialization on legacy chains.
@@ -149,7 +172,9 @@ func requireNativeAccounting(t *testing.T, instance *app.App, ctx sdk.Context, v
 			}
 		}
 		message, broken := route.Invar(ctx)
-		require.Falsef(t, broken, "%s at height %d: %s", route.Route, ctx.BlockHeight(), message)
+		if broken {
+			t.Errorf("%s at height %d: %s", route.Route, ctx.BlockHeight(), message)
+		}
 		checked = append(checked, route.Route)
 	}
 	expected := []string{"reactor-diversity-consistency", "provider-collateral-solvency", "agreement-expiry-liveness", "vault-ownership-consistency"}

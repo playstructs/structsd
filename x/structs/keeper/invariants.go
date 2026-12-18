@@ -9,7 +9,8 @@ import (
 	"structs/x/structs/types"
 )
 
-// RegisterInvariants registers the module's invariants with the crisis module.
+// RegisterInvariants installs the checks in an explicit registry. SDK v0.53
+// leaves the production crisis registry empty. See the native replay tests.
 func RegisterInvariants(ir sdk.InvariantRegistry, k Keeper) {
 	ir.RegisterRoute(types.ModuleName, "fleet-depot-consistency", func(ctx sdk.Context) (string, bool) {
 		if err := k.AuditFleetDepots(ctx); err != nil {
@@ -73,24 +74,14 @@ func ProviderCollateralSolvencyInvariant(k Keeper) sdk.Invariant {
 	}
 }
 
-// AgreementExpiryLivenessInvariant asserts that no agreement outlives its own
-// end block.
+// AgreementExpiryLivenessInvariant checks for missing appointments as well as
+// agreements that already outlived their end block.
 //
-// An agreement is expired by AgreementExpirations from the EndBlocker, which
-// reads the expiration index at exactly the current height. There is no range
-// scan and no retry, so an agreement that is not torn down on the one block it
-// comes up is never revisited: it keeps its capacity in the provider's load, and
-// Checkpoint goes on billing that capacity against the shared collateral pool
-// every block, funding the overcharge out of other consumers' collateral.
+// EndBlock checks only the current height's expiration bucket. Verify the
+// appointment while there is still time to repair it, even on a fully backed
+// provider. An overdue row keeps capacity in the checkpoint load.
 //
-// The solvency invariant cannot stand in for this. It clamps every span to the
-// agreement's own window, so an overdue agreement reads as one that has simply
-// been fully served, and it only breaks on a shortfall — by the time the pool is
-// visibly short, the draining has already happened.
-//
-// The comparison is strictly less-than so that an agreement ending on the
-// current height has the whole block to be expired in, whatever order the crisis
-// module and this module's EndBlocker run in.
+// An agreement ending at the current height has the whole block to expire.
 func AgreementExpiryLivenessInvariant(k Keeper) sdk.Invariant {
 	return func(ctx sdk.Context) (string, bool) {
 		var broken bool
@@ -100,6 +91,10 @@ func AgreementExpiryLivenessInvariant(k Keeper) sdk.Invariant {
 
 		for _, agreement := range k.GetAllAgreement(ctx) {
 			if agreement.EndBlock >= currentBlock {
+				if !k.hasAgreementExpiration(ctx, agreement) {
+					broken = true
+					fmt.Fprintf(&msg, "\tagreement %s missing expiration at block %d\n", agreement.Id, agreement.EndBlock)
+				}
 				continue
 			}
 
@@ -111,6 +106,6 @@ func AgreementExpiryLivenessInvariant(k Keeper) sdk.Invariant {
 		}
 
 		return sdk.FormatInvariant(types.ModuleName, "agreement-expiry-liveness",
-			fmt.Sprintf("agreements found past their end block\n%s", msg.String())), broken
+			msg.String()), broken
 	}
 }

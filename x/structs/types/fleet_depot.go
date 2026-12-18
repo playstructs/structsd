@@ -13,6 +13,7 @@ const (
 	FleetDepotProofVersion    = "structs/fleet-depot-sell/v1"
 	FleetDepotPrefix          = "FleetDepot/value/"
 	FleetDepotStationPrefix   = "FleetDepot/station/"
+	FleetDepotSkippedPrefix   = "FleetDepot/skipped/"
 	FleetDepotReferencePrefix = "FleetDepot/reference/"
 	FleetDepotWindow          = 3600
 	FleetDepotDefenseLimit    = 64
@@ -92,6 +93,9 @@ func (d FleetDepot) Validate() error {
 func (gs GenesisState) ValidateDepots() error {
 	guilds := map[string]bool{}
 	for _, g := range gs.GuildList {
+		if guilds[g.Id] {
+			return fmt.Errorf("duplicate guild %s", g.Id)
+		}
 		guilds[g.Id] = true
 	}
 	stations := map[string]bool{"": true}
@@ -109,11 +113,19 @@ func (gs GenesisState) ValidateDepots() error {
 		}
 		seen[d.Id] = true
 	}
-	if len(seen) != 0 && len(seen) != len(guilds) {
+	// An upgrade can leave a guild without a depot. Count only explicit
+	// exceptions. Keep them out of seen so they cannot own a vault or grants.
+	skipped := make(map[string]bool, len(gs.SkippedFleetDepotGuilds))
+	for _, guild := range gs.SkippedFleetDepotGuilds {
+		if !IsCanonicalObjectID(guild, ObjectType_guild) || !guilds[guild] || skipped[guild] || seen[DepotID(guild)] {
+			return fmt.Errorf("invalid skipped fleet depot guild %s", guild)
+		}
+		skipped[guild] = true
+	}
+	if covered := len(seen) + len(skipped); covered != 0 && covered != len(guilds) {
 		return fmt.Errorf("incomplete fleet depot export")
 	}
-	// A legacy genesis has neither depot records nor depot vaults. Never
-	// silently backfill a partially exported market.
+	// A legacy genesis has no depots, skipped guilds or depot vaults.
 	associations := make(map[string]bool)
 	for _, id := range gs.VaultOwnerList {
 		if IsDepot(id) {

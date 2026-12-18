@@ -19,6 +19,13 @@ func (k Keeper) AuditFleetDepots(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// A restart can preserve an unresolved migration exception. Keep it
+	// visible to operators until the depot and its vault have been repaired.
+	skipped := k.skippedDepotStore(ctx).Iterator(nil, nil)
+	defer skipped.Close()
+	if skipped.Valid() {
+		return fmt.Errorf("guild %s: fleet depot skipped at migration", skipped.Key())
+	}
 	vaults := map[string]bool{}
 	for _, id := range owners {
 		if types.IsDepot(id) {

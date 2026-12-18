@@ -35,6 +35,15 @@ func (p Provider) ValidateIncrement(capacity uint64) error {
 	return nil
 }
 
+// ValidateTerms checks the parts of the contract used by settlement. A legacy
+// provider can remain in custody across a restart even if it cannot be priced.
+func (p Provider) ValidateTerms() error {
+	if err := ValidateProviderRate(p.Rate); err != nil {
+		return err
+	}
+	return p.ValidatePenalties()
+}
+
 // Divide only physical capacity. A partial increment cannot be bought even
 // when multiplying it by the duration would produce a whole coin amount.
 func (p Provider) rateBlocks(capacity, blocks uint64) math.Int {
@@ -90,13 +99,21 @@ func (gs GenesisState) ValidateProviderPricing() error {
 		if !ok {
 			return NewObjectNotFoundError("provider", a.ProviderId)
 		}
-		if a.EndBlock <= a.StartBlock || a.EndBlock > stdmath.MaxInt64 {
+		if a.EndBlock <= a.StartBlock || (a.EndBlock > stdmath.MaxInt64 && !p.ReserveSetAside) {
 			return fmt.Errorf("agreement %s invalid service window", a.Id)
 		}
 		if stdmath.MaxUint64-load[p.Id] < a.Capacity {
 			return fmt.Errorf("provider %s load overflow", p.Id)
 		}
 		load[p.Id] += a.Capacity
+		// Set-aside rows cannot accept new business. Preserve their original
+		// terms for repair, while still requiring well-formed links and load.
+		if p.ReserveSetAside {
+			if err := p.ValidateIncrement(a.Capacity); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := p.ValidatePenalties(); err != nil {
 			return err
 		}

@@ -60,7 +60,7 @@ func AddReserve(a, b sdkmath.LegacyDec) (sdkmath.LegacyDec, error) {
 
 func (p Provider) ValidatePenalties() error {
 	if p.ProviderCancellationPenalty.IsNil() || p.ConsumerCancellationPenalty.IsNil() {
-		return fmt.Errorf("provider %s missing penalty", p.Id)
+		return NewParameterValidationError("cancellationPenalty", 0, "missing_penalty").WithProvider(p.Id)
 	}
 	if err := p.SetProviderCancellationPenalty(p.ProviderCancellationPenalty); err != nil {
 		return err
@@ -72,6 +72,7 @@ func (p Provider) ValidatePenalties() error {
 // service after it is still protected in full. Round only the aggregate up.
 func (p Provider) ReserveAtCheckpoint(agreements []Agreement, checkpoint, height uint64) (sdkmath.LegacyDec, uint64, error) {
 	var load uint64
+	nextExpiry := uint64(math.MaxUint64)
 	total := sdkmath.LegacyZeroDec()
 	if checkpoint > height {
 		return total, 0, fmt.Errorf("provider %s checkpoint after current height", p.Id)
@@ -91,12 +92,19 @@ func (p Provider) ReserveAtCheckpoint(agreements []Agreement, checkpoint, height
 			return total, 0, fmt.Errorf("provider %s load overflow", p.Id)
 		}
 		load += a.Capacity
+		nextExpiry = min(nextExpiry, a.EndBlock)
 		var value sdkmath.LegacyDec
 		if a.StartBlock > checkpoint {
 			// Before v0.21.0 an agreement started the block after the checkpoint
 			// that opened it, and v0.21.0 left that start in place. The next
 			// checkpoint releases those blocks at full load, so protect them too.
-			early := sdkmath.LegacyNewDecFromInt(p.ServiceCost(a.Capacity, a.StartBlock-checkpoint))
+			// The full agreement can fit even when the larger span the
+			// provider would bill does not. Check before any multiplication.
+			gross, err := p.Quote(a.Capacity, a.EndBlock-checkpoint)
+			if err != nil {
+				return total, 0, err
+			}
+			early := sdkmath.LegacyNewDecFromInt(gross.Amount.Sub(full.Amount))
 			value = sdkmath.LegacyNewDecFromInt(full.Amount).Add(early.Sub(early.Mul(p.ProviderCancellationPenalty)))
 		} else {
 			served := p.ServiceCost(a.Capacity, checkpoint-a.StartBlock)
@@ -105,6 +113,13 @@ func (p Provider) ReserveAtCheckpoint(agreements []Agreement, checkpoint, height
 		}
 		total, err = AddReserve(total, value)
 		if err != nil {
+			return total, 0, err
+		}
+	}
+	// Checkpoint bills the full aggregate before applying any penalty.
+	// A large holdback can make the reserve fit even when that gross does not.
+	if load != 0 {
+		if _, err := p.Quote(load, nextExpiry-checkpoint); err != nil {
 			return total, 0, err
 		}
 	}

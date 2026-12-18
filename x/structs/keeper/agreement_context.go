@@ -162,8 +162,15 @@ func (cc *CurrentContext) AgreementExpirations() {
 	// list with its provider load still counted, and there is no retry.
 	agreements := cc.k.GetAllAgreementIdByExpirationIndex(cc.ctx, currentBlock)
 	for _, agreementId := range agreements {
-		cc.k.logger.Info("Expired Agreement", "agreementId", agreementId)
 		agreement := cc.GetAgreement(agreementId)
+		// A legacy bucket can retain a superseded window. Only the
+		// agreement's own end height can authorize settlement.
+		if (!agreement.AgreementLoaded && !agreement.LoadAgreement()) || agreement.GetEndBlock() != currentBlock {
+			cc.k.RemoveAgreementExpirationIndex(cc.ctx, currentBlock, agreementId)
+			cc.k.logger.Error("removed stale agreement expiration", "agreementId", agreementId, "height", currentBlock)
+			continue
+		}
+		cc.k.logger.Info("Expired Agreement", "agreementId", agreementId)
 		if err := agreement.Expire(); err != nil {
 			cc.k.logger.Error("Expired Agreement could not be settled", "agreementId", agreementId, "error", err)
 		}

@@ -26,6 +26,10 @@ func (k Keeper) depotStore(ctx context.Context, station string) prefix.Store {
 	return prefix.NewStore(runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx)), []byte(key))
 }
 
+func (k Keeper) skippedDepotStore(ctx context.Context) prefix.Store {
+	return prefix.NewStore(runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx)), []byte(types.FleetDepotSkippedPrefix))
+}
+
 type FleetDepotCache struct {
 	cc           *CurrentContext
 	guild        *GuildCache
@@ -152,9 +156,27 @@ func (cc *CurrentContext) createDepot(row types.FleetDepot, publish bool) error 
 	return nil
 }
 
+func (k Keeper) ImportFleetDepots(ctx context.Context, gs types.GenesisState) error {
+	return k.initFleetDepots(ctx, gs.GuildList, gs.FleetDepotList, gs.SkippedFleetDepotGuilds, false)
+}
+
 func (k Keeper) InitFleetDepots(ctx context.Context, guilds []types.Guild, rows []types.FleetDepot, publish bool) error {
+	if err := k.initFleetDepots(ctx, guilds, rows, nil, publish); err != nil {
+		return err
+	}
+	// An explicit repair clears the exception only after provisioning succeeds.
+	store := k.skippedDepotStore(ctx)
+	for _, g := range guilds {
+		if store.Has([]byte(g.Id)) {
+			store.Delete([]byte(g.Id))
+		}
+	}
+	return nil
+}
+
+func (k Keeper) initFleetDepots(ctx context.Context, guilds []types.Guild, rows []types.FleetDepot, skippedGuilds []string, publish bool) error {
 	byID := map[string]types.FleetDepot{}
-	if len(rows) != 0 && len(rows) != len(guilds) {
+	if covered := len(rows) + len(skippedGuilds); covered != 0 && covered != len(guilds) {
 		return depotError("incomplete_export")
 	}
 	for _, r := range rows {
@@ -163,16 +185,24 @@ func (k Keeper) InitFleetDepots(ctx context.Context, guilds []types.Guild, rows 
 		}
 		byID[r.Id] = r
 	}
-	ids := make([]string, 0, len(guilds))
+	// Restore only the exceptions checked by ValidateDepots. Do not retry
+	// provisioning on restart, even if the conflicting account has changed.
+	skipped := make(map[string]bool, len(skippedGuilds))
+	for _, id := range skippedGuilds {
+		skipped[id] = true
+	}
+	ids := make([]string, 0, len(guilds)-len(skippedGuilds))
 	for _, g := range guilds {
-		ids = append(ids, g.Id)
+		if !skipped[g.Id] {
+			ids = append(ids, g.Id)
+		}
 	}
 	slices.Sort(ids)
 	cc := k.NewCurrentContext(ctx)
 	for _, g := range ids {
 		row, ok := byID[types.DepotID(g)]
 		if !ok {
-			if len(rows) != 0 {
+			if len(rows) != 0 || len(skippedGuilds) != 0 {
 				return depotError("missing_depot")
 			}
 			row = types.NewFleetDepot(g)
@@ -181,7 +211,16 @@ func (k Keeper) InitFleetDepots(ctx context.Context, guilds []types.Guild, rows 
 			return fmt.Errorf("guild %s: %w", g, err)
 		}
 	}
-	return cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return err
+	}
+	if len(skippedGuilds) != 0 {
+		store := k.skippedDepotStore(ctx)
+		for _, id := range skippedGuilds {
+			store.Set([]byte(id), []byte{1})
+		}
+	}
+	return nil
 }
 
 func (k Keeper) GetAllFleetDepots(ctx context.Context) (out []types.FleetDepot) {
@@ -196,6 +235,37 @@ func (k Keeper) GetAllFleetDepots(ctx context.Context) (out []types.FleetDepot) 
 		out = append(out, d)
 	}
 	return
+}
+
+func (k Keeper) GetSkippedFleetDepotGuilds(ctx context.Context) (guilds []string) {
+	it := k.skippedDepotStore(ctx).Iterator(nil, nil)
+	defer it.Close()
+	for ; it.Valid(); it.Next() {
+		guilds = append(guilds, string(it.Key()))
+	}
+	return guilds
+}
+
+func (k Keeper) recordSkippedFleetDepot(ctx context.Context, guild string) {
+	id := types.DepotID(guild)
+	address, err := types.VaultAddress(id)
+	if err != nil || k.depotStore(ctx, "").Has([]byte(id)) {
+		return
+	}
+	k.skippedDepotStore(ctx).Set([]byte(guild), []byte{1})
+
+	// A reverse entry for a different derived address is already rejected by
+	// GetVaultOwner and would otherwise make export impossible. Clear only that
+	// stray key. Leave the real vault, the conflicting account and its funds alone.
+	store := runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx))
+	key := append([]byte(types.VaultOwnerKey), address...)
+	if raw := store.Get(key); raw != nil {
+		owner := string(raw)
+		if expected, err := types.VaultAddress(owner); err == nil && !expected.Equals(address) {
+			k.Logger().Error("cleared mismatched vault index at skipped fleet depot", "guildId", guild, "ownerId", owner)
+			store.Delete(key)
+		}
+	}
 }
 
 // Full scans are restricted to the coordinated migration. A Struct grant never
@@ -242,6 +312,7 @@ func (k Keeper) MigrateFleetDepots(ctx context.Context) {
 		branch, write := sdk.UnwrapSDKContext(ctx).CacheContext()
 		if err := k.InitFleetDepots(branch, []types.Guild{g}, nil, true); err != nil {
 			logger.Error("guild left without a fleet depot", "guildId", g.Id, "error", err)
+			k.recordSkippedFleetDepot(ctx, g.Id)
 			continue
 		}
 		write()

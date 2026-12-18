@@ -208,6 +208,28 @@ one. Confirm the same height commits and subsequent blocks advance. Stop
 and investigate repeated failures or conflicting signatures. Preserve the
 validator's signing state and consensus WAL.
 
+## Checking a migrated v0.24.0 copy
+
+Before activation, use a stopped, isolated copy of the candidate chain after
+it has applied the native v0.24.0 upgrade. Supply the original chain ID and
+the home containing `data/application.db` (GoLevelDB). Allow temporary disk
+space for another copy of that database. The test copies only application
+state, opens the temporary copy and verifies the recorded upgrade height.
+It needs no validator keys or running node.
+
+```sh
+STRUCTS_V024_MIGRATED_HOME=/path/to/stopped-copy \
+STRUCTS_V024_CHAIN_ID=your-chain-id \
+go test -mod=readonly -count=1 -v ./app -run '^TestV24MigratedCopyInvariants$'
+```
+
+Require a `PASS` for the test and a `height ... checked` log naming all six
+Structs invariants, staking and distribution. An unset home skips this test.
+Investigate failures on the same snapshot before activation. In particular,
+both export modes can preserve an unresolved provider or skipped guild.
+The direct checks report these exceptions. SDK v0.53.9 leaves the shipped
+crisis registry empty.
+
 ## Focused v0.22.0 to v0.23.0 upgrade rehearsal
 
 `run_v023_upgrade_rehearsal.py` creates its own private single-validator chain,

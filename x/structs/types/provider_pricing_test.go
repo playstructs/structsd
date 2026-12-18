@@ -103,6 +103,14 @@ func TestProviderImportArithmetic(t *testing.T) {
 	p.Rate.Amount = sdkmath.NewIntFromBigInt(new(big.Int).Lsh(big.NewInt(1), 254))
 	_, _, err := p.ReserveAtCheckpoint([]types.Agreement{a, a}, 1, 1)
 	require.ErrorContains(t, err, "overflow")
+	// The agreement fits, but a legacy checkpoint covers one extra block.
+	p.Rate.Amount = sdkmath.NewIntFromBigInt(new(big.Int).Lsh(big.NewInt(1), 255))
+	a.EndBlock = 2
+	_, _, err = p.ReserveAtCheckpoint([]types.Agreement{a}, 0, 1)
+	require.ErrorContains(t, err, "collateral_overflow")
+	p.Rate.Amount = sdkmath.NewIntFromBigInt(new(big.Int).Lsh(big.NewInt(1), 254))
+	_, _, err = p.ReserveAtCheckpoint([]types.Agreement{a, a}, 0, 1)
+	require.ErrorContains(t, err, "collateral_overflow")
 	maximum := sdkmath.NewIntFromBigInt(new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 256), big.NewInt(1)))
 	limit := sdkmath.LegacyNewDecFromInt(maximum)
 	p.CollateralReserve = limit.String()

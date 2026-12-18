@@ -35,7 +35,7 @@ func (gs GenesisState) Validate() error {
 		return err
 	}
 
-	if err := gs.validateWorkOpenings(); err != nil { return err }
+	if _, err := gs.ValidateWorkOpenings(); err != nil { return err }
 	for _, planet := range gs.PlanetList {
 		if planet.Sector != 0 && !IsPlanetSector(planet.Sector) {
 			return NewParameterValidationError("planet.sector", planet.Sector, "invalid_sector")
@@ -168,7 +168,7 @@ func (gs GenesisState) Validate() error {
 		return err
 	}
 	for _, provider := range gs.ProviderList {
-		if err := ValidateProviderRate(provider.Rate); err != nil {
+		if err := ValidateProviderRate(provider.Rate); err != nil && !provider.ReserveSetAside {
 			return err
 		}
 		if provider.DurationMinimum == 0 {

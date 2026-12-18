@@ -162,7 +162,11 @@ func (cache *ProviderCache) reserveDeposit(amount math.Int) error {
 // releases. The last fraction clears on final settlement, without treating
 // donations as revenue. Keep the path constant-time even in the EndBlocker.
 func (cache *ProviderCache) releaseRevenue(value math.LegacyDec, agreementID string) {
-    reserve, _, err := cache.GetProvider().Accounting()
+    // A legacy reserve is the whole pool. Only exact consumer payments may
+    // reduce it until the last agreement has been removed.
+    p := cache.GetProvider()
+    if p.ReserveSetAside { return }
+    reserve, _, err := p.Accounting()
     if err != nil || value.IsNegative() || reserve.LT(value) {
         cache.CC.k.logger.Error("Invalid provider reserve", "providerId", cache.ID(), "agreementId", agreementID)
         return
@@ -180,7 +184,9 @@ func (cache *ProviderCache) releaseRevenue(value math.LegacyDec, agreementID str
 // subordinate. A shortfall is reported rather than returned because block-hook
 // settlement must continue.
 func (cache *ProviderCache) SweepRevenue(destination sdk.AccAddress, amount math.Int, agreementId string) {
-    reserve, pending, err := cache.GetProvider().Accounting()
+    p := cache.GetProvider()
+    if p.ReserveSetAside { return }
+    reserve, pending, err := p.Accounting()
     if err != nil {
         cache.CC.k.logger.Error("Invalid provider ledger", "providerId", cache.ID(), "error", err)
         return
@@ -190,7 +196,7 @@ func (cache *ProviderCache) SweepRevenue(destination sdk.AccAddress, amount math
         return
     }
 
-    denom := cache.GetRate().Denom
+    denom := p.Rate.Denom
     available := cache.CC.k.bankKeeper.SpendableCoin(cache.CC.ctx, cache.GetCollateralPoolLocation(), denom).Amount
     available = available.Sub(reserve.Ceil().TruncateInt())
     if available.IsNegative() {
@@ -253,7 +259,7 @@ func (cache *ProviderCache) AgreementVerify(capacity uint64, duration uint64) (e
     // Rows created before rate validation must be refused before collateral
     // arithmetic constructs an invalid SDK coin. Keep deletion available so
     // the owner can retire the offering and recover any prefunded pools.
-    if err := types.ValidateProviderRate(cache.GetRate()); err != nil {
+    if err := cache.GetProvider().ValidateTerms(); err != nil {
         return err
     }
     if err := cache.AgreementCapacityVerify(capacity); err != nil {
@@ -274,13 +280,24 @@ func (cache *ProviderCache) AgreementVerify(capacity uint64, duration uint64) (e
 
 }
 
+// Both published ranges gate new obligations. Keep an unresolved ledger
+// closed to deposits and resizes while existing consumers settle.
+func (cache *ProviderCache) checkAgreementChange() error {
+    p := cache.GetProvider()
+    if p.Closing {
+        return types.NewProviderAccessError(cache.ID(), "provider_closing")
+    }
+    if p.ReserveSetAside {
+        return types.NewProviderAccessError(cache.ID(), "reserve_set_aside")
+    }
+    return nil
+}
+
 // AgreementCapacityVerify holds the published capacity range. Opening an
 // agreement and later changing its capacity share this so a modification cannot
 // land outside the terms the provider advertised.
 func (cache *ProviderCache) AgreementCapacityVerify(capacity uint64) error {
-    if cache.GetProvider().Closing {
-        return types.NewProviderAccessError(cache.ID(), "provider_closing")
-    }
+    if err := cache.checkAgreementChange(); err != nil { return err }
     if cache.GetCapacityMinimum() > capacity {
         return types.NewParameterValidationError("capacity", capacity, "below_minimum").WithRange(cache.GetCapacityMinimum(), cache.GetCapacityMaximum())
     }
@@ -291,9 +308,7 @@ func (cache *ProviderCache) AgreementCapacityVerify(capacity uint64) error {
 }
 
 func (cache *ProviderCache) AgreementDurationVerify(duration uint64) error {
-    if cache.GetProvider().Closing {
-        return types.NewProviderAccessError(cache.ID(), "provider_closing")
-    }
+    if err := cache.checkAgreementChange(); err != nil { return err }
     if cache.GetDurationMinimum() > duration {
         return types.NewParameterValidationError("duration", duration, "below_minimum").WithRange(cache.GetDurationMinimum(), cache.GetDurationMaximum())
     }
@@ -436,11 +451,21 @@ func (cache *ProviderCache) DeleteBatch(limit uint32) error {
         cache.Changed = true
         return nil
     }
-    if cache.GetAgreementLoad() != 0 || cache.GetProvider().CollateralReserve != "" {
+    // The batch exhausted the provider index. A provider already idle at
+    // migration has no teardown to release its set-aside balance. Pay it
+    // directly with the other pool holdings, even if the old rate is unusable.
+    p := cache.GetProvider()
+    if cache.GetAgreementLoad() != 0 || (p.CollateralReserve != "" && !p.ReserveSetAside) {
         return types.NewProviderAccessError(cache.ID(), "unsettled_collateral")
     }
+    if p.ReserveSetAside {
+        if _, _, err := p.Accounting(); err != nil { return err }
+    }
 
-    recovery := types.ProviderRecovery{ProviderId: cache.ID(), OwnerId: cache.GetOwnerId(), RateDenom: cache.GetRate().Denom}
+    recovery := types.ProviderRecovery{ProviderId: cache.ID(), OwnerId: p.Owner, RateDenom: p.Rate.Denom}
+    if sdk.ValidateDenom(recovery.RateDenom) != nil {
+        recovery.RateDenom = ""
+    }
     incomplete, err := cache.CC.drainProviderPools(recovery, "delete")
     if err != nil {
         return err
@@ -474,28 +499,43 @@ func (cache *ProviderCache) AgreementLoadIncrease(amount uint64) {
     cache.CC.SetGridAttributeIncrement(cache.AgreementLoadAttributeId, amount)
 }
 
-// With no load left there is no consumer for the reserve to protect, so any
-// remainder is the provider's: a rounding fraction, a release refused earlier,
-// or an excess reserved at the upgrade. Releasing it keeps deletion reachable.
 func (cache *ProviderCache) AgreementLoadDecrease(amount uint64) {
     cache.CC.SetGridAttributeDecrement(cache.AgreementLoadAttributeId, amount)
-    if cache.GetAgreementLoad() != 0 {
+}
+
+// A decrement saturates at zero and can be a resize. Only release a residual
+// reserve after removing the agreement from the index, or on idle deletion.
+func (cache *ProviderCache) releaseIdleReserve() {
+    p := cache.GetProvider()
+    if (!p.ReserveSetAside && p.CollateralReserve == "") || cache.GetAgreementLoad() != 0 {
         return
     }
-    reserve, _, err := cache.GetProvider().Accounting()
+    // A zero-length batch checks the first key without walking the prefix.
+    if _, more := cache.CC.k.agreementBatch(cache.CC.ctx, cache.ID(), 0); more {
+        return
+    }
+    reserve, pending, err := p.Accounting()
     if err != nil {
         return
     }
-    if reserve.IsPositive() {
-        if reserve.GTE(math.LegacyOneDec()) && !cache.GetProvider().ReserveSetAside {
-            cache.CC.k.logger.Error("Provider reserve left after its last agreement", "providerId", cache.ID(), "reserve", reserve.String())
-        }
-        cache.releaseRevenue(reserve, "")
+    if p.ValidateTerms() != nil {
+        // Expiry must still remove the agreement. Keep the invalid offering
+        // set aside until its owner deletes it without using its terms.
+        return
     }
-    // With nothing reserved the ledger is exact again.
-    if cache.GetProvider().ReserveSetAside && cache.GetProvider().CollateralReserve == "" {
+    if p.ReserveSetAside {
+        if _, err := cache.CC.GetExistingAssetOwner(p.Owner); err != nil {
+            return
+        }
         cache.Provider.ReserveSetAside = false
         cache.LedgerChanged = true
+        // A future or otherwise unusable legacy clock no longer applies.
+        cache.ResetCheckpointBlock()
+    } else if reserve.GTE(math.LegacyOneDec()) {
+        cache.CC.k.logger.Error("Provider reserve left after its last agreement", "providerId", cache.ID(), "reserve", reserve.String())
+    }
+    if reserve.IsPositive() || pending.IsPositive() {
+        cache.releaseRevenue(reserve, "")
     }
 }
 
@@ -551,23 +591,29 @@ func (cache *ProviderCache) SetDurationMinimum(minimum uint64) (error){
 // It cannot currently fail: SweepRevenue clamps and reports shortfalls, then
 // the checkpoint advances. The error return is retained for caller stability.
 func (cache *ProviderCache) Checkpoint() (error) {
+    // Do not price unverified aggregate load, even to retry pending earnings.
+    p := cache.GetProvider()
+    if p.ReserveSetAside { return nil }
 
     // First handle the balances available via checkpoint
     uctx := sdk.UnwrapSDKContext(cache.CC.ctx)
     currentBlock := uint64(uctx.BlockHeight())
 
     checkpointBlock := cache.GetCheckpointBlock()
-    if checkpointBlock >= currentBlock {
-        if cache.GetProvider().PendingEarnings != "" {
+    if checkpointBlock >= currentBlock || cache.GetAgreementLoad() == 0 {
+        if p.PendingEarnings != "" {
             cache.SweepRevenue(cache.GetEarningsPoolLocation(), math.ZeroInt(), "")
+        }
+        if checkpointBlock < currentBlock {
+            cache.SetCheckpointBlock(currentBlock)
         }
         return nil
     }
     blockDifference := currentBlock - checkpointBlock
 
-    gross := cache.GetProvider().ServiceCost(cache.GetAgreementLoad(), blockDifference)
+    gross := p.ServiceCost(cache.GetAgreementLoad(), blockDifference)
     prePenaltyDeductionAmount := math.LegacyNewDecFromInt(gross)
-    penaltyDeductionAmount := prePenaltyDeductionAmount.Mul(cache.GetProviderCancellationPenalty())
+    penaltyDeductionAmount := prePenaltyDeductionAmount.Mul(p.ProviderCancellationPenalty)
 
     cache.releaseRevenue(prePenaltyDeductionAmount.Sub(penaltyDeductionAmount), "")
 

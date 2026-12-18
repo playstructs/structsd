@@ -2485,9 +2485,9 @@ type Provider struct {
 	CollateralReserve string `protobuf:"bytes,16,opt,name=collateralReserve,proto3" json:"collateralReserve,omitempty"`
 	// Whole rate coins still owed to the earnings pool after a failed sweep.
 	PendingEarnings string `protobuf:"bytes,17,opt,name=pendingEarnings,proto3" json:"pendingEarnings,omitempty"`
-	// The v0.24.0 upgrade could not price this provider's legacy agreements, so
-	// collateralReserve holds its whole pool instead of the exact reserve. Cleared
-	// when its last agreement ends and the reserve is settled.
+	// Legacy pricing or backing is unresolved. Protect spendable collateral
+	// net of pending earnings. Keep revenue on hold and refuse new commitments
+	// until the last agreement is removed and settlement can complete safely.
 	ReserveSetAside bool `protobuf:"varint,18,opt,name=reserveSetAside,proto3" json:"reserveSetAside,omitempty"`
 }
 

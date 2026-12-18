@@ -219,9 +219,28 @@ class TestV24Rehearsal(unittest.TestCase):
         bank.pop(0)
         bank[0]['coins'][0]['amount'] = '1830665'
         verify_settled(final, data, funded, [bob, alice])
+        state['skippedFleetDepotGuilds'].append('0-1')
+        with self.assertRaisesRegex(ValueError, 'skippedFleetDepotGuilds'):
+            verify_settled(final, data, funded, [bob, alice])
+        del state['skippedFleetDepotGuilds']
+        verify_settled(final, data, funded, [bob, alice])
         bank[0]['coins'][0]['amount'] = '1830664'
         with self.assertRaisesRegex(ValueError, 'pools'):
             verify_settled(final, data, funded, [bob, alice])
+
+    def test_upgrade_rejects_skipped_fleet_depots(self):
+        args = fixture()
+        state = args[1]['app_state']['structs']
+        self.assertEqual(state['skippedFleetDepotGuilds'], [])
+        verify_transition(*args)
+        del state['skippedFleetDepotGuilds']
+        verify_transition(*args)
+        self.assertNotIn('skippedFleetDepotGuilds', state)
+        for value in (['0-1'], None, {}):
+            with self.subTest(value=value):
+                state['skippedFleetDepotGuilds'] = value
+                with self.assertRaisesRegex(ValueError, 'skippedFleetDepotGuilds'):
+                    verify_transition(*args)
 
     def test_upgrade_requires_empty_alpha_window_export(self):
         for value in (None, [], [{"channelId": "channel-0"}], {}):

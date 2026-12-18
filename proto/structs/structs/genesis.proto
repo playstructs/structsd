@@ -100,6 +100,9 @@ message GenesisState {
   repeated ProviderRecovery providerRecoveries = 50 [(gogoproto.nullable) = false];
   repeated IbcAlphaWindow ibcAlphaWindows = 51 [(gogoproto.nullable) = false];
   repeated FleetDepot fleetDepotList = 52 [(gogoproto.nullable) = false];
+  // Guilds whose depot could not be provisioned at migration. Preserve their
+  // disabled status across restarts without accepting incomplete market data.
+  repeated string skippedFleetDepotGuilds = 53;
   repeated  GridRecord                 gridList               = 21;
   repeated  string              gridCascadeQueue = 30;
 

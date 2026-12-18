@@ -51,13 +51,17 @@ func TestExportReserve(t *testing.T) {
 		require.Equal(t, 1, r.SetAside, tc[1])
 		require.NotEmpty(t, r.Pools[0].SetAside, tc[1])
 	}
-	// An idle provider is not priced on chain, so its owner and terms are not
-	// checked here either.
+	// Check idle providers too, before any new consumer can deposit.
 	idle := strings.Replace(raw, `"agreementList":[`, `"agreementList":[],"unused":[`, 1)
-	idle = strings.Replace(idle, `"owner":"0-1"`, `"owner":"0-2"`, 1)
 	idle = strings.Replace(idle, `"value":"200"`, `"value":"0"`, 1)
 	r, err = inspect([]byte(idle))
 	require.NoError(t, err)
 	require.Zero(t, r.SetAside)
 	require.Zero(t, r.Deficits)
+	r, err = inspect([]byte(strings.Replace(idle, `"owner":"0-1"`, `"owner":"0-2"`, 1)))
+	require.NoError(t, err)
+	require.Equal(t, 1, r.SetAside)
+	r, err = inspect([]byte(strings.Replace(idle, `"consumerCancellationPenalty":"0.25"`, `"consumerCancellationPenalty":"2"`, 1)))
+	require.NoError(t, err)
+	require.Equal(t, 1, r.SetAside)
 }

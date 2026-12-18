@@ -309,10 +309,23 @@ func (cache *AgreementCache) payConsumer(amount math.Int) error {
 	}
 
 	provider := cache.GetProvider()
-	reserve, _, err := provider.GetProvider().Accounting()
+	p := provider.GetProvider()
+	reserve, pending, err := p.Accounting()
 	debit := math.LegacyNewDecFromInt(amount)
-	if err != nil || reserve.LT(debit) {
+	if err != nil {
 		return types.NewAgreementSettlementError(cache.ID(), "invalid_reserve")
+	}
+	if reserve.LT(debit) {
+		if !p.ReserveSetAside {
+			return types.NewAgreementSettlementError(cache.ID(), "invalid_reserve")
+		}
+		// An external repair can fund an exact refund after migration. Use
+		// only what this refund needs, without booking donations as revenue.
+		held := cache.CC.k.bankKeeper.SpendableCoin(cache.CC.ctx, provider.GetCollateralPoolLocation(), p.Rate.Denom).Amount
+		if held.Sub(pending).LT(amount) {
+			return types.NewAgreementSettlementError(cache.ID(), "invalid_reserve")
+		}
+		reserve = debit
 	}
 	coins := sdk.NewCoins(sdk.NewCoin(provider.GetRate().Denom, amount))
 
@@ -336,7 +349,13 @@ func (cache *AgreementCache) holdback() math.LegacyDec {
 }
 
 func (cache *AgreementCache) PayoutVoidedProviderCancellationPenalty() {
-	cache.GetProvider().releaseRevenue(cache.holdback(), cache.ID())
+	provider := cache.GetProvider()
+	// Expiry and zero-height export must not price an unverified legacy
+	// contract. Any holdback stays in the reserve until the last removal.
+	if provider.GetProvider().ReserveSetAside {
+		return
+	}
+	provider.releaseRevenue(cache.holdback(), cache.ID())
 }
 
 func (cache *AgreementCache) PayoutConsumerCancellationPenaltyAndReturnCollateral() error {
@@ -422,6 +441,7 @@ func (cache *AgreementCache) removeAgreement() {
 	cache.CC.k.RemoveAgreement(cache.CC.ctx, cache.GetAgreement())
 
 	cache.Deleted = true
+	cache.GetProvider().releaseIdleReserve()
 
 	cache.CC.ClearPermissionsForObject(cache.ID())
 }
@@ -446,6 +466,18 @@ func (cache *AgreementCache) checkpointProvider() error {
 // collateral pool able to fail late — the case the solvency invariant and the
 // shortfall event exist to surface.
 func (cache *AgreementCache) assertConsumerPayable() error {
+	// A set-aside provider may still owe an exact refund. Verify the
+	// individual contract before destroying the allocation or doing any
+	// unchecked service-cost arithmetic on a legacy record.
+	p := cache.GetProvider().GetProvider()
+	if p.ReserveSetAside {
+		if cache.GetEndBlock() <= cache.GetStartBlock() || p.ValidateTerms() != nil {
+			return types.NewAgreementSettlementError(cache.ID(), "invalid_terms")
+		}
+		if _, err := p.Quote(cache.GetCapacity(), cache.GetDuration()); err != nil {
+			return err
+		}
+	}
 	_, err := cache.consumerAccount()
 	return err
 }
