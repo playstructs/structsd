@@ -30,6 +30,12 @@ func CreateUpgradeHandler(
 		if err := ibcpolicy.MigrateCircuit(cached, keepers.CircuitKeeper); err != nil {
 			return nil, err
 		}
+		if err := burnEmptyAddress(cached, keepers); err != nil {
+			return nil, err
+		}
+		if err := MigrateValidatorUnbondingIDs(cached, keepers.StakingKeeper); err != nil {
+			return nil, err
+		}
 		// Repair agreement indexes and load before pricing at the stored
 		// checkpoint. Hold revenue if pricing or backing cannot be verified.
 		keepers.StructsKeeper.MigrateProviderReserves(cached)
