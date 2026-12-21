@@ -81,7 +81,7 @@ func readDepotWork(ctx context.Context, read func(context.Context) (*types.Query
 func depotCompute() *cobra.Command {
 	var ref, start, stride uint64
 	var proofOnly bool
-	cmd := &cobra.Command{Use: "fleet-depot-sell-compute [struct-id] [depot-id] [denom] [minimum-total]", Args: cobra.RangeArgs(1, 4), Short: "Solve commercial work, optionally printing only the proof", RunE: func(cmd *cobra.Command, a []string) error {
+	cmd := &cobra.Command{Use: "fleet-depot-sell-compute [struct-id] (--proof-only | [depot-id] [denom] [minimum-total])", Args: cobra.RangeArgs(1, 4), Short: "Compute a reusable proof or sell a ship for a positive minimum total in base units", RunE: func(cmd *cobra.Command, a []string) error {
 		if stride == 0 || proofOnly && len(a) != 1 || !proofOnly && len(a) != 4 {
 			return fmt.Errorf("supply a Struct ID with --proof-only or all four arguments")
 		}
@@ -167,6 +167,8 @@ func depotCompute() *cobra.Command {
 		}
 	}}
 	flags.AddTxFlagsToCmd(cmd)
+	cmd.Example = "  structsd tx structs fleet-depot-sell-compute 5-123 --proof-only\n" +
+		"  structsd tx structs fleet-depot-sell-compute 5-123 12-42 uguild.0-42 90 --from player_2"
 	cmd.Flags().Uint64Var(&ref, "reference-height", 0, "Committed block reference, zero uses latest")
 	cmd.Flags().Uint64Var(&start, "nonce-start", 0, "First nonce for this worker")
 	cmd.Flags().Uint64Var(&stride, "nonce-stride", 1, "Stride across disjoint worker ranges")

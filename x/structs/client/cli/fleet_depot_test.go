@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -10,6 +11,18 @@ import (
 
 	"structs/x/structs/types"
 )
+
+func TestFleetDepotSellComputeHelp(t *testing.T) {
+	cmd := GetTxCmd()
+	var output bytes.Buffer
+	cmd.SetOut(&output)
+	cmd.SetArgs([]string{"fleet-depot-sell-compute", "--help"})
+	require.NoError(t, cmd.Execute())
+	help := output.String()
+	require.Contains(t, help, "[struct-id] (--proof-only | [depot-id] [denom] [minimum-total])")
+	require.Contains(t, help, "fleet-depot-sell-compute 5-123 --proof-only")
+	require.Contains(t, help, "fleet-depot-sell-compute 5-123 12-42 uguild.0-42 90 --from player_2")
+}
 
 func TestFleetDepotWorkReadRetry(t *testing.T) {
 	for _, initial := range []error{io.EOF, io.ErrUnexpectedEOF, errors.New("post failed: connection reset by peer")} {

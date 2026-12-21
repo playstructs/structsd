@@ -151,7 +151,7 @@ func productionCompute(name string, kind uint32) *cobra.Command {
 		},
 	}
 	flags.AddTxFlagsToCmd(cmd)
-	cmd.Flags().IntP("difficulty_target_start", "D", 0, "Unsupported for daily production")
+	cmd.Flags().IntP("difficulty_target_start", "D", 0, "Unsupported for production. The chain sets the work for each window")
 	cmd.Flags().BoolVar(&proofOnly, "proof-only", false, "Print the winning proof as JSON without submitting, including during a blockade")
 	return cmd
 }

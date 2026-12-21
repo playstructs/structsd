@@ -91,6 +91,65 @@ func seedPlayers(t *testing.T, count int) (paginationFixture, []types.Player) {
 	return paginationFixture{k: k, ctx: ctx}, players
 }
 
+func TestQueryPagination_FleetDepots(t *testing.T) {
+	f, owners := seedPlayers(t, 1)
+	const station = "4-1"
+	f.k.SetSubstation(f.ctx, types.Substation{Id: station, Owner: owners[0].Id})
+	guilds := make([]types.Guild, types.QueryPageLimitMaximum+2)
+	depots := make([]types.FleetDepot, len(guilds))
+	for i := range guilds {
+		g := types.CreateEmptyGuild()
+		g.Id, g.Index, g.Owner = fmt.Sprintf("0-%d", i+1), uint64(i+1), owners[0].Id
+		f.k.SetGuild(f.ctx, g)
+		guilds[i] = g
+		depots[i] = types.NewFleetDepot(g.Id)
+		if i != 0 { // Keep one unconnected depot in the global list only.
+			depots[i].SubstationId = station
+		}
+	}
+	require.NoError(t, f.k.InitFleetDepots(f.ctx, guilds, depots, false))
+
+	for _, scope := range []string{"all", "by-substation"} {
+		t.Run(scope, func(t *testing.T) {
+			page := func(p *query.PageRequest) ([]types.FleetDepotView, *query.PageResponse) {
+				t.Helper()
+				if scope == "all" {
+					r, err := f.k.FleetDepotAll(f.ctx, &types.QueryFleetDepotAllRequest{Pagination: p})
+					require.NoError(t, err)
+					return r.Depots, r.Pagination
+				}
+				r, err := f.k.FleetDepotsBySubstation(f.ctx, &types.QueryFleetDepotsBySubstationRequest{SubstationId: station, Pagination: p})
+				require.NoError(t, err)
+				return r.Depots, r.Pagination
+			}
+			defaults, _ := page(nil)
+			require.Len(t, defaults, types.QueryPageLimitDefault)
+			requested, _ := page(&query.PageRequest{Limit: 250})
+			require.Len(t, requested, 250)
+
+			first, paging := page(&query.PageRequest{Limit: types.QueryPageLimitMaximum + 1, CountTotal: true})
+			require.Len(t, first, types.QueryPageLimitMaximum)
+			require.Zero(t, paging.Total)
+			require.NotEmpty(t, paging.NextKey)
+			last, end := page(&query.PageRequest{Key: paging.NextKey})
+			require.NotEmpty(t, last)
+			require.Equal(t, string(paging.NextKey), last[0].Depot.Id)
+			require.Empty(t, end.NextKey)
+			want := len(depots)
+			if scope == "by-substation" {
+				want--
+			}
+			seen := make(map[string]bool, want)
+			for _, view := range append(first, last...) {
+				require.False(t, seen[view.Depot.Id], "repeated depot %s", view.Depot.Id)
+				seen[view.Depot.Id] = true
+			}
+			require.Len(t, seen, want)
+			require.Equal(t, scope == "all", seen[depots[0].Id])
+		})
+	}
+}
+
 // TestQueryPagination_LimitIsCapped is the direct regression: asking for
 // everything must return a page, not everything.
 func TestQueryPagination_LimitIsCapped(t *testing.T) {

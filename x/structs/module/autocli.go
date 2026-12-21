@@ -40,6 +40,20 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     RpcMethod: "FleetDepotQuote",
                     Use: "fleet-depot-quote [depotId] [typeId]",
                     Short: "Preview a purchase, import or sale without reserving stock",
+                    Long: "Preview a purchase, import or sale without reserving stock.\n" +
+                        "Buy one ship with --player-id and --operating-ambit, or sell one with --player-id and --struct-id.\n" +
+                        "To import stock, specify --recipient-depot-id and omit the player, ship, ambit and slot flags.",
+                    Example: "  structsd query structs fleet-depot-quote 12-42 9 --player-id 1-2 --operating-ambit land --slot 0\n" +
+                        "  structsd query structs fleet-depot-quote 12-42 9 --player-id 1-2 --struct-id 5-123\n" +
+                        "  structsd query structs fleet-depot-quote 12-42 9 --recipient-depot-id 12-9 --quantity 2",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "playerId": {Usage: "Player buying or selling the ship"},
+                        "operatingAmbit": {Usage: "Compatible fleet ambit for a purchase"},
+                        "slot": {Usage: "Empty fleet slot for a purchase (default 0)"},
+                        "structId": {Usage: "Owned ship of the requested type to sell"},
+                        "recipientDepotId": {Usage: "Destination depot for an import, distinct from the source"},
+                        "quantity": {Usage: "Units to import (default 1). Personal trades are limited to one ship"},
+                    },
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "typeId"}},
                 },
                 {
@@ -113,7 +127,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{
                     RpcMethod:      "GuildCharter",
                     Use:            "guild-charter",
-                    Short:          "Get the anchor and current difficulty of the global guild charter puzzle",
+                    Short:          "Show legacy charter data. Guild creation no longer requires a proof",
                 },
 				{
                     RpcMethod:      "Address",
@@ -269,13 +283,13 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{
                     RpcMethod:      "PermissionByObject",
                     Use:            "permission-by-object [object id]",
-                    Short:          "Show the details of a specific Permission",
+                    Short:          "List permissions for an object",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "objectId"}},
                 },
 				{
                     RpcMethod:      "PermissionByPlayer",
                     Use:            "permission-by-player [player id]",
-                    Short:          "Show the details of a specific Permission",
+                    Short:          "List permissions for a player",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "playerId"}},
                 },
 				{
@@ -312,6 +326,11 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     Use:            "planet-attribute [planet id] [attribute type]",
                     Short:          "Show the details of a specific Planet Attribute",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "planetId"},{ProtoField: "attributeType"}},
+                },
+                {
+                    RpcMethod:      "PlanetAttributeAll",
+                    Use:            "planet-attribute-all",
+                    Short:          "List planet attributes",
                 },
 
                 {
@@ -386,6 +405,11 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     Short:          "Show the details of a specific Struct Attribute",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"},{ProtoField: "attributeType"}},
                 },
+                {
+                    RpcMethod:      "StructAttributeAll",
+                    Use:            "struct-attribute-all",
+                    Short:          "List struct attributes",
+                },
 				{
                     RpcMethod:      "StructType",
                     Use:            "struct-type [struct type id]",
@@ -407,6 +431,11 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     RpcMethod:      "SubstationAll",
                     Use:            "substation-all",
                     Short:          "Returns all Substations",
+                },
+                {
+                    RpcMethod:      "ValidateSignature",
+                    Use:            "validate-signature",
+                    Short:          "Verify a message signature against an address and public key",
                 },
 				// this line is used by ignite scaffolding # autocli/query
 			},
@@ -599,7 +628,16 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     RpcMethod:      "GuildCreate",
                     Use:            "guild-create [reactor id] [endpoint] [substation id]",
                     Short:          "Found a guild for two Alpha from your player vault",
-                    Long:           "Pay two Alpha: one is burned, one collateralizes the initial guild token issued to its vault. The selected reactor must exist; owning it is not required.",
+                    Long:           "Pay two Alpha from your player vault. One is burned and the other backs the initial guild token issued to the guild vault. Choose a reactor whose validator is not jailed. You do not need to own it.",
+                    // Keep legacy inputs parseable so the handler can reject obsolete charter proofs.
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "proof":           {Hidden: true},
+                        "nonce":           {Hidden: true},
+                        "founderPlayerId": {Hidden: true},
+                        "address":         {Hidden: true},
+                        "proofPubKey":     {Hidden: true},
+                        "proofSignature":  {Hidden: true},
+                    },
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "reactorId"},{ProtoField: "endpoint"},{ProtoField: "entrySubstationId"}},
                 },
                 {

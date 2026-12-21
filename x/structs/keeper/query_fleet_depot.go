@@ -75,11 +75,6 @@ func (k Keeper) depotPage(ctx context.Context, station string, page *query.PageR
 	cc := k.NewCurrentContext(ctx)
 	req := types.QueryFleetDepotAllRequest{Pagination: page}
 	var out []types.FleetDepotView
-	if page != nil && page.Limit > 100 {
-		copy := *page
-		copy.Limit = 100
-		req.Pagination = &copy
-	}
 	pagination, err := boundedPagination(req.Pagination)
 	if err != nil {
 		return nil, err
