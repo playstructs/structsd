@@ -45,7 +45,9 @@ func (k msgServer) ProviderWithdrawBalance(goCtx context.Context, msg *types.Msg
         return emptyResponse, err
     }
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	write()
 	return &types.MsgProviderResponse{}, nil
 }

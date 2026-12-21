@@ -1,7 +1,6 @@
 package keeper_test
 
 import (
-	"strconv"
 	"testing"
 
 	"cosmossdk.io/math"
@@ -587,11 +586,11 @@ func (f *destroyedStructFixture) completeBuild(t *testing.T, structId string) {
 	f.k.SetStructType(f.ctx, structType)
 
 	tallCtx := f.ctx.WithBlockHeight(1_000_000_000)
-	require.Equal(t, 1, types.CalculateDifficulty(uint64(tallCtx.BlockHeight())-blockStart, structType.BuildDifficulty),
-		"fixture sanity: the puzzle must be at its floor or this cannot be mined here")
-
-	hashTemplate := structId + "BUILD" + strconv.FormatUint(blockStart, 10) + "NONCE%s"
-	nonce, proof := testFindProof(hashTemplate, 1)
+    s, found := f.k.GetStruct(tallCtx, structId)
+    require.True(t, found)
+    s.BuildOpening = &types.WorkOpening{StartHeight: blockStart, Header: tallCtx.HeaderHash()}
+    f.k.SetStruct(tallCtx, s)
+    nonce, proof := testTimedProof(t, s.BuildChallenge(tallCtx.ChainID()))
 
 	_, err := f.ms.StructBuildComplete(tallCtx, &types.MsgStructBuildComplete{
 		Creator:  f.player.Creator,

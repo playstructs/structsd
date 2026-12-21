@@ -38,6 +38,7 @@ func (k msgServer) PermissionGuildRankSet(goCtx context.Context, msg *types.MsgP
 		return emptyResponse, types.NewPermissionError("player", player.GetPlayerId(), "object", msg.ObjectId, msg.Permission, "permission_guild_rank_set")
 	}
 
+	if d, ok := permissionedObject.(*FleetDepotCache); ok && (msg.GuildId != d.GetOwnerId() || (types.Permission(msg.Permission) != types.PermTokenTransfer && types.Permission(msg.Permission) != types.PermSubstationConnection)) { return emptyResponse, depotError("invalid_rank_grant") }
 	guild := cc.GetGuild(msg.GuildId)
 	if guild.CheckGuild() != nil {
 		return emptyResponse, types.NewObjectNotFoundError("guild", msg.GuildId)
@@ -53,6 +54,5 @@ func (k msgServer) PermissionGuildRankSet(goCtx context.Context, msg *types.MsgP
 	}
 
 	cc.SetPermissionsGuildRank(permissionedObject, guild, types.Permission(msg.Permission), msg.Rank)
-	cc.CommitAll()
-	return &types.MsgPermissionResponse{}, nil
+	return &types.MsgPermissionResponse{}, cc.CommitAll()
 }

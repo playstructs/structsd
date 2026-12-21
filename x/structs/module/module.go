@@ -145,7 +145,8 @@ func (am AppModule) RegisterServices(cfg module.Configurator) {
 	types.RegisterQueryServer(cfg.QueryServer(), am.keeper)
 }
 
-// RegisterInvariants registers the invariants of the module. If an invariant deviates from its predicted value, the InvariantRegistry triggers appropriate logic (most often the chain will be halted)
+// RegisterInvariants populates an explicit registry. SDK v0.53.9 leaves the
+// shipped crisis registry empty. The migrated-copy tests run all six directly.
 func (am AppModule) RegisterInvariants(ir sdk.InvariantRegistry) {
 	keeper.RegisterInvariants(ir, am.keeper)
 }
@@ -174,6 +175,12 @@ func (AppModule) ConsensusVersion() uint64 { return 1 }
 // The begin block implementation is optional.
 func (am AppModule) BeginBlock(ctx context.Context) error {
 	c := sdk.UnwrapSDKContext(ctx)
+	if err := am.keeper.RestartGenesisBuilds(c); err != nil { return err }
+	if err := am.keeper.AdvanceProduction(c); err != nil {
+		// Activations and proofs refuse an unusable clock on their own, so this
+		// pauses production rather than the chain.
+		am.keeper.Logger().Error("Production clock not advanced", "error", err, "blockHeight", c.BlockHeight())
+	}
 	am.keeper.BeginBlocker(c)
 	return nil
 }
@@ -218,6 +225,7 @@ type ModuleInputs struct {
 	DistrKeeper   distrkeeper.Keeper
 
 	IBCKeeperFn func() *ibckeeper.Keeper `optional:"true"`
+	TransferFn  keeper.IBCTransferFn    `optional:"true"`
 }
 
 type ModuleOutputs struct {
@@ -242,6 +250,7 @@ func ProvideModule(in ModuleInputs) ModuleOutputs {
 		in.Logger,
 		authority.String(),
 		in.IBCKeeperFn,
+		in.TransferFn,
 		in.BankKeeper,
 		in.StakingKeeper,
 		in.AccountKeeper,

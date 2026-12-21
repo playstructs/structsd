@@ -17,6 +17,7 @@ func (cc *CurrentContext) GetStructAttribute(structAttributeId string) uint64 {
 }
 
 func (cc *CurrentContext) SetStructAttribute(structAttributeId string, value uint64) {
+	if old := cc.structAttributes[structAttributeId]; old != nil && old.terminal != 0 { return }
 	cc.structAttributes[structAttributeId] = &StructAttributeCache{
  	    CC:     cc,
  	    StructAttributeId: structAttributeId,
@@ -28,6 +29,7 @@ func (cc *CurrentContext) SetStructAttribute(structAttributeId string, value uin
 }
 
 func (cc *CurrentContext) ClearStructAttribute(structAttributeId string) {
+	if old := cc.structAttributes[structAttributeId]; old != nil && old.terminal != 0 { return }
 	cc.structAttributes[structAttributeId] = &StructAttributeCache{
  	    CC:                 cc,
  	    StructAttributeId:    structAttributeId,

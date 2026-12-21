@@ -40,6 +40,5 @@ func (k msgServer) PlanetUpdateName(goCtx context.Context, msg *types.MsgPlanetU
 	planet.SetName(msg.Name)
 	emitUGCModerationEventIfActorIsNotOwner(ctx, planet, player, types.UGCFieldName, oldName, msg.Name)
 
-	cc.CommitAll()
-	return &types.MsgPlanetUpdateResponse{}, nil
+	return &types.MsgPlanetUpdateResponse{}, cc.CommitAll()
 }

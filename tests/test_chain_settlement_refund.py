@@ -22,10 +22,10 @@ query() { [ "$*" = 'query tx ''' + HASH + '''' ]; printf '%s' "$payload"; return
         return subprocess.run(["bash", "-c", script, "test", str(before), str(end), str(capacity),
                                json.dumps(response), str(status)], capture_output=True, text=True)
 
-    def test_exact_refund_and_penalty_truncation(self):
+    def test_exact_refund_and_penalty_ceiling(self):
         for base in (100, 2**53 + 1, 2**64 - 11):
             for capacity, blocks, refund in ((2000, 7, 10500), (3000, 7, 15750),
-                                             (7, 1, 6), (3, 1, 3), (2000, 0, 0)):
+                                             (7, 1, 5), (3, 1, 2), (1, 1, 0), (2000, 0, 0)):
                 with self.subTest(base=base, capacity=capacity, blocks=blocks):
                     result = self.invoke(2**64, base+blocks, capacity, {"code": 0, "txhash": HASH, "height": str(base)})
                     self.assertEqual(result.returncode, 0, result.stderr)

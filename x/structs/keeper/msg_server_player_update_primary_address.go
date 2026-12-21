@@ -53,11 +53,9 @@ func (k msgServer) PlayerUpdatePrimaryAddress(goCtx context.Context, msg *types.
         return emptyResponse, err
     }
 
-    // Get Balance
-    balances := k.bankKeeper.SpendableCoins(ctx, oldAcc)
-
-    // Transfer
-    err = k.bankKeeper.SendCoins(ctx, oldAcc, vaultAcc, balances)
+    // Transfer, bounded so that unsolicited IBC vouchers cannot price this out
+    // of the free gas cap. Anything past the bound stays at the address.
+    err = k.sweepAddress(ctx, oldAcc, vaultAcc, "rotate", nil)
     if err != nil {
         return emptyResponse, err
     }
@@ -69,6 +67,5 @@ func (k msgServer) PlayerUpdatePrimaryAddress(goCtx context.Context, msg *types.
     // This process sets the primary address and upgrades the new address to full rights (careful!)
     player.SetPrimaryAddress(msg.PrimaryAddress)
 
-	cc.CommitAll()
-	return &types.MsgPlayerUpdatePrimaryAddressResponse{}, nil
+	return &types.MsgPlayerUpdatePrimaryAddressResponse{}, cc.CommitAll()
 }

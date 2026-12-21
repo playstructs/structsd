@@ -37,12 +37,13 @@ func TestMsgStructBuildInitiate(t *testing.T) {
 	k.SetGridAttribute(sdkCtx, lastActionAttrId, uint64(0))
 
 	structType := types.StructType{
-		Id:            1,
-		Type:          types.CommandStruct,
-		Category:      types.ObjectType_fleet,
-		BuildCharge:   10,
-		BuildDraw:     100,
-		PossibleAmbit: types.Ambit_flag[types.Ambit_space],
+		Id:              1,
+		Type:            types.CommandStruct,
+		Category:        types.ObjectType_fleet,
+		BuildCharge:     10,
+		BuildDifficulty: 200,
+		BuildDraw:       100,
+		PossibleAmbit:   types.Ambit_flag[types.Ambit_space],
 	}
 	k.SetStructType(sdkCtx, structType)
 
@@ -56,6 +57,19 @@ func TestMsgStructBuildInitiate(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.NotNil(t, resp)
+		request := &types.QueryBuildWorkRequest{StructId: resp.Struct.Id}
+		view, err := k.BuildWork(sdkCtx, request)
+		require.NoError(t, err)
+		require.Equal(t, "waiting", view.Status)
+		require.Equal(t, types.FirstLegalHeight(1000, 200), view.FirstLegalHeight)
+		require.Equal(t, resp.Struct.BuildChallenge(sdkCtx.ChainID()), view.Challenge)
+		require.Equal(t, view, workEvents(t, sdkCtx)[0].Job)
+		at := sdkCtx.WithBlockHeight(int64(view.FirstLegalHeight))
+		first, err := k.BuildWork(at, request)
+		require.NoError(t, err)
+		require.Equal(t, "eligible", first.Status)
+		require.Equal(t, view.Challenge, first.Challenge)
+		require.Equal(t, uint64(1)<<types.OpeningBits, first.Work)
 	})
 
 	t.Run("struct type not found", func(t *testing.T) {

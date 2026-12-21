@@ -58,7 +58,7 @@ js_run() {
     JS_SHOTS=0
     for round in 1 2 3; do
         combat_require_struct JS_ATTACKER_ID 3 2 fleet "${PLAYER_3_FLEET_ID}" space "JS1 unguided Battleship" || return 1
-        combat_require_struct JS_TARGET_ID 6 14 planet "${PLAYER_6_PLANET_ID}" land "JS1 planet Ore Extractor" || return 1
+        combat_require_struct JS_TARGET_ID 6 14 planet "${PLAYER_6_PLANET_ID}" land "JS1 planet Ore Extractor" "" player_6 built || return 1
         js_execute || return 1
         JS_SHOTS=$((JS_SHOTS + 1))
     done

@@ -40,8 +40,8 @@ func TestThrottleTargetAuthorized_StructOwnerAllowed(t *testing.T) {
 	structure := testAppendStruct(k, sdkCtx, types.Struct{Owner: owner.Id})
 
 	require.True(t, k.ThrottleTargetAuthorized(ctx, owner.PrimaryAddress, types.ObjectType_struct, structure.Id, types.PermHashBuild))
-	require.True(t, k.ThrottleTargetAuthorized(ctx, owner.PrimaryAddress, types.ObjectType_struct, structure.Id, types.PermHashMine))
-	require.True(t, k.ThrottleTargetAuthorized(ctx, owner.PrimaryAddress, types.ObjectType_struct, structure.Id, types.PermHashRefine))
+	require.False(t, k.ThrottleTargetAuthorized(ctx, owner.PrimaryAddress, types.ObjectType_struct, structure.Id, types.PermHashMine))
+	require.False(t, k.ThrottleTargetAuthorized(ctx, owner.PrimaryAddress, types.ObjectType_struct, structure.Id, types.PermHashRefine))
 }
 
 // The exploit, reduced: the attacker is a perfectly ordinary registered player
@@ -70,7 +70,9 @@ func TestThrottleTargetAuthorized_ObjectDelegateAllowed(t *testing.T) {
 
 	owner := testThrottleAuthPlayer(t, k, sdkCtx, "delegowner")
 	delegate := testThrottleAuthPlayer(t, k, sdkCtx, "delegplayer")
-	structure := testAppendStruct(k, sdkCtx, types.Struct{Owner: owner.Id})
+	k.SetStructType(sdkCtx, types.StructType{Id: 14, Category: types.ObjectType_planet, PlanetaryMining: 1})
+	structure := testAppendStruct(k, sdkCtx, types.Struct{Owner: owner.Id, Type: 14})
+	k.SetStructAttribute(sdkCtx, "1-"+structure.Id, uint64(types.StructStateBuilt))
 
 	require.False(t, k.ThrottleTargetAuthorized(ctx, delegate.PrimaryAddress, types.ObjectType_struct, structure.Id, types.PermHashMine))
 
@@ -88,7 +90,9 @@ func TestThrottleTargetAuthorized_GuildRankAllowed(t *testing.T) {
 	setup := testCreateGuild(k, sdkCtx)
 
 	owner := testThrottleAuthPlayer(t, k, sdkCtx, "guildtarget")
-	structure := testAppendStruct(k, sdkCtx, types.Struct{Owner: owner.Id})
+	k.SetStructType(sdkCtx, types.StructType{Id: 15, Category: types.ObjectType_planet, PlanetaryRefinery: 1})
+	structure := testAppendStruct(k, sdkCtx, types.Struct{Owner: owner.Id, Type: 15})
+	k.SetStructAttribute(sdkCtx, "1-"+structure.Id, uint64(types.StructStateBuilt))
 
 	member := testThrottleAuthPlayer(t, k, sdkCtx, "guildmember")
 	member.GuildId = setup.Guild.Id

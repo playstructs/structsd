@@ -21,7 +21,7 @@ structType = StructType{
  CanDefend: true,
                                                                          
  BuildLimit: 1,                                 
- BuildDifficulty: 200,                       
+ BuildDifficulty: CommandBuildRange,
  BuildDraw: 50000,                                   
  PassiveDraw: 50000,                               
  MaxHealth: 6,                                   

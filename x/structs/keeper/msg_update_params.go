@@ -18,6 +18,11 @@ func (k msgServer) UpdateParams(goCtx context.Context, req *types.MsgUpdateParam
     next := req.Params.WithReactorDefaults()
     if err := next.Validate(); err != nil { return nil, err }
     current := k.GetParams(ctx).WithReactorDefaults()
+    // Neither replacement nor omission may change a live production schedule.
+    next.Production = next.Production.WithDefaults()
+    if !current.Production.WithDefaults().Equal(next.Production) {
+        return nil, errorsmod.Wrap(types.ErrInvalidParameters, "production rule changes require an upgrade")
+    }
     if next.DiversityMaxBonusBps != current.DiversityMaxBonusBps || next.DiversityTargetExtraReactors != current.DiversityTargetExtraReactors {
         return nil, errorsmod.Wrap(types.ErrInvalidParameters, "diversity pricing changes require an upgrade")
     }

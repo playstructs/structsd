@@ -94,7 +94,8 @@ def after(document):
         old = start[role]['Struct']; hp = o['health'][role]
         if old['id'] != o['roles'][role]: raise ValueError('jamming role changed')
         fields(end[role]['Struct'], {'locationType': old['locationType']})
-        state(end[role], old['id'], old['owner'], old['type'], old['locationId'], old['operatingAmbit'], hp, hp == '0')
+        state(end[role], old['id'], old['owner'], old['type'], old['locationId'], old['operatingAmbit'], hp, hp == '0',
+              passive_target=role == 'target')
         if hp == '0' and end[role]['structAttributes'].get('isOnline', False) is not False:
             raise ValueError('destroyed jamming fixture remains online')
     p = start['planet']['Planet']

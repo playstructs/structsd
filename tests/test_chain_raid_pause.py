@@ -18,7 +18,7 @@ HELPERS = '\n'.join(
 )
 BLOCK = SOURCE.split('# ─── Required mining/refining pause coverage ───', 1)[1].split(
     '# ─── Required mining/refining pause coverage complete ───', 1)[0]
-AFTER = SOURCE.split('# ─── Post-raid: ore clocks shifted, raider-arrived cleared, mining works again ───', 1)[1].split(
+AFTER = SOURCE.split('# ─── Post-raid: ore clocks unchanged, raider-arrived cleared, mining works again ───', 1)[1].split(
     '# ─── Restore: bring P2\'s Command Ship back online for later phases ───', 1)[0]
 PLANET = {
     'Planet': {'id': '3-2', 'owner': '1-2', 'locationListStart': '9-3'},
@@ -29,13 +29,13 @@ PLANET = {
 
 
 def run_block(planet=None, *, missing='', query_fails=False, bad_action='', reply='',
-              skip=False, after=False):
+              skip=False, after=False, window=86400):
     with tempfile.TemporaryDirectory() as directory:
         trace = Path(directory) / 'trace'
         trace.touch()
         environment = dict(os.environ, TRACE=str(trace), MISSING=missing,
                            QUERY_FAILS=str(query_fails), BAD_ACTION=bad_action, REPLY=reply,
-                           SKIP_MINING=str(skip).lower(),
+                           SKIP_MINING=str(skip).lower(), PRODUCTION_WINDOW=str(window),
                            PLANET_JSON=planet if isinstance(planet, str) else json.dumps(PLANET if planet is None else planet))
         script = '''set -euo pipefail
 RED='' GREEN='' YELLOW='' BOLD='' NC='' PARAMS_TX=''
@@ -46,6 +46,9 @@ P2_MINE_CLOCK_BEFORE=110 P2_REFINE_CLOCK_BEFORE=90
 P2_PLANET_JSON="$PLANET_JSON"
 info() { :; }
 sleep() { :; }
+production_day() { echo 500; }
+production_wait_day() { echo "WINDOW:$1" >> "$TRACE"; }
+production_activate() { echo "START:$1:$2" >> "$TRACE"; }
 combat_require_struct() {
     printf 'FIXTURE:%s\\n' "$*" >> "$TRACE"
     [ "$1" != "$MISSING" ] || return 1
@@ -72,11 +75,11 @@ structsd() {
         return 1
     fi
     case "$*" in
-        'tx structs struct-ore-mine-compute 5-14 --from player_2') action=mining;;
-        'tx structs struct-ore-refine-compute 5-15 --from player_2') action=refining;;
+        'tx structs struct-ore-mine-compute 5-14 --from player_2') action=mine;;
+        'tx structs struct-ore-refine-compute 5-15 --from player_2') action=refine;;
         *) echo 'wrong compute arguments'; return 9;;
     esac
-    printf 'Error: planet (3-2) is under raid: %s is paused until the raid ends\\n' "$action"
+    printf 'Error: planet (3-2) under_raid: %s submission blocked\\n' "$action"
     return 1
 }
 run_compute() { shift; printf 'COMPUTE:%s\\n' "$*" >> "$TRACE"; }
@@ -92,6 +95,11 @@ run_compute() { shift; printf 'COMPUTE:%s\\n' "$*" >> "$TRACE"; }
 
 
 class RaidPauseTests(unittest.TestCase):
+    def test_short_window_reactivates_after_combat_recovery(self):
+        result, trace = run_block(window=120)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(trace[2:5], ['WINDOW:501', 'START:5-14:1', 'START:5-15:1'])
+
     def test_both_required_roles_and_specific_cli_refusals(self):
         result, trace = run_block()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -144,9 +152,9 @@ class RaidPauseTests(unittest.TestCase):
 
     def test_each_compute_requires_its_own_reason_and_known_failure(self):
         for action in ('mine', 'refine'):
-            expected = 'mining' if action == 'mine' else 'refining'
-            other = 'refining' if action == 'mine' else 'mining'
-            reason = f'planet (3-2) is under raid: {expected} is paused until the raid ends'
+            expected = 'mine' if action == 'mine' else 'refine'
+            other = 'refine' if action == 'mine' else 'mine'
+            reason = f'planet (3-2) under_raid: {expected} submission blocked'
             replies = [
                 ('Error: ' + reason, True),
                 (json.dumps({'code': 5, 'raw_log': reason}), True),
@@ -172,10 +180,10 @@ class RaidPauseTests(unittest.TestCase):
                 self.assertEqual(trace, [])
                 self.assertIn('COUNTS:0:0', result.stdout)
 
-    def test_both_clocks_must_advance_and_arrival_must_clear_after_raid(self):
+    def test_both_starts_must_hold_and_arrival_must_clear_after_raid(self):
         for field, bad_values in (
-            ('blockStartOreMine', ('110', '109', '0')),
-            ('blockStartOreRefine', ('90', '89', '0')),
+            ('blockStartOreMine', ('111', '109', '0')),
+            ('blockStartOreRefine', ('91', '89', '0')),
             ('blockRaiderArrived', ('100', '1')),
             ('healthy', (None,)),
         ):
@@ -183,7 +191,7 @@ class RaidPauseTests(unittest.TestCase):
                 with self.subTest(field=field, value=value):
                     planet = copy.deepcopy(PLANET)
                     planet['planetAttributes'].update(blockRaiderArrived='0',
-                        blockStartOreMine='150', blockStartOreRefine='140')
+                        blockStartOreMine='110', blockStartOreRefine='90')
                     if field != 'healthy':
                         planet['planetAttributes'][field] = value
                     result, trace = run_block(planet, after=True)

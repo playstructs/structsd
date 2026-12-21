@@ -130,7 +130,7 @@ func TestSignedSubstationDeletionSettlementDirection(t *testing.T) {
 								paid[attrs["recipient"]] = paid[attrs["recipient"]].Add(coins...)
 							}
 						}
-						current := bApp.NewContext(false)
+						current := bApp.NewContext(false).WithBlockHeight(deleteHeight)
 						actualStation, found := k.GetSubstation(current, stationID)
 						require.Equal(t, rollback, found)
 						if rollback {
@@ -138,6 +138,9 @@ func TestSignedSubstationDeletionSettlementDirection(t *testing.T) {
 						}
 						actualProvider, found := k.GetProvider(current, providerID)
 						require.True(t, found)
+						if retired {
+							provider.CollateralReserve = ""
+						}
 						require.Equal(t, provider, actualProvider)
 						for _, id := range ids {
 							row, live := k.GetAgreement(current, id)
@@ -160,7 +163,7 @@ func TestSignedSubstationDeletionSettlementDirection(t *testing.T) {
 						} else {
 							elapsed := deleteHeight - 1
 							refund := 21 - elapsed*3 + elapsed*3*4/10
-							earned := elapsed * 3 * 2 * 6 / 10
+							earned := 42 - 2*refund
 							require.Equal(t, earned, bApp.BankKeeper.GetBalance(current, earnings, "ualpha").Amount.Int64())
 							require.Equal(t, 42-2*refund-earned, bApp.BankKeeper.GetBalance(current, collateral, "ualpha").Amount.Int64())
 							for _, vault := range vaults {
@@ -191,8 +194,8 @@ func TestSignedSubstationDeletionSettlementDirection(t *testing.T) {
 							for _, vault := range vaults {
 								require.True(t, bApp.BankKeeper.GetBalance(current, vault, "ualpha").IsZero())
 							}
-							require.Equal(t, int64(41), bApp.BankKeeper.GetBalance(current, earnings, "ualpha").Amount.Int64())
-							require.Equal(t, int64(1), bApp.BankKeeper.GetBalance(current, collateral, "ualpha").Amount.Int64())
+							require.Equal(t, int64(42), bApp.BankKeeper.GetBalance(current, earnings, "ualpha").Amount.Int64())
+							require.Equal(t, int64(0), bApp.BankKeeper.GetBalance(current, collateral, "ualpha").Amount.Int64())
 						}
 					})
 				}

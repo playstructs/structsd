@@ -1,6 +1,7 @@
 package keeper
 
 import (
+	stdmath "math"
 	"structs/x/structs/types"
 
 	"cosmossdk.io/math"
@@ -230,9 +231,6 @@ func (cache *AgreementCache) GetCapacity() uint64 {
 func (cache *AgreementCache) GetCapacityInt() math.Int {
 	return math.NewIntFromUint64(cache.GetCapacity())
 }
-func (cache *AgreementCache) GetCapacityDec() math.LegacyDec {
-	return math.LegacyNewDecFromInt(cache.GetCapacityInt())
-}
 
 func (cache *AgreementCache) GetStartBlock() uint64 {
 	if !cache.AgreementLoaded {
@@ -260,21 +258,12 @@ func (cache *AgreementCache) GetDuration() uint64 {
 	}
 	return cache.Duration
 }
-func (cache *AgreementCache) GetDurationInt() math.Int {
-	return math.NewIntFromUint64(cache.GetDuration())
-}
 
 func (cache *AgreementCache) GetDurationPast() uint64 {
 	if !cache.DurationPastLoaded {
 		cache.LoadDurationPast()
 	}
 	return cache.DurationPast
-}
-func (cache *AgreementCache) GetDurationPastInt() math.Int {
-	return math.NewIntFromUint64(cache.GetDurationPast())
-}
-func (cache *AgreementCache) GetDurationPastDec() math.LegacyDec {
-	return math.LegacyNewDecFromInt(cache.GetDurationPastInt())
 }
 
 func (cache *AgreementCache) GetDurationRemaining() uint64 {
@@ -283,22 +272,13 @@ func (cache *AgreementCache) GetDurationRemaining() uint64 {
 	}
 	return cache.DurationRemaining
 }
-func (cache *AgreementCache) GetDurationRemainingInt() math.Int {
-	return math.NewIntFromUint64(cache.GetDurationRemaining())
-}
-func (cache *AgreementCache) GetDurationRemainingDec() math.LegacyDec {
-	return math.LegacyNewDecFromInt(cache.GetDurationRemainingInt())
-}
 
 func (cache *AgreementCache) GetOriginalCollateral() math.Int {
-	return cache.GetDurationInt().Mul(cache.GetProvider().GetRate().Amount).Mul(cache.GetCapacityInt())
+	return cache.GetProvider().GetProvider().ServiceCost(cache.GetCapacity(), cache.GetDuration())
 }
 
 func (cache *AgreementCache) GetRemainingCollateral() math.Int {
-	return cache.GetDurationRemainingInt().Mul(cache.GetProvider().GetRate().Amount).Mul(cache.GetCapacityInt())
-}
-func (cache *AgreementCache) GetRemainingCollateralDec() math.LegacyDec {
-	return math.LegacyNewDecFromInt(cache.GetRemainingCollateral())
+	return cache.GetProvider().GetProvider().ServiceCost(cache.GetCapacity(), cache.GetDurationRemaining())
 }
 
 /* Committing Setters */
@@ -328,7 +308,26 @@ func (cache *AgreementCache) payConsumer(amount math.Int) error {
 		return err
 	}
 
-	coins := sdk.NewCoins(sdk.NewCoin(cache.GetProvider().GetRate().Denom, amount))
+	provider := cache.GetProvider()
+	p := provider.GetProvider()
+	reserve, pending, err := p.Accounting()
+	debit := math.LegacyNewDecFromInt(amount)
+	if err != nil {
+		return types.NewAgreementSettlementError(cache.ID(), "invalid_reserve")
+	}
+	if reserve.LT(debit) {
+		if !p.ReserveSetAside {
+			return types.NewAgreementSettlementError(cache.ID(), "invalid_reserve")
+		}
+		// An external repair can fund an exact refund after migration. Use
+		// only what this refund needs, without booking donations as revenue.
+		held := cache.CC.k.bankKeeper.SpendableCoin(cache.CC.ctx, provider.GetCollateralPoolLocation(), p.Rate.Denom).Amount
+		if held.Sub(pending).LT(amount) {
+			return types.NewAgreementSettlementError(cache.ID(), "invalid_reserve")
+		}
+		reserve = debit
+	}
+	coins := sdk.NewCoins(sdk.NewCoin(provider.GetRate().Denom, amount))
 
 	if err := cache.CC.k.bankKeeper.SendCoins(cache.CC.ctx, cache.GetProvider().GetCollateralPoolLocation(), account, coins); err != nil {
 		return types.NewAgreementSettlementError(cache.GetAgreementId(), "payout_failed").
@@ -338,46 +337,50 @@ func (cache *AgreementCache) payConsumer(amount math.Int) error {
 			WithAmount(coins.String())
 	}
 
+	provider.setReserve(reserve.Sub(debit))
 	return nil
 }
 
-// providerCancellationPenaltyAmount is what the provider forfeits for the time
-// already served, based on the penalty rate they published.
-func (cache *AgreementCache) providerCancellationPenaltyAmount() math.Int {
-	rate := math.LegacyNewDecFromInt(cache.GetProvider().GetRate().Amount)
-	return cache.GetDurationPastDec().Mul(rate).Mul(cache.GetCapacityDec()).Mul(cache.GetProvider().GetProviderCancellationPenalty()).TruncateInt()
+// Keep the full fractional holdback until the contract is settled or rebased.
+func (cache *AgreementCache) holdback() math.LegacyDec {
+	provider := cache.GetProvider().GetProvider()
+	served := provider.ServiceCost(cache.GetCapacity(), cache.GetDurationPast())
+	return math.LegacyNewDecFromInt(served).Mul(provider.ProviderCancellationPenalty)
 }
 
-// PayoutVoidedProviderCancellationPenalty releases the cancellation penalty to
-// the provider, for the cases where they did not cancel and so keep it. This is
-// provider revenue and is subordinate to consumer collateral, so it is clamped
-// to what the pool can spare.
 func (cache *AgreementCache) PayoutVoidedProviderCancellationPenalty() {
 	provider := cache.GetProvider()
-	provider.SweepRevenue(provider.GetEarningsPoolLocation(), cache.providerCancellationPenaltyAmount(), cache.GetAgreementId())
-}
-
-func (cache *AgreementCache) PayoutProviderCancellationPenalty() error {
-	return cache.payConsumer(cache.providerCancellationPenaltyAmount())
+	// Expiry and zero-height export must not price an unverified legacy
+	// contract. Any holdback stays in the reserve until the last removal.
+	if provider.GetProvider().ReserveSetAside {
+		return
+	}
+	provider.releaseRevenue(cache.holdback(), cache.ID())
 }
 
 func (cache *AgreementCache) PayoutConsumerCancellationPenaltyAndReturnCollateral() error {
-	penalty := cache.GetRemainingCollateralDec().Mul(cache.GetProvider().GetConsumerCancellationPenalty()).TruncateInt()
-
-	// The consumer gets what is left of their collateral first; the penalty they
-	// forfeit is provider revenue and only settles once they are whole.
-	if err := cache.payConsumer(cache.GetRemainingCollateral().Sub(penalty)); err != nil {
-		return err
-	}
-
-	provider := cache.GetProvider()
-	provider.SweepRevenue(provider.GetEarningsPoolLocation(), penalty, cache.GetAgreementId())
-
-	return nil
+	return cache.settleConsumerCancellation(cache.GetRemainingCollateral())
 }
 
-func (cache *AgreementCache) ReturnRemainingCollateral() error {
-	return cache.payConsumer(cache.GetRemainingCollateral())
+// Closing cancels all unused service. A resize cancels only what no longer
+// buys a whole block. Round up on each cancellation so splitting the amount
+// cannot reduce the fee, and pay the consumer before releasing any revenue.
+func (cache *AgreementCache) settleConsumerCancellation(cancelled math.Int) error {
+	if cancelled.IsZero() {
+		return nil
+	}
+	provider := cache.GetProvider()
+	penalty := math.LegacyNewDecFromInt(cancelled).Mul(provider.GetConsumerCancellationPenalty()).Ceil().TruncateInt()
+	if penalty.GT(cancelled) {
+		penalty = cancelled
+	}
+	if err := cache.payConsumer(cancelled.Sub(penalty)); err != nil {
+		return err
+	}
+	if penalty.IsPositive() {
+		provider.releaseRevenue(math.LegacyNewDecFromInt(penalty), cache.ID())
+	}
+	return nil
 }
 
 // PayoutProviderCancellationPenaltyAndReturnCollateral pays the consumer the
@@ -389,7 +392,13 @@ func (cache *AgreementCache) ReturnRemainingCollateral() error {
 // and the collateral abort, leaving the agreement alive to re-pay the penalty
 // on a later teardown (TearingDown is per-operation only).
 func (cache *AgreementCache) PayoutProviderCancellationPenaltyAndReturnCollateral() error {
-	return cache.payConsumer(cache.providerCancellationPenaltyAmount().Add(cache.GetRemainingCollateral()))
+	holdback := cache.holdback()
+	if err := cache.payConsumer(holdback.TruncateInt().Add(cache.GetRemainingCollateral())); err != nil {
+		return err
+	}
+	// The consumer receives whole coins. Only the unused fraction is released.
+	cache.GetProvider().releaseRevenue(holdback.Sub(holdback.TruncateDec()), cache.ID())
+	return nil
 }
 
 // beginTeardown claims the single settlement this agreement is entitled to in
@@ -443,6 +452,7 @@ func (cache *AgreementCache) removeAgreement() {
 	cache.CC.k.RemoveAgreement(cache.CC.ctx, cache.GetAgreement())
 
 	cache.Deleted = true
+	cache.GetProvider().releaseIdleReserve()
 
 	cache.CC.ClearPermissionsForObject(cache.ID())
 }
@@ -467,6 +477,18 @@ func (cache *AgreementCache) checkpointProvider() error {
 // collateral pool able to fail late — the case the solvency invariant and the
 // shortfall event exist to surface.
 func (cache *AgreementCache) assertConsumerPayable() error {
+	// A set-aside provider may still owe an exact refund. Verify the
+	// individual contract before destroying the allocation or doing any
+	// unchecked service-cost arithmetic on a legacy record.
+	p := cache.GetProvider().GetProvider()
+	if p.ReserveSetAside {
+		if cache.GetEndBlock() <= cache.GetStartBlock() || p.ValidateTerms() != nil {
+			return types.NewAgreementSettlementError(cache.ID(), "invalid_terms")
+		}
+		if _, err := p.Quote(cache.GetCapacity(), cache.GetDuration()); err != nil {
+			return err
+		}
+	}
 	_, err := cache.consumerAccount()
 	return err
 }
@@ -513,6 +535,9 @@ func (cache *AgreementCache) PrematureCloseByProvider() (err error) {
 }
 
 func (cache *AgreementCache) PrematureCloseByConsumer() (err error) {
+	if cache.GetProvider().GetProvider().Closing {
+		return cache.PrematureCloseByProvider()
+	}
 	if !cache.beginTeardown() {
 		return nil
 	}
@@ -709,7 +734,7 @@ func (cache *AgreementCache) SetEndBlock(endBlock uint64) {
 func endBlockFor(startBlock uint64, duration uint64) (uint64, error) {
 	endBlock := startBlock + duration
 
-	if endBlock < startBlock {
+	if endBlock < startBlock || endBlock > stdmath.MaxInt64 {
 		return 0, types.NewParameterValidationError("duration", duration, "above_maximum")
 	}
 
@@ -752,9 +777,9 @@ func (cache *AgreementCache) verifyExpirationHeight(endBlock uint64) error {
 }
 
 func (cache *AgreementCache) rescaledDuration(newCapacity uint64) (uint64, error) {
-	scaled := math.NewIntFromUint64(cache.GetDurationRemaining()).
-		Mul(cache.GetCapacityInt()).
-		Quo(math.NewIntFromUint64(newCapacity))
+	value := math.NewIntFromUint64(cache.GetDurationRemaining()).Mul(cache.GetCapacityInt())
+	divisor := math.NewIntFromUint64(newCapacity)
+	scaled := value.Quo(divisor)
 
 	if !scaled.IsUint64() {
 		return 0, types.NewParameterValidationError("capacity", newCapacity, "duration_overflow")
@@ -766,6 +791,12 @@ func (cache *AgreementCache) rescaledDuration(newCapacity uint64) (uint64, error
 	}
 
 	return rescaled, nil
+}
+
+// Price the discarded service against the old window before rebasing it.
+func (cache *AgreementCache) settleResizeRemainder(newCapacity, newDuration uint64) error {
+	kept := cache.GetProvider().GetProvider().ServiceCost(newCapacity, newDuration)
+	return cache.settleConsumerCancellation(cache.GetRemainingCollateral().Sub(kept))
 }
 
 func (cache *AgreementCache) CapacityIncrease(amount uint64) error {
@@ -808,6 +839,13 @@ func (cache *AgreementCache) CapacityIncrease(amount uint64) error {
 		return err
 	}
 
+	// Settle the old load and any partial cancellation before the rebase.
+	if err := cache.checkpointProvider(); err != nil {
+		return err
+	}
+	if err := cache.settleResizeRemainder(newCapacity, newDuration); err != nil {
+		return err
+	}
 	// Everything that can fail is behind us. The penalty has to be priced before
 	// the mutations below, because SetStartBlock resets the elapsed span it is
 	// measured over and the capacity write changes the rate it is charged at.
@@ -875,6 +913,13 @@ func (cache *AgreementCache) CapacityDecrease(amount uint64) error {
 		return err
 	}
 
+	// Settle the old load and any partial cancellation before the rebase.
+	if err := cache.checkpointProvider(); err != nil {
+		return err
+	}
+	if err := cache.settleResizeRemainder(newCapacity, newDuration); err != nil {
+		return err
+	}
 	// Everything that can fail is behind us. The penalty has to be priced before
 	// the mutations below, because SetStartBlock resets the elapsed span it is
 	// measured over and the capacity write changes the rate it is charged at.
@@ -910,7 +955,7 @@ func (cache *AgreementCache) DurationIncrease(amount uint64) error {
 		return types.NewParameterValidationError("duration", amount, "invalid_window")
 	}
 	newEndBlock := endBlock + amount
-	if newEndBlock < endBlock {
+	if newEndBlock < endBlock || newEndBlock > stdmath.MaxInt64 {
 		return types.NewParameterValidationError("duration", amount, "above_maximum")
 	}
 
@@ -924,6 +969,11 @@ func (cache *AgreementCache) DurationIncrease(amount uint64) error {
 		return err
 	}
 
+	// Even if the incremental charge fits, the full contract must remain
+	// representable when computing refunds and cancellation penalties.
+	if _, err := cache.GetProvider().GetProvider().Quote(cache.GetCapacity(), newDuration); err != nil {
+		return err
+	}
 
 	cache.SetEndBlock(newEndBlock)
 	cache.Changed = true

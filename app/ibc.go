@@ -71,11 +71,11 @@ func (app *App) registerIBCModules() {
 		app.appCodec,
 		runtime.NewKVStoreService(app.GetKey(ibctransfertypes.StoreKey)),
 		app.GetSubspace(ibctransfertypes.ModuleName),
-		app.IBCKeeper.ChannelKeeper, // ICS4Wrapper
+		&alphaGate{ICS4Wrapper: app.IBCKeeper.ChannelKeeper, app: app, routes: reviewedAlphaRoutes()},
 		app.IBCKeeper.ChannelKeeper,
 		app.MsgServiceRouter(),
 		app.AccountKeeper,
-		app.BankKeeper,
+		transferBank{BankKeeper: app.BankKeeper},
 		authority,
 	)
 

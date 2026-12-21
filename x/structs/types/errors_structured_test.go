@@ -3,6 +3,9 @@ package types
 import (
 	"errors"
 	"testing"
+
+	sdkerrors "cosmossdk.io/errors"
+	"github.com/stretchr/testify/require"
 )
 
 // =============================================================================
@@ -683,10 +686,14 @@ func TestWorkFailureError(t *testing.T) {
 
 	// Test LogFields()
 	fields := err.LogFields()
-	assertLogFieldsContain(t, fields, "error_type", "operation", "struct_id", "hash_input")
+	assertLogFieldsContain(t, fields, "error_type", "operation", "struct_id", "hash_input", "reason", "opens_at")
 
 	// Test Unwrap()
 	assertErrorIs(t, err, ErrWorkFailure)
+
+	// The reason separates a proof sent too early from one that is wrong.
+	err.OpensAt = 126
+	assertContains(t, err.WithReason("not_open").Error(), "not_open until height 126")
 }
 
 // =============================================================================
@@ -813,6 +820,7 @@ func TestFuelInfuseError(t *testing.T) {
 func TestStructuredErrorInterface(t *testing.T) {
 	// Verify all error types implement StructuredError
 	var _ StructuredError = &ObjectNotFoundError{}
+	var _ StructuredError = &FleetDepotError{}
 	var _ StructuredError = &InsufficientChargeError{}
 	var _ StructuredError = &PermissionError{}
 	var _ StructuredError = &PlayerPowerError{}
@@ -897,5 +905,62 @@ func TestErrorCodesAreUnique(t *testing.T) {
 	// This test verifies we have 25 unique codes
 	if len(codes) != 25 {
 		t.Errorf("expected 25 unique error codes, got %d", len(codes))
+	}
+}
+
+func TestFleetDepotErrorCategories(t *testing.T) {
+	for reason, code := range map[string]uint32{
+		"invalid_amount": 1851, "price_limit": 1852, "defense_limit": 1853, "bad_proof": 1854,
+		"broken_station_link": 1855, "incompatible_account": 1856, "corrupt_record": 1857,
+	} {
+		err := error(NewFleetDepotError(reason))
+		require.Equal(t, code, err.(*FleetDepotError).Code(), reason)
+		_, abci, _ := sdkerrors.ABCIInfo(err, false)
+		require.Equal(t, code, abci, reason)
+		require.ErrorContains(t, err, reason)
+	}
+}
+
+// Every structured error must reach the transaction result with its own code
+// and codespace, which the SDK reads through ABCICode, not Unwrap.
+func TestStructuredErrorsReportCodeOnChain(t *testing.T) {
+	for _, err := range []StructuredError{
+		&ObjectNotFoundError{},
+		&InsufficientChargeError{},
+		&PermissionError{},
+		&PlayerPowerError{},
+		&PlayerAffordabilityError{},
+		&StructStateError{},
+		&StructCapabilityError{},
+		&StructCannotDefendError{},
+		&FleetCommandError{},
+		&FleetStateError{},
+		&StructOwnershipError{},
+		&StructLocationError{},
+		&CombatTargetingError{},
+		&StructBuildError{},
+		&PlayerHaltedError{},
+		&PlayerRequiredError{},
+		&AddressValidationError{},
+		&DelegationTransferError{},
+		&GuildMembershipError{},
+		&GuildUpdateError{},
+		&GuildBankDestinationError{},
+		&GuildBankConfiscationError{},
+		&AllocationError{},
+		&ReactorError{},
+		&WorkFailureError{},
+		&ProviderAccessError{},
+		&ParameterValidationError{},
+		&AgreementSettlementError{},
+		&PlanetStateError{},
+		&FuelInfuseError{},
+		&FleetDepotError{},
+	} {
+		codespace, code, _ := sdkerrors.ABCIInfo(err, false)
+		require.Equal(t, ModuleName, codespace, "%T", err)
+		require.Equal(t, err.Code(), code, "%T", err)
+		require.True(t, errors.Is(err, err.Unwrap()), "%T", err)
+		require.Equal(t, err.Unwrap().(*sdkerrors.Error).ABCICode(), code, "%T matches its sentinel", err)
 	}
 }

@@ -54,11 +54,12 @@ pd_execute() {
 }
 
 pd_require_planet() {
-    local output="$1" kind="$2" attempt hp sid round mode
+    local output="$1" kind="$2" attempt hp sid round mode completion=ready
+    if [ "${kind}" = 14 ]; then completion=built; fi
     # BuildLimit=1. Retire an unsuitable live fixture through verified combat,
     # then rebuild once; missing state or unsuccessful attacks never mean skip.
     for attempt in 1 2; do
-        combat_require_struct "${output}" 6 "${kind}" planet "${PLAYER_6_PLANET_ID}" land "PDC sequence planet fixture" || return 1
+        combat_require_struct "${output}" 6 "${kind}" planet "${PLAYER_6_PLANET_ID}" land "PDC sequence planet fixture" "" player_6 "${completion}" || return 1
         sid="${!output}"
         hp=$(query query structs struct "${sid}" | jq -er '.structAttributes.health') || return 1
         if [ "${kind}" = 19 ]; then

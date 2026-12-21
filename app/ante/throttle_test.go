@@ -584,3 +584,41 @@ func TestThrottleDecorator_UnauthorizedReservesNothingInEveryPhase(t *testing.T)
 		})
 	}
 }
+
+func TestRaidProofRequiresCanonicalFleetBeforeReservation(t *testing.T) {
+	mk := newMockAnteKeeper()
+	dec := sante.NewThrottleDecorator(mk)
+	next, called := identityHandler()
+	for _, id := range []string{"9-01", "9-0", "5-1", "9-18446744073709551616"} {
+		msg := &types.MsgPlanetRaidComplete{Creator: "structs1alice", FleetId: id}
+		_, err := dec.AnteHandle(deliverCtx(), mockTx{msgs: []sdk.Msg{msg}}, false, next)
+		require.ErrorIs(t, err, sante.ErrMalformedProofTarget)
+		require.False(t, *called)
+	}
+}
+
+func TestFleetDepotProofSharesOnlyItsHullSlot(t *testing.T) {
+	mk := newMockAnteKeeper()
+	dec := sante.NewThrottleDecorator(mk)
+	next, _ := identityHandler()
+	attempt := func(msg sdk.Msg) error {
+		_, err := dec.AnteHandle(deliverCtx(), mockTx{msgs: []sdk.Msg{msg}}, false, next)
+		return err
+	}
+	sale := &types.MsgFleetDepotSell{Creator: "structs1seller", StructId: "5-01"}
+	require.Error(t, attempt(sale))
+	require.Empty(t, mk.throttleKeys)
+	sale.StructId = "5-1"
+	mk.throttleAuthDenied["structs1seller|5-1"] = true
+	// Unauthorized at the ante: skip the reservation, leave refusal to the handler.
+	require.NoError(t, attempt(sale))
+	require.Empty(t, mk.throttleKeys)
+	delete(mk.throttleAuthDenied, "structs1seller|5-1")
+	require.NoError(t, attempt(&types.MsgStructBuildComplete{Creator: sale.Creator, StructId: sale.StructId}))
+	require.ErrorIs(t, attempt(sale), sante.ErrProofAlreadyAttemptedThisBlock)
+	sale.StructId = "5-2"
+	require.NoError(t, attempt(sale))
+	require.ErrorIs(t, attempt(sale), sante.ErrProofAlreadyAttemptedThisBlock)
+	sale.StructId = "5-3"
+	require.NoError(t, attempt(sale))
+}

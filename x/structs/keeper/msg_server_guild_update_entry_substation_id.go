@@ -46,6 +46,5 @@ func (k msgServer) GuildUpdateEntrySubstationId(goCtx context.Context, msg *type
         guild.SetEntrySubstationId(msg.EntrySubstationId)
     }
 
-	cc.CommitAll()
-	return &types.MsgGuildUpdateResponse{}, nil
+	return &types.MsgGuildUpdateResponse{}, cc.CommitAll()
 }

@@ -476,6 +476,7 @@ func TestArch_ThrottleTargetAuthMatchesHandlers(t *testing.T) {
 	// the permission it resolves to in x/structs/keeper/player_cache.go.
 	permByCanMethod := map[string]types.Permission{
 		"CanBePlayedBy":     types.PermPlay,
+		"CanSellBy":         types.PermPlay | types.PermTokenTransfer,
 		"CanBuildHashedBy":  types.PermHashBuild,
 		"CanMineHashedBy":   types.PermHashMine,
 		"CanRefineHashedBy": types.PermHashRefine,
@@ -622,6 +623,7 @@ func TestThrottleTargetAuthTargetsMatchThrottleKeys(t *testing.T) {
 		field string
 		kind  types.ObjectType
 	}{
+		"/structs.structs.MsgFleetDepotSell":            {"StructId", types.ObjectType_struct},
 		"/structs.structs.MsgStructBuildComplete":       {"StructId", types.ObjectType_struct},
 		"/structs.structs.MsgStructOreMinerComplete":    {"StructId", types.ObjectType_struct},
 		"/structs.structs.MsgStructOreRefineryComplete": {"StructId", types.ObjectType_struct},

@@ -14,8 +14,8 @@ import (
 // height: unearned consumer collateral plus the provider-cancellation amount
 // accrued over served blocks.
 //
-// Confiscation and the solvency invariant share this calculation. Duplicating it
-// would let a guild burn value the invariant still considers owed.
+// This is the immediate consumer claim only. Never use it as a sweep or
+// confiscation limit. Those must protect the full checkpoint reserve.
 func (k Keeper) ProviderCollateralObligation(ctx context.Context, provider types.Provider) math.Int {
 	if provider.Rate.Denom == "" || provider.Rate.Amount.IsNil() || provider.ProviderCancellationPenalty.IsNil() {
 		return math.ZeroInt()
@@ -25,14 +25,13 @@ func (k Keeper) ProviderCollateralObligation(ctx context.Context, provider types
 	owed := math.ZeroInt()
 
 	for _, agreement := range k.GetAllAgreementByProviderIndex(ctx, provider.Id) {
-		capacity := math.NewIntFromUint64(agreement.Capacity)
 		serviceBlock := clampToWindow(currentBlock, agreement.StartBlock, agreement.EndBlock)
 
-		unearnedBlocks := math.NewIntFromUint64(blocksBetween(serviceBlock, agreement.EndBlock))
-		owed = owed.Add(unearnedBlocks.Mul(provider.Rate.Amount).Mul(capacity))
+		unearned := provider.ServiceCost(agreement.Capacity, blocksBetween(serviceBlock, agreement.EndBlock))
+		owed = owed.Add(unearned)
 
-		servedBlocks := math.NewIntFromUint64(blocksBetween(agreement.StartBlock, serviceBlock))
-		accrued := math.LegacyNewDecFromInt(servedBlocks.Mul(provider.Rate.Amount).Mul(capacity))
+		served := provider.ServiceCost(agreement.Capacity, blocksBetween(agreement.StartBlock, serviceBlock))
+		accrued := math.LegacyNewDecFromInt(served)
 		owed = owed.Add(accrued.Mul(provider.ProviderCancellationPenalty).TruncateInt())
 	}
 

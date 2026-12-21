@@ -1,7 +1,6 @@
 package simulation
 
 import (
-	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"math/rand"
@@ -54,7 +53,7 @@ func SimulateMsgStructBuildInitiate(
 			}
 			// After exploring, the fleet needs to be set up
 			playerCache.GetFleet().MigrateToNewPlanet(playerCache.GetPlanet())
-			playerCache.Commit()
+			cc.CommitAll()
 		}
 
 		// Get available struct types (limit to reasonable range)
@@ -541,8 +540,10 @@ func SimulateMsgAddressRegister(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAddressRegister{}), "account not found"), nil, nil
 		}
 
-		// Get or create player for the creator
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAddressRegister{}), "player not found"), nil, nil
+		}
 
 		// Get a random account to register as a new address (different from creator)
 		newAccount, _ := simtypes.RandomAcc(r, accs)
@@ -612,8 +613,10 @@ func SimulateMsgPlayerSend(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlayerSend{}), "account not found"), nil, nil
 		}
 
-		// Get or create player for the sender
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlayerSend{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		// Check if sender has assets permission
@@ -682,7 +685,10 @@ func SimulateMsgGuildMembershipRequest(
 		}
 
 		// Get or create player
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgGuildMembershipRequest{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		// Get guilds, excluding the player's current guild (same-guild request would fail)
@@ -734,7 +740,10 @@ func SimulateMsgGuildMembershipJoin(
 		}
 
 		// Get or create player
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgGuildMembershipJoin{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		// Get guilds, excluding the player's current guild (same-guild join would fail)
@@ -786,7 +795,10 @@ func SimulateMsgPlanetExplore(
 		}
 
 		// Get or create player
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlanetExplore{}), "player not found"), nil, nil
+		}
 
 		msg := &types.MsgPlanetExplore{
 			Creator:  simAccount.Address.String(),
@@ -821,7 +833,10 @@ func SimulateMsgReactorInfuse(
 		}
 
 		// Get or create player
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgReactorInfuse{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		// Check if player is in a guild
@@ -909,7 +924,10 @@ func SimulateCommandShipBuildInitiate(
 		}
 
 		// Get or create player
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildInitiate{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		// Ensure player has explored a planet
@@ -921,7 +939,7 @@ func SimulateCommandShipBuildInitiate(
 			}
 			// After exploring, the fleet needs to be set up
 			playerCache.GetFleet().MigrateToNewPlanet(playerCache.GetPlanet())
-			playerCache.Commit()
+			cc.CommitAll()
 		}
 
 		// Check if player already has a command ship
@@ -960,7 +978,19 @@ func SimulateCommandShipBuildInitiate(
 	}
 }
 
-// SimulateCommandShipBuildComplete generates a MsgStructBuildComplete for command ships when difficulty <= 2
+func simulatedWork(v *types.WorkView, err error) (string, string) {
+    if err != nil || v == nil || v.Work == 0 || v.Work > 256 { return "", "" }
+    var buf [40]byte
+    copy(buf[:], v.Challenge)
+    for i := uint64(0); i < 10000; i++ {
+        hash := types.WorkDigest(&buf, i)
+        proof, nonce := hex.EncodeToString(hash[:]), strconv.FormatUint(i, 10)
+        if types.CheckWorkProof(v.Challenge, v.Work, proof, nonce) { return proof, nonce }
+    }
+    return "", ""
+}
+
+// SimulateCommandShipBuildComplete attempts a cheap, eligible build proof.
 func SimulateCommandShipBuildComplete(
 	k keeper.Keeper,
 	ak types.AccountKeeper,
@@ -999,15 +1029,6 @@ func SimulateCommandShipBuildComplete(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "struct not found"), nil, nil
 		}
 
-		// Check current difficulty
-		currentAge := uint64(ctx.BlockHeight()) - structCache.GetBlockStartBuild()
-		difficulty := types.CalculateDifficulty(currentAge, structCache.GetStructType().BuildDifficulty)
-
-		// Only complete if difficulty <= 2
-		if difficulty > 2 {
-			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), fmt.Sprintf("difficulty too high: %d", difficulty)), nil, nil
-		}
-
 		// Find a random account that can play this struct
 		simAccount, _ := simtypes.RandomAcc(r, accs)
 		activePlayer, err := cc.GetSigningPlayer(simAccount.Address.String())
@@ -1018,35 +1039,14 @@ func SimulateCommandShipBuildComplete(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "no permission"), nil, nil
 		}
 
-		// Calculate hash that meets difficulty requirements
-		buildStartBlockString := strconv.FormatUint(structCache.GetBlockStartBuild(), 10)
-		nonce := uint64(0)
-		var proof string
-		var hashInput string
-
-		// Try nonces until we find one that meets the difficulty
-		for nonce < 1000000 { // Limit search to prevent infinite loops
-			nonce++
-			hashInput = targetStruct.Id + "BUILD" + buildStartBlockString + "NONCE" + strconv.FormatUint(nonce, 10)
-			hash := sha256.New()
-			hash.Write([]byte(hashInput))
-			proof = hex.EncodeToString(hash.Sum(nil))
-
-			// Check if proof meets difficulty
-			if valid, _ := types.HashBuildAndCheckDifficulty(hashInput, proof, currentAge, structCache.GetStructType().BuildDifficulty); valid {
-				break
-			}
-		}
-
-		if nonce >= 1000000 {
-			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "could not find valid proof"), nil, nil
-		}
+        proof, nonce := simulatedWork(k.BuildWork(ctx,&types.QueryBuildWorkRequest{StructId:targetStruct.Id}))
+        if proof=="" {return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "no eligible build"), nil, nil}
 
 		msg := &types.MsgStructBuildComplete{
 			Creator:  simAccount.Address.String(),
 			StructId: targetStruct.Id,
 			Proof:    proof,
-			Nonce:    strconv.FormatUint(nonce, 10),
+			Nonce:    nonce,
 		}
 
 		// Execute the message using the message server
@@ -1383,10 +1383,12 @@ func SimulateMsgAgreementOpen(
 		durationMax := providerCache.GetDurationMaximum()
 
 		// Random capacity and duration within provider's constraints
-		capacity := capacityMin
-		if capacityMax > capacityMin {
-			capacity = capacityMin + uint64(r.Int63n(int64(capacityMax-capacityMin)+1))
+		unit := provider.PricingUnit()
+		first, last := (max(1, capacityMin)-1)/unit+1, capacityMax/unit
+		if first > last {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementOpen{}), "no whole increment"), nil, nil
 		}
+		capacity := (first + r.Uint64()%(last-first+1)) * unit
 
 		duration := durationMin
 		if durationMax > durationMin {
@@ -1394,11 +1396,10 @@ func SimulateMsgAgreementOpen(
 		}
 
 		// Check if player can afford the collateral
-		rate := providerCache.GetRate()
-		durationInt := math.NewIntFromUint64(duration)
-		capacityInt := math.NewIntFromUint64(capacity)
-		collateralAmount := durationInt.Mul(capacityInt).Mul(rate.Amount)
-		collateralCoin := sdk.NewCoin(rate.Denom, collateralAmount)
+		collateralCoin, err := providerCache.GetProvider().Quote(capacity, duration)
+		if err != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementOpen{}), err.Error()), nil, nil
+		}
 
 		sourceAcc, errParam := sdk.AccAddressFromBech32(simAccount.Address.String())
 		if errParam != nil {
@@ -1522,13 +1523,12 @@ func SimulateMsgAgreementCapacityIncrease(
 		agreementCache := cc.GetAgreement(agreement.Id)
 		provider := agreementCache.GetProvider()
 
-		capacityIncrease := uint64(r.Int63n(100) + 1)
-		if agreement.Capacity+capacityIncrease > provider.GetCapacityMaximum() {
-			capacityIncrease = provider.GetCapacityMaximum() - agreement.Capacity
-			if capacityIncrease == 0 {
-				return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementCapacityIncrease{}), "at max capacity"), nil, nil
-			}
+		unit := provider.GetProvider().PricingUnit()
+		maxIncrease := (provider.GetCapacityMaximum() - agreement.Capacity) / unit
+		if maxIncrease == 0 {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementCapacityIncrease{}), "at max capacity"), nil, nil
 		}
+		capacityIncrease := (1 + r.Uint64()%min(100, maxIncrease)) * unit
 
 		msg := &types.MsgAgreementCapacityIncrease{
 			Creator:          simAccount.Address.String(),
@@ -1587,12 +1587,13 @@ func SimulateMsgAgreementCapacityDecrease(
 		agreementCache := cc.GetAgreement(agreement.Id)
 		provider := agreementCache.GetProvider()
 
-		maxDecrease := agreement.Capacity - provider.GetCapacityMinimum()
+		unit := provider.GetProvider().PricingUnit()
+		maxDecrease := (agreement.Capacity - provider.GetCapacityMinimum()) / unit
 		if maxDecrease == 0 {
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementCapacityDecrease{}), "at min capacity"), nil, nil
 		}
 
-		capacityDecrease := uint64(r.Int63n(int64(maxDecrease)) + 1)
+		capacityDecrease := (1 + r.Uint64()%maxDecrease) * unit
 
 		msg := &types.MsgAgreementCapacityDecrease{
 			Creator:          simAccount.Address.String(),
@@ -1650,11 +1651,10 @@ func SimulateMsgAgreementDurationIncrease(
 
 		durationIncrease := uint64(r.Int63n(50) + 1)
 
-		rate := provider.GetRate()
-		durationInt := math.NewIntFromUint64(durationIncrease)
-		capacityInt := math.NewIntFromUint64(agreement.Capacity)
-		collateralAmount := durationInt.Mul(capacityInt).Mul(rate.Amount)
-		collateralCoin := sdk.NewCoin(rate.Denom, collateralAmount)
+		collateralCoin, err := provider.GetProvider().Quote(agreement.Capacity, durationIncrease)
+		if err != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgAgreementDurationIncrease{}), err.Error()), nil, nil
+		}
 
 		sourceAcc, errParam := sdk.AccAddressFromBech32(simAccount.Address.String())
 		if errParam != nil {
@@ -1862,7 +1862,10 @@ func SimulateMsgFleetMove(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgFleetMove{}), "account not found"), nil, nil
 		}
 
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgFleetMove{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		if !playerCache.HasPlanet() {
@@ -1936,28 +1939,8 @@ func SimulateMsgStructBuildComplete(
 		}
 
 		structure := validStructs[r.Intn(len(validStructs))]
-		structCache := cc.GetStruct(structure.Id)
-
-		// Calculate proof of work if difficulty is low enough
-		currentAge := uint64(ctx.BlockHeight()) - structCache.GetBlockStartBuild()
-		difficulty := types.CalculateDifficulty(currentAge, structCache.GetStructType().BuildDifficulty)
-
-		var proof string
-		var nonce string
-		if difficulty <= 2 {
-			// Generate proof of work
-			for i := 0; i < 10000; i++ {
-				nonce = fmt.Sprintf("%d", r.Int63())
-				hashInput := structure.Id + nonce
-				proof = types.HashBuild(hashInput)
-				if valid, _ := types.HashBuildAndCheckDifficulty(hashInput, proof, currentAge, structCache.GetStructType().BuildDifficulty); valid {
-					break
-				}
-			}
-		} else {
-			// Difficulty too high, skip
-			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "difficulty too high"), nil, nil
-		}
+        proof, nonce := simulatedWork(k.BuildWork(ctx,&types.QueryBuildWorkRequest{StructId:structure.Id}))
+        if proof=="" {return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgStructBuildComplete{}), "no eligible build"), nil, nil}
 
 		msg := &types.MsgStructBuildComplete{
 			Creator:  simAccount.Address.String(),
@@ -3043,7 +3026,10 @@ func SimulateMsgPlanetRaidComplete(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlanetRaidComplete{}), "account not found"), nil, nil
 		}
 
-		player := cc.UpsertPlayer(simAccount.Address.String())
+		player, lookupErr := cc.GetPlayerByAddress(simAccount.Address.String())
+		if lookupErr != nil {
+			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlanetRaidComplete{}), "player not found"), nil, nil
+		}
 		playerCache := cc.GetPlayer(player.GetPlayerId())
 
 		if !playerCache.HasPlanet() {
@@ -3055,9 +3041,8 @@ func SimulateMsgPlanetRaidComplete(
 			return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlanetRaidComplete{}), "player has no fleet"), nil, nil
 		}
 
-		// Generate proof and nonce (simplified for simulation)
-		nonce := fmt.Sprintf("%d", r.Int63())
-		proof := types.HashBuild(fleet.GetFleetId() + nonce)
+        proof, nonce := simulatedWork(k.RaidWork(ctx,&types.QueryRaidWorkRequest{FleetId:fleet.GetFleetId()}))
+        if proof=="" {return simtypes.NoOpMsg(types.ModuleName, sdk.MsgTypeURL(&types.MsgPlanetRaidComplete{}), "no eligible raid"), nil, nil}
 
 		msg := &types.MsgPlanetRaidComplete{
 			Creator: simAccount.Address.String(),

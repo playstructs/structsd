@@ -2,7 +2,9 @@ syntax = "proto3";
 
 
 package structs.structs;
+import "structs/structs/fleet_depot.proto";
 
+import "structs/structs/production.proto";
 import "amino/amino.proto";
 import "gogoproto/gogo.proto";
 import "structs/structs/params.proto";
@@ -92,6 +94,15 @@ message GenesisState {
   uint64 stakingUnbondingId = 45;
   // Once enabled, falling validator counts never disable the inflow cap.
   bool reactorStakeCapActive = 46;
+  ProductionClock productionClock = 47;
+  repeated ProductionOwner productionOwners = 48;
+  uint32 productionVersion = 49;
+  repeated ProviderRecovery providerRecoveries = 50 [(gogoproto.nullable) = false];
+  repeated IbcAlphaWindow ibcAlphaWindows = 51 [(gogoproto.nullable) = false];
+  repeated FleetDepot fleetDepotList = 52 [(gogoproto.nullable) = false];
+  // Guilds whose depot could not be provisioned at migration. Preserve their
+  // disabled status across restarts without accepting incomplete market data.
+  repeated string skippedFleetDepotGuilds = 53;
   repeated  GridRecord                 gridList               = 21;
   repeated  string              gridCascadeQueue = 30;
 
@@ -101,4 +112,12 @@ message GenesisState {
   repeated  Fleet               fleetList       = 23 [(gogoproto.nullable) = false];
 
 
+}
+
+// Gross native exports by UTC hour, newest first. Route approvals and caps
+// are release policy and cannot be supplied by a genesis file.
+message IbcAlphaWindow {
+  string channel_id = 1;
+  int64 latest_hour = 2;
+  repeated uint64 amounts = 3;
 }

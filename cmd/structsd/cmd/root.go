@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"os"
 	"strings"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/spf13/pflag"
 
 	"structs/app"
+	structstypes "structs/x/structs/types"
 )
 
 // NewRootCmd creates a new root command for structsd. It is called once in the main function.
@@ -123,8 +125,34 @@ func NewRootCmd() *cobra.Command {
 	if err := autoCliOpts.EnhanceRootCommand(rootCmd); err != nil {
 		panic(err)
 	}
+	setStructsPaginationHelp(rootCmd)
 
 	return rootCmd
+}
+
+// AutoCLI expands PageRequest into page-* flags without consulting the RPC's
+// FlagOptions. Adjust only Structs queries once those flags exist.
+func setStructsPaginationHelp(root *cobra.Command) {
+	queries, _, err := root.Find([]string{"query", structstypes.ModuleName})
+	if err != nil {
+		panic(err)
+	}
+	for _, cmd := range queries.Commands() {
+		cmd.Flags().VisitAll(func(f *pflag.Flag) {
+			switch f.Name {
+			case "page-count-total":
+				f.Hidden = true // Still accepted for compatibility. The keeper always disables total counts.
+			case "page-key":
+				f.Usage = "Continue with the previous response's base64 next_key. Total counts are unavailable"
+			case "page-limit":
+				f.Usage = fmt.Sprintf("Results per page (default %d, maximum %d)", structstypes.QueryPageLimitDefault, structstypes.QueryPageLimitMaximum)
+			case "page-offset":
+				f.Usage = fmt.Sprintf("Skip up to %d results. Use --page-key for larger offsets", structstypes.QueryPageLimitMaximum)
+			case "page-reverse":
+				f.Usage = "Return results in reverse order"
+			}
+		})
+	}
 }
 
 func overwriteFlagDefaults(c *cobra.Command, defaults map[string]string) {

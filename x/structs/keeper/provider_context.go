@@ -65,6 +65,7 @@ func (cc *CurrentContext) GetExistingProvider(providerId string) (*ProviderCache
 
 func (cc *CurrentContext) GenesisImportProvider(provider types.Provider) {
 	cache := cc.GetProvider(provider.Id)
+	provider.RateCapacity = provider.PricingUnit()
 	cache.Provider = provider
 	cache.ProviderLoaded = true
 	cache.Changed = true

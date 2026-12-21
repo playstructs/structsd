@@ -22,7 +22,7 @@ from upgrade_checkpoint import file_hash
 
 
 def prepare_cap(binary, parent):
-    directory = prepare(Path(__file__).resolve().parent.parent, binary, parent, True, prefix="native-cap-")
+    directory = prepare(Path(__file__).resolve().parent.parent, binary, parent, True, prefix="native-cap-", rpc_port=26657)
     genesis_path = directory / "chain/config/genesis.json"
     genesis = json.loads(genesis_path.read_text())
     genesis["app_state"]["structs"]["params"]["reactorStakeCapMinValidators"] = "2"

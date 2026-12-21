@@ -2,6 +2,8 @@ package types
 
 import (
 	"fmt"
+
+	sdkerrors "cosmossdk.io/errors"
 )
 
 // =============================================================================
@@ -10,9 +12,15 @@ import (
 
 // StructuredError provides programmatic error details for client handling,
 // structured logging, and testing assertions.
+//
+// ABCICode and Codespace are what put Code on the transaction result. The SDK
+// resolves a result code through ABCICode or Cause, never Unwrap, so a type
+// without them reaches clients as code 1 in the "undefined" codespace.
 type StructuredError interface {
 	error
 	Code() uint32
+	ABCICode() uint32
+	Codespace() string
 	LogFields() []interface{}
 	Unwrap() error
 }
@@ -54,6 +62,10 @@ func (e *ObjectNotFoundError) Error() string {
 }
 
 func (e *ObjectNotFoundError) Code() uint32 { return 1050 }
+
+func (e *ObjectNotFoundError) ABCICode() uint32 { return e.Code() }
+
+func (e *ObjectNotFoundError) Codespace() string { return ModuleName }
 
 func (e *ObjectNotFoundError) LogFields() []interface{} {
 	return []interface{}{
@@ -110,6 +122,10 @@ func (e *InsufficientChargeError) Error() string {
 }
 
 func (e *InsufficientChargeError) Code() uint32 { return 1200 }
+
+func (e *InsufficientChargeError) ABCICode() uint32 { return e.Code() }
+
+func (e *InsufficientChargeError) Codespace() string { return ModuleName }
 
 func (e *InsufficientChargeError) LogFields() []interface{} {
 	return []interface{}{
@@ -178,6 +194,10 @@ func (e *PermissionError) Error() string {
 
 func (e *PermissionError) Code() uint32 { return 1100 }
 
+func (e *PermissionError) ABCICode() uint32 { return e.Code() }
+
+func (e *PermissionError) Codespace() string { return ModuleName }
+
 func (e *PermissionError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "permission_denied",
@@ -231,6 +251,10 @@ func (e *PlayerPowerError) Error() string {
 
 func (e *PlayerPowerError) Code() uint32 { return 1201 }
 
+func (e *PlayerPowerError) ABCICode() uint32 { return e.Code() }
+
+func (e *PlayerPowerError) Codespace() string { return ModuleName }
+
 func (e *PlayerPowerError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "player_power",
@@ -271,6 +295,10 @@ func (e *PlayerAffordabilityError) Error() string {
 
 func (e *PlayerAffordabilityError) Code() uint32 { return 1203 }
 
+func (e *PlayerAffordabilityError) ABCICode() uint32 { return e.Code() }
+
+func (e *PlayerAffordabilityError) Codespace() string { return ModuleName }
+
 func (e *PlayerAffordabilityError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "player_affordability",
@@ -310,6 +338,10 @@ func (e *StructStateError) Error() string {
 
 func (e *StructStateError) Code() uint32 { return 1250 }
 
+func (e *StructStateError) ABCICode() uint32 { return e.Code() }
+
+func (e *StructStateError) Codespace() string { return ModuleName }
+
 func (e *StructStateError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "struct_state",
@@ -345,6 +377,10 @@ func (e *StructCapabilityError) Error() string {
 
 func (e *StructCapabilityError) Code() uint32 { return 1260 }
 
+func (e *StructCapabilityError) ABCICode() uint32 { return e.Code() }
+
+func (e *StructCapabilityError) Codespace() string { return ModuleName }
+
 func (e *StructCapabilityError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "struct_capability",
@@ -371,6 +407,10 @@ func (e *StructCannotDefendError) Error() string {
 }
 
 func (e *StructCannotDefendError) Code() uint32 { return 1265 }
+
+func (e *StructCannotDefendError) ABCICode() uint32 { return e.Code() }
+
+func (e *StructCannotDefendError) Codespace() string { return ModuleName }
 
 func (e *StructCannotDefendError) LogFields() []interface{} {
 	return []interface{}{
@@ -417,6 +457,10 @@ func (e *FleetCommandError) Error() string {
 
 func (e *FleetCommandError) Code() uint32 { return 1450 }
 
+func (e *FleetCommandError) ABCICode() uint32 { return e.Code() }
+
+func (e *FleetCommandError) Codespace() string { return ModuleName }
+
 func (e *FleetCommandError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "fleet_command",
@@ -458,6 +502,10 @@ func (e *FleetStateError) Error() string {
 }
 
 func (e *FleetStateError) Code() uint32 { return 1453 }
+
+func (e *FleetStateError) ABCICode() uint32 { return e.Code() }
+
+func (e *FleetStateError) Codespace() string { return ModuleName }
 
 func (e *FleetStateError) LogFields() []interface{} {
 	return []interface{}{
@@ -503,6 +551,10 @@ func (e *StructOwnershipError) Error() string {
 }
 
 func (e *StructOwnershipError) Code() uint32 { return 1301 }
+
+func (e *StructOwnershipError) ABCICode() uint32 { return e.Code() }
+
+func (e *StructOwnershipError) Codespace() string { return ModuleName }
 
 func (e *StructOwnershipError) LogFields() []interface{} {
 	return []interface{}{
@@ -569,6 +621,10 @@ func (e *StructLocationError) Error() string {
 
 func (e *StructLocationError) Code() uint32 { return 1302 }
 
+func (e *StructLocationError) ABCICode() uint32 { return e.Code() }
+
+func (e *StructLocationError) Codespace() string { return ModuleName }
+
 func (e *StructLocationError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "struct_location",
@@ -627,6 +683,10 @@ func (e *CombatTargetingError) Error() string {
 }
 
 func (e *CombatTargetingError) Code() uint32 { return 1400 }
+
+func (e *CombatTargetingError) ABCICode() uint32 { return e.Code() }
+
+func (e *CombatTargetingError) Codespace() string { return ModuleName }
 
 func (e *CombatTargetingError) LogFields() []interface{} {
 	return []interface{}{
@@ -701,6 +761,10 @@ func (e *StructBuildError) Error() string {
 
 func (e *StructBuildError) Code() uint32 { return 1350 }
 
+func (e *StructBuildError) ABCICode() uint32 { return e.Code() }
+
+func (e *StructBuildError) Codespace() string { return ModuleName }
+
 func (e *StructBuildError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "struct_build",
@@ -748,6 +812,10 @@ func (e *PlayerHaltedError) Error() string {
 
 func (e *PlayerHaltedError) Code() uint32 { return 1151 }
 
+func (e *PlayerHaltedError) ABCICode() uint32 { return e.Code() }
+
+func (e *PlayerHaltedError) Codespace() string { return ModuleName }
+
 func (e *PlayerHaltedError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "player_halted",
@@ -781,6 +849,10 @@ func (e *PlayerRequiredError) Error() string {
 }
 
 func (e *PlayerRequiredError) Code() uint32 { return 1150 }
+
+func (e *PlayerRequiredError) ABCICode() uint32 { return e.Code() }
+
+func (e *PlayerRequiredError) Codespace() string { return ModuleName }
 
 func (e *PlayerRequiredError) LogFields() []interface{} {
 	return []interface{}{
@@ -840,6 +912,10 @@ func (e *AddressValidationError) Error() string {
 }
 
 func (e *AddressValidationError) Code() uint32 { return 1750 }
+
+func (e *AddressValidationError) ABCICode() uint32 { return e.Code() }
+
+func (e *AddressValidationError) Codespace() string { return ModuleName }
 
 func (e *AddressValidationError) LogFields() []interface{} {
 	return []interface{}{
@@ -910,6 +986,10 @@ func (e *DelegationTransferError) Error() string {
 }
 
 func (e *DelegationTransferError) Code() uint32 { return 1760 }
+
+func (e *DelegationTransferError) ABCICode() uint32 { return e.Code() }
+
+func (e *DelegationTransferError) Codespace() string { return ModuleName }
 
 func (e *DelegationTransferError) LogFields() []interface{} {
 	return []interface{}{
@@ -994,6 +1074,10 @@ func (e *GuildMembershipError) Error() string {
 
 func (e *GuildMembershipError) Code() uint32 { return 1501 }
 
+func (e *GuildMembershipError) ABCICode() uint32 { return e.Code() }
+
+func (e *GuildMembershipError) Codespace() string { return ModuleName }
+
 func (e *GuildMembershipError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "guild_membership",
@@ -1046,6 +1130,10 @@ func (e *GuildUpdateError) Error() string {
 
 func (e *GuildUpdateError) Code() uint32 { return 1500 }
 
+func (e *GuildUpdateError) ABCICode() uint32 { return e.Code() }
+
+func (e *GuildUpdateError) Codespace() string { return ModuleName }
+
 func (e *GuildUpdateError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "guild_update",
@@ -1080,6 +1168,10 @@ func (e *GuildBankDestinationError) Error() string {
 }
 
 func (e *GuildBankDestinationError) Code() uint32 { return 1510 }
+
+func (e *GuildBankDestinationError) ABCICode() uint32 { return e.Code() }
+
+func (e *GuildBankDestinationError) Codespace() string { return ModuleName }
 
 func (e *GuildBankDestinationError) LogFields() []interface{} {
 	return []interface{}{
@@ -1135,6 +1227,10 @@ func (e *GuildBankConfiscationError) Error() string {
 }
 
 func (e *GuildBankConfiscationError) Code() uint32 { return 1511 }
+
+func (e *GuildBankConfiscationError) ABCICode() uint32 { return e.Code() }
+
+func (e *GuildBankConfiscationError) Codespace() string { return ModuleName }
 
 func (e *GuildBankConfiscationError) LogFields() []interface{} {
 	return []interface{}{
@@ -1225,6 +1321,10 @@ func (e *AllocationError) Error() string {
 }
 
 func (e *AllocationError) Code() uint32 { return 1550 }
+
+func (e *AllocationError) ABCICode() uint32 { return e.Code() }
+
+func (e *AllocationError) Codespace() string { return ModuleName }
 
 func (e *AllocationError) LogFields() []interface{} {
 	return []interface{}{
@@ -1325,6 +1425,10 @@ func (e *ReactorError) Error() string {
 
 func (e *ReactorError) Code() uint32 { return 1600 }
 
+func (e *ReactorError) ABCICode() uint32 { return e.Code() }
+
+func (e *ReactorError) Codespace() string { return ModuleName }
+
 func (e *ReactorError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "reactor",
@@ -1353,6 +1457,8 @@ type WorkFailureError struct {
 	StructId  string
 	PlanetId  string // Optional
 	HashInput string
+	Reason    string // Optional: "not_open", "no_open_job", "proof_rejected"
+	OpensAt   uint64 // First legal height when Reason is "not_open"
 }
 
 func NewWorkFailureError(operation, structId, hashInput string) *WorkFailureError {
@@ -1368,11 +1474,27 @@ func (e *WorkFailureError) WithPlanet(planetId string) *WorkFailureError {
 	return e
 }
 
+func (e *WorkFailureError) WithReason(reason string) *WorkFailureError {
+	e.Reason = reason
+	return e
+}
+
 func (e *WorkFailureError) Error() string {
-	return fmt.Sprintf("work failure for input (%s) when trying to %s on struct %s", e.HashInput, e.Operation, e.StructId)
+	msg := fmt.Sprintf("work failure for input (%s) when trying to %s on struct %s", e.HashInput, e.Operation, e.StructId)
+	if e.Reason != "" {
+		msg += ": " + e.Reason
+	}
+	if e.OpensAt != 0 {
+		msg += fmt.Sprintf(" until height %d", e.OpensAt)
+	}
+	return msg
 }
 
 func (e *WorkFailureError) Code() uint32 { return 1800 }
+
+func (e *WorkFailureError) ABCICode() uint32 { return e.Code() }
+
+func (e *WorkFailureError) Codespace() string { return ModuleName }
 
 func (e *WorkFailureError) LogFields() []interface{} {
 	return []interface{}{
@@ -1381,6 +1503,8 @@ func (e *WorkFailureError) LogFields() []interface{} {
 		"struct_id", e.StructId,
 		"planet_id", e.PlanetId,
 		"hash_input", e.HashInput,
+		"reason", e.Reason,
+		"opens_at", e.OpensAt,
 	}
 }
 
@@ -1435,6 +1559,10 @@ func (e *ProviderAccessError) Error() string {
 }
 
 func (e *ProviderAccessError) Code() uint32 { return 1700 }
+
+func (e *ProviderAccessError) ABCICode() uint32 { return e.Code() }
+
+func (e *ProviderAccessError) Codespace() string { return ModuleName }
 
 func (e *ProviderAccessError) LogFields() []interface{} {
 	return []interface{}{
@@ -1510,6 +1638,10 @@ func (e *ParameterValidationError) Error() string {
 
 func (e *ParameterValidationError) Code() uint32 { return 1710 }
 
+func (e *ParameterValidationError) ABCICode() uint32 { return e.Code() }
+
+func (e *ParameterValidationError) Codespace() string { return ModuleName }
+
 func (e *ParameterValidationError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "parameter_validation",
@@ -1582,6 +1714,10 @@ func (e *AgreementSettlementError) Error() string {
 
 func (e *AgreementSettlementError) Code() uint32 { return 1720 }
 
+func (e *AgreementSettlementError) ABCICode() uint32 { return e.Code() }
+
+func (e *AgreementSettlementError) Codespace() string { return ModuleName }
+
 func (e *AgreementSettlementError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "agreement_settlement",
@@ -1629,6 +1765,10 @@ func (e *PlanetStateError) Error() string {
 }
 
 func (e *PlanetStateError) Code() uint32 { return 1650 }
+
+func (e *PlanetStateError) ABCICode() uint32 { return e.Code() }
+
+func (e *PlanetStateError) Codespace() string { return ModuleName }
 
 func (e *PlanetStateError) LogFields() []interface{} {
 	return []interface{}{
@@ -1695,6 +1835,10 @@ func (e *FuelInfuseError) Error() string {
 
 func (e *FuelInfuseError) Code() uint32 { return 1270 }
 
+func (e *FuelInfuseError) ABCICode() uint32 { return e.Code() }
+
+func (e *FuelInfuseError) Codespace() string { return ModuleName }
+
 func (e *FuelInfuseError) LogFields() []interface{} {
 	return []interface{}{
 		"error_type", "fuel_infuse",
@@ -1707,3 +1851,79 @@ func (e *FuelInfuseError) LogFields() []interface{} {
 }
 
 func (e *FuelInfuseError) Unwrap() error { return ErrStructInfuse }
+
+// =============================================================================
+// 28. FleetDepotError
+// =============================================================================
+
+// FleetDepotError reports a fleet depot refusal. Each reason belongs to one
+// category with its own code, so a client can tell a market refusal from an
+// ineligible ship or a rejected proof without parsing the reason.
+type FleetDepotError struct {
+	Reason string
+}
+
+func NewFleetDepotError(reason string) *FleetDepotError {
+	return &FleetDepotError{Reason: reason}
+}
+
+var fleetDepotErrorCategory = map[string]error{
+	"price_limit": ErrFleetDepotMarket, "insufficient_stock": ErrFleetDepotMarket,
+	"intake_limit": ErrFleetDepotMarket, "ship_capacity": ErrFleetDepotMarket,
+	"insufficient_funds": ErrFleetDepotMarket, "closed_or_overflow": ErrFleetDepotMarket,
+	"no_exposure": ErrFleetDepotMarket,
+
+	"not_ship_owner": ErrFleetDepotShip, "ineligible_hull": ErrFleetDepotShip,
+	"damaged_or_unaccounted_ship": ErrFleetDepotShip, "defense_limit": ErrFleetDepotShip,
+	"not_home_online": ErrFleetDepotShip, "planet_unavailable": ErrFleetDepotShip,
+	"command_required": ErrFleetDepotShip, "unknown_ship": ErrFleetDepotShip,
+	"invalid_ship": ErrFleetDepotShip,
+
+	"bad_proof": ErrFleetDepotProof, "reference_window": ErrFleetDepotProof,
+	"missing_reference": ErrFleetDepotProof,
+
+	"broken_station_link": ErrFleetDepotStation, "station_changed": ErrFleetDepotStation,
+	"connection_overflow": ErrFleetDepotStation, "not_grid_source": ErrFleetDepotStation,
+	"invalid_station": ErrFleetDepotStation, "invalid_destination": ErrFleetDepotStation,
+	"unchanged_station": ErrFleetDepotStation,
+
+	"vault_conflict": ErrFleetDepotVault, "incompatible_account": ErrFleetDepotVault,
+	"vault_staked": ErrFleetDepotVault, "vault_unbonding": ErrFleetDepotVault,
+	"vault_redelegating": ErrFleetDepotVault, "missing_vault": ErrFleetDepotVault,
+	"restricted_vault": ErrFleetDepotVault,
+
+	"corrupt_record": ErrFleetDepotState, "invalid_catalog": ErrFleetDepotState,
+	"draw_overflow": ErrFleetDepotState, "struct_index_exhausted": ErrFleetDepotState,
+	"invalid_next_struct": ErrFleetDepotState, "missing_guild": ErrFleetDepotState,
+	"missing_depot": ErrFleetDepotState, "duplicate_depot": ErrFleetDepotState,
+	"already_exists": ErrFleetDepotState, "incomplete_export": ErrFleetDepotState,
+}
+
+func (e *FleetDepotError) Error() string {
+	return fmt.Sprintf("fleet depot: %s", e.Reason)
+}
+
+// Unwrap gives the category sentinel. Any reason not listed is a request error.
+func (e *FleetDepotError) Unwrap() error {
+	if category, ok := fleetDepotErrorCategory[e.Reason]; ok {
+		return category
+	}
+	return ErrFleetDepotRequest
+}
+
+func (e *FleetDepotError) Code() uint32 {
+	return e.Unwrap().(*sdkerrors.Error).ABCICode()
+}
+
+// ABCICode and Codespace put the category code on the transaction result.
+// The SDK resolves codes through Cause, not Unwrap, so Unwrap alone reports 1.
+func (e *FleetDepotError) ABCICode() uint32 { return e.Code() }
+
+func (e *FleetDepotError) Codespace() string { return ModuleName }
+
+func (e *FleetDepotError) LogFields() []interface{} {
+	return []interface{}{
+		"error_type", "fleet_depot",
+		"reason", e.Reason,
+	}
+}

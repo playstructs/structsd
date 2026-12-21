@@ -35,6 +35,5 @@ func (k msgServer) ProviderUpdateAccessPolicy(goCtx context.Context, msg *types.
         return emptyResponse, paramErr
     }
 
-	cc.CommitAll()
-	return &types.MsgProviderResponse{}, nil
+	return &types.MsgProviderResponse{}, cc.CommitAll()
 }

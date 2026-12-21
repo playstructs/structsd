@@ -81,6 +81,8 @@ func (k msgServer) ProviderCreate(goCtx context.Context, msg *types.MsgProviderC
         return emptyResponse, paramErr
     }
 
+    provider.RateCapacity = msg.RateCapacity
+    provider.RateCapacity = provider.PricingUnit()
     paramErr = provider.SetCapacityRange(msg.CapacityMinimum, msg.CapacityMaximum)
     if paramErr != nil {
         return emptyResponse, paramErr
@@ -117,6 +119,5 @@ func (k msgServer) ProviderCreate(goCtx context.Context, msg *types.MsgProviderC
         cc.SetPermissions(providerPermissionId, types.PermProviderAll)
     }
 
-	cc.CommitAll()
-	return &types.MsgProviderResponse{}, nil
+	return &types.MsgProviderResponse{}, cc.CommitAll()
 }

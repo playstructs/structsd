@@ -68,6 +68,11 @@ func (k Keeper) Struct(goCtx context.Context, req *types.QueryGetStructRequest) 
 
     gridAttributes := k.GetGridAttributesByObject(ctx, req.Id)
     structAttributes := k.GetStructAttributesByObject(ctx, req.Id)
+    cc := k.NewCurrentContext(ctx)
+    unit := cc.GetStruct(req.Id)
+    unit.Structure, unit.StructureLoaded = structure, true
+    structAttributes.Status = cc.projectStatus(req.Id, structAttributes.Status)
+    structAttributes.IsOnline = structAttributes.Status & uint64(types.StructStateOnline) != 0
     structDefenders :=  k.GetAllStructDefender(ctx, req.Id)
 
 	return &types.QueryGetStructResponse{Struct: structure, GridAttributes: &gridAttributes, StructAttributes: &structAttributes, StructDefenders: structDefenders }, nil
@@ -79,7 +84,12 @@ func (k Keeper) StructAttribute(goCtx context.Context, req *types.QueryGetStruct
 	}
 
 	ctx := sdk.UnwrapSDKContext(goCtx)
-	structureAttribute := k.GetStructAttribute(ctx, GetStructAttributeIDByObjectId(types.StructAttributeType_enum[req.AttributeType], req.StructId))
+	attr, ok := types.StructAttributeType_enum[req.AttributeType]
+	if !ok {
+		return nil, status.Error(codes.InvalidArgument, "unknown attribute")
+	}
+	key := GetStructAttributeIDByObjectId(attr, req.StructId)
+	structureAttribute := k.NewCurrentContext(ctx).projectStructKey(key, k.GetStructAttribute(ctx, key))
 
 	return &types.QueryGetStructAttributeResponse{Attribute: structureAttribute}, nil
 }
@@ -96,13 +106,14 @@ func (k Keeper) StructAttributeAll(goCtx context.Context, req *types.QueryAllStr
  	store := runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx))
  	gridStore := prefix.NewStore(store, types.KeyPrefix(types.StructAttributeKey))
 
+	cc := k.NewCurrentContext(ctx)
 	pagination, err := boundedPagination(req.Pagination)
 	if err != nil {
 		return nil, err
 	}
 	pageRes, err := query.Paginate(gridStore, pagination, func(key []byte, value []byte) error {
 
-        structAttributes = append(structAttributes, &types.StructAttributeRecord{AttributeId: string(key), Value: binary.BigEndian.Uint64(value)})
+		structAttributes = append(structAttributes, &types.StructAttributeRecord{AttributeId: string(key), Value: cc.projectStructKey(string(key), binary.BigEndian.Uint64(value))})
 
          return nil
  	})

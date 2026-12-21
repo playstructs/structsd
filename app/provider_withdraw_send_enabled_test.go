@@ -39,7 +39,7 @@ func TestProviderWithdrawalHonorsSendEnabled(t *testing.T) {
 					}
 					earnings := keeperlib.GetProviderEarningsPoolLocation(providerID)
 					coins := sdk.NewCoins(sdk.NewInt64Coin("ualpha", 7), sdk.NewInt64Coin("ufrozen", 5))
-					fundRedelegationAccount(t, bApp, ctx, earnings, coins)
+					fundLegacyPool(t, bApp, ctx, earnings, coins)
 					vault, err := types.VaultAddress(provider.Owner)
 					require.NoError(t, err)
 					recipient := vault
@@ -64,11 +64,11 @@ func TestProviderWithdrawalHonorsSendEnabled(t *testing.T) {
 					}
 					wantAlpha := int64(7)
 					if pending != 0 {
-						wantAlpha += 8
-						require.Equal(t, int64(12), bApp.BankKeeper.GetBalance(ctx, consumers[0], "ualpha").Amount.Int64())
+						wantAlpha += 10
+						require.Equal(t, int64(11), bApp.BankKeeper.GetBalance(ctx, consumers[0], "ualpha").Amount.Int64())
 						_, live := bApp.StructsKeeper.GetAgreement(ctx, ids[0])
 						require.False(t, live)
-						require.Equal(t, int64(1), bApp.BankKeeper.GetBalance(ctx, keeperlib.GetProviderCollateralPoolLocation(providerID), "ualpha").Amount.Int64(), "ordinary checkpoint/penalty rounding leaves one recoverable dust coin")
+						require.Equal(t, int64(0), bApp.BankKeeper.GetBalance(ctx, keeperlib.GetProviderCollateralPoolLocation(providerID), "ualpha").Amount.Int64(), "all earned fractions clear at settlement")
 					}
 					require.Equal(t, int64(5), bApp.BankKeeper.GetBalance(ctx, recipient, "ufrozen").Amount.Int64())
 					require.Equal(t, wantAlpha, bApp.BankKeeper.GetBalance(ctx, recipient, "ualpha").Amount.Int64())

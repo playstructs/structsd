@@ -1,6 +1,6 @@
 """Ordinary rate-1, zero-penalty accounting from confirmed public terms.
 
-Capacity rescaling leaves rounding dust in the pool until provider deletion.
+Each resize returns any prepaid remainder to the consumer immediately.
 This off-chain transcript is not an on-chain billing history.
 """
 import argparse
@@ -48,7 +48,7 @@ def update_terms(previous, operation, amount, tx, txhash):
         identity(state['agreement_id'], '11')
         identity(state['allocation_id'], '6')
         start, end, last = (integer(state[key], U64, key) for key in ('start', 'end', 'last_height'))
-        principal, gross, credit = (integer(state[key], U256, key) for key in ('principal', 'gross', 'rounding_dust'))
+        principal, gross, credit = (integer(state[key], U256, key) for key in ('principal', 'gross', 'resize_refunds'))
         if not start <= last <= height <= end or start >= end:
             raise ValueError('change lies outside the current service window')
         if principal != gross + credit + (end-start)*capacity:
@@ -62,6 +62,11 @@ def update_terms(previous, operation, amount, tx, txhash):
             if duration == 0:
                 raise ValueError('capacity change buys no whole block')
             gross += (height-start)*capacity
+            refunds = [field(event, 'amount') for event in tx['events'] if event['type'] == 'transfer'
+                       and field(event, 'sender') == state['collateral_address']
+                       and field(event, 'recipient') == state['consumer_vault']]
+            if refunds != ([f'{remainder}ualpha'] if remainder else []):
+                raise ValueError('resize must refund the exact prepaid remainder')
             credit += remainder
             start, end, capacity = height, height+duration, next_capacity
         elif operation == 'extend':
@@ -104,7 +109,7 @@ def update_terms(previous, operation, amount, tx, txhash):
         if len(movements) != 1 or field(movements[0], 'amount') != f'{deposit}ualpha':
             raise ValueError('transaction must transfer the exact added collateral')
     state.update(capacity=str(capacity), start=str(start), end=str(end), last_height=str(height),
-                 principal=str(principal), gross=str(gross), rounding_dust=str(credit))
+                 principal=str(principal), gross=str(gross), resize_refunds=str(credit))
     return state
 
 
@@ -113,10 +118,10 @@ def final_balances(state, vault, collateral, earnings):
         raise ValueError('final balances require a delivered close')
     principal, provider, consumer = (integer(state[key], U256, key) for key in ('principal', 'provider_expected', 'consumer_expected'))
     vault, collateral, earnings = (integer(value, U256, 'balance') for value in (vault, collateral, earnings))
-    dust = integer(state['rounding_dust'], U256, 'rounding_dust')
-    if provider+consumer+dust != principal or vault < principal or earnings+provider > U256:
+    refunds = integer(state['resize_refunds'], U256, 'resize_refunds')
+    if provider+consumer+refunds != principal or vault < principal or earnings+provider > U256:
         raise ValueError('final accounting does not conserve the funded fixture')
-    return {'vault': str(vault-principal+consumer), 'collateral': str(collateral+dust), 'earnings': str(earnings+provider)}
+    return {'vault': str(vault-principal+consumer+refunds), 'collateral': str(collateral), 'earnings': str(earnings+provider)}
 
 
 if __name__ == '__main__':

@@ -32,12 +32,14 @@ type StructCache struct {
 
 	structType *types.StructType
 
+	shippedOut bool
 	CounterSpent bool
 	GeneratorReconcilePending bool
 }
 
 
 func (cache *StructCache) Commit() {
+	if cache.shippedOut { cache.commitShipment(); return }
 	if cache.Changed {
     	cache.CC.k.logger.Info("Updating Struct From Cache", "structId", cache.StructId)
 		cache.CC.k.SetStruct(cache.CC.ctx, cache.Structure)
@@ -71,6 +73,7 @@ func (cache *StructCache) ID() string {
 
 // Load the core Struct data
 func (cache *StructCache) LoadStruct() bool {
+	if cache.shippedOut { return false }
 	cache.Structure, cache.StructureLoaded = cache.CC.k.GetStruct(cache.CC.ctx, cache.StructId)
 	return cache.StructureLoaded
 }
@@ -84,6 +87,7 @@ func (cache *StructCache) LoadStruct() bool {
  */
 
 func (cache *StructCache) CheckStruct() error {
+	if cache.shippedOut { return types.NewObjectNotFoundError("struct", cache.ID()) }
 	if !cache.StructureLoaded {
 		if !cache.LoadStruct() {
 		    return types.NewObjectNotFoundError("struct", cache.GetStructId())
@@ -107,7 +111,8 @@ func (cache *StructCache) GetHealth() uint64 {
 }
 
 func (cache *StructCache) GetStatus() types.StructState {
-    return types.StructState(cache.CC.GetStructAttribute(cache.StatusAttributeId))
+	raw := cache.CC.GetStructAttribute(cache.StatusAttributeId)
+	return types.StructState(cache.CC.projectStatus(cache.ID(), raw))
 }
 
 
@@ -304,32 +309,30 @@ func (cache *StructCache) ActivationReadinessCheck() (err error) {
 	}
 
 	// Check Player is Online
-	if cache.GetOwner().IsOffline() {
+	available, online := cache.GetOwner().getPowerHeadroom()
+	if !online {
+		if _, err := cache.GetOwner().productionLoad(); err != nil {
+			return err
+		}
 		return types.NewPlayerPowerError(cache.GetOwnerId(), "offline")
 	}
 
 	// Check Player Capacity
-	if !cache.GetOwner().CanSupportLoadAddition(cache.GetStructType().PassiveDraw) {
-		return types.NewPlayerPowerError(cache.GetOwnerId(), "capacity_exceeded").WithCapacity(cache.GetStructType().PassiveDraw, cache.GetOwner().GetAvailableCapacity())
+	if available < cache.GetStructType().PassiveDraw {
+		return types.NewPlayerPowerError(cache.GetOwnerId(), "capacity_exceeded").WithCapacity(cache.GetStructType().PassiveDraw, available)
 	}
 
 	return
 }
 
 func (cache *StructCache) GoOnline() {
+	// Producers require explicit, authorized activation with a fresh challenge.
+	if types.ProductionKind(cache.GetStructType()) != 0 {
+		return
+	}
 	// Add to the players struct load
 	cache.GetOwner().StructsLoadIncrement(cache.GetStructType().PassiveDraw)
 	//k.SetGridAttributeIncrement(ctx, GetGridAttributeIDByObjectId(types.GridAttributeType_structsLoad, sudoPlayer.Id), structType.PassiveDraw)
-
-	// Turn on the mining systems
-	if cache.GetStructType().HasOreMiningSystem() {
-		cache.GetPlanet().OreMiningActivate()
-	}
-
-	// Turn on the refinery
-	if cache.GetStructType().HasOreRefiningSystem() {
-		cache.GetPlanet().OreRefiningActivate()
-	}
 
 	// Raise the planetary shields
 	if cache.GetStructType().HasOreReserveDefensesSystem() {
@@ -361,20 +364,14 @@ func (cache *StructCache) GoOnline() {
 }
 
 func (cache *StructCache) GoOffline() {
+    if types.ProductionKind(cache.GetStructType()) != 0 {
+        cache.stopProduction(false)
+        return
+    }
     if cache.IsOnline() {
     // Add to the players struct load
     	cache.GetOwner().StructsLoadDecrement(cache.GetStructType().PassiveDraw)
     	//k.SetGridAttributeIncrement(ctx, GetGridAttributeIDByObjectId(types.GridAttributeType_structsLoad, sudoPlayer.Id), structType.PassiveDraw)
-
-    	// Turn off the mining systems
-    	if cache.GetStructType().HasOreMiningSystem() {
-    		cache.GetPlanet().OreMiningDeactivate()
-    	}
-
-    	// Turn off the refinery
-    	if cache.GetStructType().HasOreRefiningSystem() {
-    		cache.GetPlanet().OreRefiningDeactivate()
-    	}
 
     	// Lower the planetary shields
     	if cache.GetStructType().HasOreReserveDefensesSystem() {
@@ -456,9 +453,17 @@ func (cache *StructCache) ReadinessCheck() error {
 	}
 
 	if cache.IsOffline() {
+		if types.ProductionKind(cache.GetStructType()) != 0 {
+			if _, err := cache.GetOwner().productionLoad(); err != nil {
+				return err
+			}
+		}
 		return types.NewStructStateError(cache.StructId, "offline", "online", "readiness_check")
 	} else {
 		if cache.GetOwner().IsOffline() {
+			if _, err := cache.GetOwner().productionLoad(); err != nil {
+				return err
+			}
 			return types.NewPlayerPowerError(cache.GetOwnerId(), "offline")
 		}
 	}
@@ -508,14 +513,19 @@ func (cache *StructCache) CanBeDeactivatedBy(callingPlayer *PlayerCache) error {
         return permissionError
     }
 
+    if cache.IsDestroyed() {
+        return types.NewStructStateError(cache.StructId, "destroyed", "active", "deactivate")
+    }
     if !cache.IsBuilt() {
         return types.NewStructStateError(cache.StructId, "building", "built", "deactivate")
     }
 
+    if _, err := cache.GetOwner().productionLoad(); err != nil {
+        return err
+    }
     if cache.IsOffline() {
         return types.NewStructStateError(cache.StructId, "offline", "online", "deactivate")
     }
-
     return nil
 }
 
@@ -525,76 +535,10 @@ func (cache *StructCache) CanAllocateAsSourceBy(_ *PlayerCache) error {
 
 /* Game Functions */
 
-func (cache *StructCache) CanOreMinePlanet() error {
-
-	if !cache.GetStructType().HasOreMiningSystem() {
-		return types.NewStructCapabilityError(cache.StructId, "mining")
-	}
-
-	if cache.GetPlanet().GetOreMiningActiveQuantity() == 0 {
-		return types.NewStructStateError(cache.StructId, "not_mining", "mining", "ore_mine")
-	}
-
-	if cache.GetPlanet().GetLocationListStart() != "" {
-		return types.NewPlanetStateError(cache.GetPlanet().GetPlanetId(), "under_raid", "mine")
-	}
-
-	if cache.GetPlanet().IsComplete() {
-		return types.NewPlanetStateError(cache.GetPlanet().GetPlanetId(), "complete", "mine")
-	}
-
-	if cache.GetPlanet().IsEmptyOfOre() {
-		return types.NewPlanetStateError(cache.GetPlanet().GetPlanetId(), "empty", "mine")
-	}
-
-	return nil
-
-}
-
-func (cache *StructCache) OreMinePlanet() {
-	cache.GetOwner().StoredOreIncrement(1)
-	cache.GetPlanet().BuriedOreDecrement(1)
-
-	cache.GetPlanet().ResetBlockStartOreMine()
-}
-
 func (cache *StructCache) CanDefend() error {
 	if !cache.GetStructType().CanDefend {
 		return types.NewStructCannotDefendError(cache.StructId)
 	}
-	return nil
-}
-
-func (cache *StructCache) CanOreRefine() error {
-
-	if !cache.GetStructType().HasOreRefiningSystem() {
-		return types.NewStructCapabilityError(cache.StructId, "refining")
-	}
-
-	if cache.GetPlanet().GetOreRefiningActiveQuantity() == 0 {
-		return types.NewStructStateError(cache.StructId, "not_refining", "refining", "ore_refine")
-	}
-
-	if cache.GetPlanet().GetLocationListStart() != "" {
-		return types.NewPlanetStateError(cache.GetPlanet().GetPlanetId(), "under_raid", "refine")
-	}
-
-	if !cache.GetOwner().HasStoredOre() {
-		return types.NewPlayerAffordabilityError(cache.GetOwner().PlayerId, "refine", "ore")
-	}
-
-	return nil
-
-}
-
-func (cache *StructCache) OreRefine() error {
-
-	cache.GetOwner().StoredOreDecrement(1)
-	if err := cache.GetOwner().DepositRefinedAlpha(); err != nil {
-		return err
-	}
-
-	cache.GetPlanet().ResetBlockStartOreRefine()
 	return nil
 }
 
@@ -603,14 +547,18 @@ func (cache *StructCache) isReachable(targetLocationId string, targetPlanetId st
 	case types.ObjectType_planet:
 		return cache.GetPlanet().GetLocationListStart() == targetLocationId
 	case types.ObjectType_fleet:
-		if cache.GetFleet().IsOnStation() {
-			return cache.GetPlanet().GetLocationListStart() == targetLocationId
+		fleet, err := cache.CC.GetExistingFleet(cache.GetOwner().GetFleetId())
+		if err != nil {
+			return false
 		}
-		if cache.GetFleet().GetLocationListForward() == "" && cache.GetPlanetId() == targetPlanetId {
+		if fleet.IsOnStation() {
+			return cache.CC.GetPlanet(fleet.GetLocationId()).GetLocationListStart() == targetLocationId
+		}
+		if fleet.GetLocationListForward() == "" && fleet.GetLocationId() == targetPlanetId {
 			return true
 		}
-		return cache.GetFleet().GetLocationListForward() == targetLocationId ||
-			cache.GetFleet().GetLocationListBackward() == targetLocationId
+		return fleet.GetLocationListForward() == targetLocationId ||
+			fleet.GetLocationListBackward() == targetLocationId
 	default:
 		return false
 	}
@@ -642,7 +590,7 @@ func (cache *StructCache) IsProtecting(target *StructCache) bool {
 	targetLocType := target.GetLocationType()
 
 	if defenderLocType == types.ObjectType_fleet && targetLocType == types.ObjectType_planet {
-		defenderFleet, err := cache.CC.GetFleetById(cache.GetLocationId())
+		defenderFleet, err := cache.CC.GetExistingFleet(cache.GetLocationId())
 		if err != nil {
 			return false
 		}
@@ -650,7 +598,7 @@ func (cache *StructCache) IsProtecting(target *StructCache) bool {
 	}
 
 	if defenderLocType == types.ObjectType_planet && targetLocType == types.ObjectType_fleet {
-		targetFleet, err := cache.CC.GetFleetById(target.GetLocationId())
+		targetFleet, err := cache.CC.GetExistingFleet(target.GetLocationId())
 		if err != nil {
 			return false
 		}
@@ -688,7 +636,12 @@ func (cache *StructCache) CanCounterAttack(attackerStruct *StructCache) (err err
 	if readinessError != nil {
 		return readinessError
 	}
+	return cache.checkCounterTarget(attackerStruct)
+}
 
+// Check targeting separately so ResolveDefenders can skip the owner's
+// readiness check when neither a counter nor a block is possible.
+func (cache *StructCache) checkCounterTarget(attackerStruct *StructCache) error {
 	if cache.IsCounterSpent() {
 		return types.NewCombatTargetingError(cache.StructId, attackerStruct.StructId, "counter", "spent").AsCounter()
 	}
@@ -739,8 +692,10 @@ func (attackingStruct *StructCache) applyPostDestructionDamageCore(destroyedStru
 // tracked load drifts below what their surviving structs actually draw, which
 // buys capacity the player's power never paid for. GoOffline is already
 // idempotent through its own IsOnline() check.
-func (cache *StructCache) DestroyAndCommit() {
-	if cache.IsDestroyed() {
+func (cache *StructCache) DestroyAndCommit() { cache.destroyFor("combat") }
+
+func (cache *StructCache) destroyFor(cause string) {
+	if cache.shippedOut || cache.IsDestroyed() {
 		return
 	}
 
@@ -753,7 +708,11 @@ func (cache *StructCache) DestroyAndCommit() {
 
 	// Go Offline
 	// Most of the destruction process is handled during this sub-process
-	cache.GoOffline()
+	if types.ProductionKind(cache.GetStructType()) != 0 {
+		cache.stopProduction(true)
+	} else {
+		cache.GoOffline()
+	}
 
 	// Drop the Struct Type count for the owner
 	cache.CC.SetStructAttributeDecrement(GetStructAttributeIDByObjectIdAndSubIndex(types.StructAttributeType_typeCount, cache.GetOwnerId(), cache.GetTypeId()), 1)
@@ -763,7 +722,7 @@ func (cache *StructCache) DestroyAndCommit() {
 	// "status":               StructAttributeType_status,
 
 	// It's possible the build was never complete, so clear out this attribute to be safe
-	cache.CC.ClearStructAttribute(cache.BlockStartBuildAttributeId)
+	cache.closeBuild("cancelled")
 
 	// Clear Defensive Relationships
 	cache.CC.k.DestroyStructDefender(cache.CC.ctx, cache.GetStructId())
@@ -774,15 +733,13 @@ func (cache *StructCache) DestroyAndCommit() {
 
 	}
 
-	// Clear Permissions
-	// This only clears permissions for the current owner, which is likely a problem in the future.
-	permissionId := GetObjectPermissionIDBytes(cache.StructId, cache.GetOwnerId())
-	cache.CC.ClearPermissions(permissionId)
 
 	// We're not going to remove it from the location yet, that happens during sweeps
 
 	// Set to Destroyed
 	cache.StatusAddDestroyed()
+	s := cache.Structure
+	cache.CC.actionEvents = append(cache.CC.actionEvents, &types.EventStructDestroyed{EventStructDestroyedDetail: &types.EventStructDestroyedDetail{StructId:s.Id, OwnerId:s.Owner, TypeId:s.Type, LocationType:s.LocationType, LocationId:s.LocationId, OperatingAmbit:s.OperatingAmbit, Slot:s.Slot, Cause:cause}})
 
 
 	// Can the Struct be a catalyst for raid-end

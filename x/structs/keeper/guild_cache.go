@@ -645,34 +645,17 @@ func (cache *GuildCache) BankConfiscateAndBurn(amountToken math.Int, address str
 		)
 	}
 
-	providerId, poolKind, isProviderPool := cache.CC.k.GetProviderPoolAddress(cache.CC.ctx, canonicalAddress)
-	if isProviderPool && poolKind == ProviderPoolKindCollateral {
-		providerCache := cache.CC.GetProvider(providerId)
-		if !providerCache.LoadProvider() {
-			return types.NewGuildBankConfiscationError(
-				cache.GetGuildId(), cache.GetBankDenom(), canonicalAddress, "provider_not_found",
-			)
-		}
-		provider := providerCache.GetProvider()
-
-		protected := math.ZeroInt()
-		if provider.Rate.Denom == cache.GetBankDenom() {
-			protected = cache.CC.k.ProviderCollateralObligation(cache.CC.ctx, provider)
-		}
-
-		held := cache.CC.k.bankKeeper.SpendableCoin(cache.CC.ctx, playerAcc, cache.GetBankDenom()).Amount
-		confiscatable := held.Sub(protected)
-		if confiscatable.IsNegative() {
-			confiscatable = math.ZeroInt()
-		}
-		if amountToken.GT(confiscatable) {
-			return types.NewGuildBankConfiscationError(
-				cache.GetGuildId(), cache.GetBankDenom(), canonicalAddress, "consumer_collateral",
-			).WithAmounts(amountToken.String(), confiscatable.String(), protected.String())
-		}
+	// Provider pools hold consumer collateral, the provider's earnings and
+	// payouts still owed after deletion. None of it may be confiscated, and
+	// refusing outright keeps this path free of any per-agreement work.
+	if _, _, isProviderPool := cache.CC.k.GetProviderPoolAddress(cache.CC.ctx, canonicalAddress); isProviderPool {
+		return types.NewGuildBankConfiscationError(
+			cache.GetGuildId(), cache.GetBankDenom(), canonicalAddress, "provider_pool",
+		)
 	}
 
-	errConfiscate := cache.CC.k.bankKeeper.SendCoinsFromAccountToModule(cache.CC.ctx, playerAcc, types.ModuleName, guildTokenCoins)
+	sendCtx := depotTransferContext(cache.CC.ctx, playerAcc, cache.CC.k.accountKeeper.GetModuleAddress(types.ModuleName), guildTokenCoins)
+	errConfiscate := cache.CC.k.bankKeeper.SendCoinsFromAccountToModule(sendCtx, playerAcc, types.ModuleName, guildTokenCoins)
 	if errConfiscate != nil {
 		return errConfiscate
 	}

@@ -16,6 +16,14 @@ const (
 // URLs. Any message matching StructsMessageTypeURLPrefix but absent from this
 // set is rejected by the StructsDecorator (deny-by-default).
 var KnownStructsMessages = map[string]bool{
+	"/structs.structs.MsgVaultIBCTransfer": true,
+	"/structs.structs.MsgProviderRecoverBalance": true,
+	"/structs.structs.MsgFleetDepotUpdateListing": true,
+	"/structs.structs.MsgSubstationFleetDepotConnect": true,
+	"/structs.structs.MsgSubstationFleetDepotDisconnect": true,
+	"/structs.structs.MsgFleetDepotBuy": true,
+	"/structs.structs.MsgFleetDepotSell": true,
+	"/structs.structs.MsgFleetDepotSabotage": true,
 	"/structs.structs.MsgVaultSend": true,
 	"/structs.structs.MsgGuildUpdateRankPurchase": true,
 	"/structs.structs.MsgGuildRankPurchase": true,
@@ -124,6 +132,13 @@ var KnownStructsMessages = map[string]bool{
 // policy-dependent permissions -- those skip the ante permission check and rely
 // on handler-level enforcement.
 var PermissionMap = map[string]types.Permission{
+	"/structs.structs.MsgVaultIBCTransfer": types.PermTokenTransfer,
+	"/structs.structs.MsgProviderRecoverBalance": types.PermTokenTransfer,
+	"/structs.structs.MsgFleetDepotUpdateListing": types.PermTokenTransfer,
+	"/structs.structs.MsgSubstationFleetDepotConnect": types.PermSubstationConnection,
+	"/structs.structs.MsgFleetDepotBuy": types.PermTokenTransfer,
+	"/structs.structs.MsgFleetDepotSell": types.PermPlay | types.PermTokenTransfer,
+	"/structs.structs.MsgFleetDepotSabotage": types.PermPlay,
 	"/structs.structs.MsgVaultSend": types.PermTokenTransfer,
 	"/structs.structs.MsgGuildUpdateRankPurchase": types.PermAdmin,
 	"/structs.structs.MsgGuildRankPurchase": types.PermTokenTransfer | types.PermGuildMembership,
@@ -248,6 +263,7 @@ var PermissionMap = map[string]types.Permission{
 // skip the ante-level permission check; the handler enforces the full check.
 // The ante handler still verifies the address is registered as a player.
 var DynamicPermissionMessages = map[string]bool{
+	"/structs.structs.MsgSubstationFleetDepotDisconnect": true,
 	// Deletion accepts source authority OR Delete on the allocation. Each path
 	// checks its own signing-key bit in the handler; no single bit is mandatory
 	// on both paths. A fixed SourceAllocation gate disables scoped Delete keys.
@@ -302,6 +318,10 @@ var ChargeMessages = map[string]bool{
 // ProofMessages are PoW messages that get per-object throttling via transient
 // store. The extractor returns the object ID used as the throttle key.
 var ProofMessages = map[string]func(sdk.Msg) string{
+	"/structs.structs.MsgFleetDepotSell": func(msg sdk.Msg) string {
+		if m, ok := msg.(*types.MsgFleetDepotSell); ok { return m.StructId }
+		return ""
+	},
 	"/structs.structs.MsgStructBuildComplete": func(msg sdk.Msg) string {
 		if m, ok := msg.(*types.MsgStructBuildComplete); ok {
 			return m.StructId
@@ -444,6 +464,10 @@ type ThrottleTarget struct {
 // Unauthorized callers must not reserve object-global keys, and the permission
 // here must stay aligned with the handler's Can*By call.
 var ThrottleTargetAuth = map[string]func(sdk.Msg) (ThrottleTarget, bool){
+	"/structs.structs.MsgFleetDepotSell": func(msg sdk.Msg) (ThrottleTarget, bool) {
+		if m, ok := msg.(*types.MsgFleetDepotSell); ok { return ThrottleTarget{types.ObjectType_struct, m.StructId, types.PermPlay | types.PermTokenTransfer}, true }
+		return ThrottleTarget{}, false
+	},
 	// structure.GetOwner().CanBuildHashedBy(callingPlayer)
 	"/structs.structs.MsgStructBuildComplete": func(msg sdk.Msg) (ThrottleTarget, bool) {
 		if m, ok := msg.(*types.MsgStructBuildComplete); ok {
@@ -557,6 +581,7 @@ func IsStakingMessage(typeURL string) bool {
 // Guild creation retains ordinary gas pricing for successful and failed
 // attempts, in addition to its fixed founding cost on success.
 var PricedStructsMessages = map[string]bool{
+	"/structs.structs.MsgVaultIBCTransfer": true,
 	"/structs.structs.MsgGuildCreate": true,
 	"/structs.structs.MsgReactorRestart": true,
 }

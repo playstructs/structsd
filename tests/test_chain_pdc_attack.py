@@ -67,6 +67,27 @@ def ending(start, o):
 
 
 class PdcAttackTests(unittest.TestCase):
+    def test_extractor_window_can_end_before_or_during_attack(self):
+        for mode in ('E1', 'E3', 'E10'):
+            for expired in (False, True):
+                with self.subTest(mode=mode, expired=expired):
+                    start = initial(mode)
+                    if expired:
+                        start['target']['structAttributes'].pop('isOnline')
+                    o = attack({'before': start, 'tx': receipt(mode, start)}, mode, HASH)
+                    end = ending(start, o)
+                    end['target']['structAttributes']['isOnline'] = False
+                    self.assertTrue(after({'before': start, 'after': end, 'outcome': o})['verified'])
+
+    def test_passive_target_still_requires_a_valid_build_and_active_attacker(self):
+        for role, flag, value in [('target', 'isBuilt', False), ('target', 'isDestroyed', True),
+                                  ('target', 'isOnline', 'false'), ('attacker', 'isOnline', False)]:
+            start = initial('E1')
+            start['target']['structAttributes']['isOnline'] = False
+            start[role]['structAttributes'][flag] = value
+            with self.subTest(role=role, flag=flag), self.assertRaises(ValueError):
+                attack({'before': start, 'tx': receipt('E1', start)}, 'E1', HASH)
+
     def test_all_cases_health_boundaries_and_killing_blow(self):
         for mode, (_, tk, health) in PROFILES.items():
             self.assertTrue(catalog(types(mode), mode)['verified'])

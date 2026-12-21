@@ -53,6 +53,8 @@ if __name__ == '__main__':
         child.add_argument(name)
     args = vars(parser.parse_args())
     mode = args.pop('command')
+    if mode in ('fixture', 'state'):
+        args['passive_target'] = args['kind'] == '14'
     if mode == 'state':
         args['destroyed'] = args['destroyed'] == 'true'
     try:

@@ -419,12 +419,12 @@ func (ac *AttackContext) ResolveEvasion() bool {
 	return evaded
 }
 
-func (ac *AttackContext) ResolveDefenders(skipBlock bool) {
+func (ac *AttackContext) ResolveDefenders(skipBlock bool) error {
 	weaponBlockable := ac.Attacker.GetStructType().GetWeaponBlockable(ac.WeaponSystem)
 	weaponCounterable := ac.Attacker.GetStructType().AttackCounterable && ac.Attacker.GetStructType().GetWeaponCounterable(ac.WeaponSystem)
 
 	if !weaponBlockable && !weaponCounterable {
-		return
+		return nil
 	}
 
 	ac.Attacker.CC.k.logger.Debug("Struct Attacker Status",
@@ -463,11 +463,16 @@ func (ac *AttackContext) ResolveDefenders(skipBlock bool) {
 	wantBlock := weaponBlockable && !skipBlock
 	var blocker *StructCache
 
-	defenders := ac.Target.GetDefenders()
-	for _, defender := range defenders {
+	ids, complete := ac.Target.CombatDefenderIDs()
+	if !complete {
+		return types.NewCombatTargetingError(ac.Attacker.ID(), ac.Target.ID(), ac.WeaponSystem.String(), "invalid_defense_location")
+	}
+	for _, id := range ids {
+		defender := ac.Target.CC.GetStruct(id)
+		if defender.CheckStruct() != nil {
+			continue
+		}
 		ac.Attacker.CC.k.logger.Debug("Defender at Location", "defender", defender.GetStructId(), "locationId", defender.GetLocationId())
-
-		defender = ac.Attacker.CC.GetStruct(defender.GetStructId())
 
 		/* Neither combatant defends in this pass.
 		 *
@@ -488,17 +493,14 @@ func (ac *AttackContext) ResolveDefenders(skipBlock bool) {
 			continue
 		}
 
-		if defender.ReadinessCheck() != nil {
-			continue
-		}
-
-		// StructDefender registrations are sticky across fleet moves, so
-		// re-validate the inRange rule that MsgStructDefenseSet enforces
-		// at registration time. Without this, a defender whose fleet has
-		// moved away after registration could still counter or block for
-		// a target it is no longer co-located with.
+		// Registrations survive fleet moves. Check range before readiness
+		// so a departed fleet never charges the attack for its owner's
+		// live staking portfolio. A returning fleet keeps its place.
 		if !defender.IsProtecting(ac.Target) {
 			ac.Attacker.CC.k.logger.Debug("Defender no longer in range of protected target", "defender", defender.GetStructId(), "target", ac.Target.GetStructId())
+			continue
+		}
+		if defender.IsDestroyed() || defender.IsOffline() {
 			continue
 		}
 
@@ -510,21 +512,24 @@ func (ac *AttackContext) ResolveDefenders(skipBlock bool) {
 			continue
 		}
 
-		ac.Attacker.CC.k.logger.Debug("Defender seems ready to defend")
+		// Once we have a blocker, a fleet further back in the queue can
+		// only participate if its counter can reach the attacker. Price the
+		// owner's power once if either action is possible.
+		canBlock := wantBlock && blocker == nil && defender.GetOperatingAmbit() == ac.Target.GetOperatingAmbit()
+		canCounter := weaponCounterable && defender.checkCounterTarget(ac.Attacker) == nil
+		if (!canBlock && !canCounter) || defender.ReadinessCheck() != nil {
+			continue
+		}
 
-		if weaponCounterable {
-			ac.Attacker.CC.k.logger.Debug("Defender trying to counter")
-			counterErrors := defender.CanCounterAttack(ac.Attacker)
-			if counterErrors == nil {
-				ac.Attacker.CC.k.logger.Debug("Defender counter-attacking")
-				cr := ac.resolveCounterDamage(defender, false)
-				ac.DefenderCounters = append(ac.DefenderCounters, cr)
-			}
+		if canCounter {
+			ac.Attacker.CC.k.logger.Debug("Defender counter-attacking")
+			cr := ac.resolveCounterDamage(defender, false)
+			ac.DefenderCounters = append(ac.DefenderCounters, cr)
 		}
 
 		// Remember the first eligible blocker (ambit must match the target).
 		// The block itself is deferred until after every counter has resolved.
-		if wantBlock && blocker == nil && defender.GetOperatingAmbit() == ac.Target.GetOperatingAmbit() {
+		if canBlock {
 			blocker = defender
 		}
 
@@ -541,13 +546,14 @@ func (ac *AttackContext) ResolveDefenders(skipBlock bool) {
 	// A destroyed attacker has no volley left to block. Stop here so no blocker
 	// takes damage from an attacker the counter pass already destroyed.
 	if ac.Attacker.IsDestroyed() {
-		return
+		return nil
 	}
 
 	if blocker != nil {
 		ac.Attacker.CC.k.logger.Debug("Defender to attempt a block")
 		ac.resolveBlock(blocker)
 	}
+	return nil
 }
 
 func (ac *AttackContext) ResolveAttackDamage() {

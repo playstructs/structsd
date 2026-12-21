@@ -22,7 +22,7 @@ def evidence(mode):
         current[key]['structAttributes'].update(status='3' if mode=='offline' else '7', isOnline=mode!='offline')
         events.append({'type':'structs.structs.EventStructAttribute','attributes':[{'key':'structAttributeRecord',
             'value':json.dumps({'attributeId':'1-'+current[key]['Struct']['id'], 'value':current[key]['structAttributes']['status']})}]})
-    tx = {'txhash':HASH,'height':'12','code':1 if mode=='reject' else 0,'codespace':'undefined' if mode=='reject' else '',
+    tx = {'txhash':HASH,'height':'12','code':1050 if mode=='reject' else 0,'codespace':'structs' if mode=='reject' else '',
           'raw_log':f'failed to execute message; message index: 0: struct ({MISSING}) not found' if mode=='reject' else '', 'events':events}
     return {'before':initial,'after':current,'tx':tx}
 
@@ -37,6 +37,13 @@ class BatchDeactivationTests(unittest.TestCase):
                 if doc['after'][key]['structAttributes']['isOnline'] is False:
                     del doc['after'][key]['structAttributes']['isOnline']
             self.assertTrue(verify(doc,mode,HASH)['verified'])
+
+    def test_reject_requires_structs_object_not_found(self):
+        for code, space in ((1, 'undefined'), (1050, 'sdk'), (1400, 'structs')):
+            doc = evidence('reject')
+            doc['tx'].update(code=code, codespace=space)
+            with self.subTest(code=code, space=space), self.assertRaises(ValueError):
+                verify(doc, 'reject', HASH)
 
     def test_wrong_failure_partial_commit_wrong_status_event_and_identity_refused(self):
         for mode in STAGES:

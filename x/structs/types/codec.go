@@ -14,7 +14,7 @@ func RegisterInterfaces(registry cdctypes.InterfaceRegistry) {
 	registry.RegisterImplementations((*sdk.AccountI)(nil), &VaultVestingAccount{})
 	registry.RegisterImplementations((*authtypes.GenesisAccount)(nil), &VaultVestingAccount{})
 	registry.RegisterImplementations((*vestingexported.VestingAccount)(nil), &VaultVestingAccount{})
-	registry.RegisterImplementations((*sdk.Msg)(nil), &MsgVaultSend{}, &MsgGuildUpdateRankPurchase{}, &MsgGuildRankPurchase{}, &MsgGuildMembershipJoinByRankPurchase{})
+	registry.RegisterImplementations((*sdk.Msg)(nil), &MsgFleetDepotUpdateListing{}, &MsgSubstationFleetDepotConnect{}, &MsgSubstationFleetDepotDisconnect{}, &MsgFleetDepotBuy{}, &MsgFleetDepotSell{}, &MsgFleetDepotSabotage{}, &MsgVaultIBCTransfer{}, &MsgVaultSend{}, &MsgGuildUpdateRankPurchase{}, &MsgGuildRankPurchase{}, &MsgGuildMembershipJoinByRankPurchase{})
 	// this line is used by starport scaffolding # 3
 
 	registry.RegisterImplementations((*sdk.Msg)(nil),
@@ -87,7 +87,7 @@ func RegisterInterfaces(registry cdctypes.InterfaceRegistry) {
     registry.RegisterImplementations((*sdk.Msg)(nil), &MsgPlayerSend{},)
 
     registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderCreate{},)
-    registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderWithdrawBalance{},)
+    registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderWithdrawBalance{}, &MsgProviderRecoverBalance{},)
     registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderUpdateCapacityMinimum{},)
     registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderUpdateCapacityMaximum{},)
     registry.RegisterImplementations((*sdk.Msg)(nil), &MsgProviderUpdateDurationMinimum{},)

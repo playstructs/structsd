@@ -51,10 +51,7 @@ func setupPermissionTargetFixture(t *testing.T) *permissionTargetFixture {
 	targetAcc := sdk.AccAddress("permtarget123456789012345678901234")
 	target := testAppendPlayer(k, ctx, types.Player{Creator: targetAcc.String(), PrimaryAddress: targetAcc.String()})
 
-	structObj := testAppendStruct(k, ctx, types.Struct{Creator: owner.Creator, Owner: owner.Id, Type: 1})
-	testPermissionAdd(k, ctx, keeperlib.GetObjectPermissionIDBytes(structObj.Id, owner.Id), types.PermAll)
-
-	return &permissionTargetFixture{k: k, ms: ms, ctx: ctx, owner: owner, target: target, objectId: structObj.Id}
+	return &permissionTargetFixture{k: k, ms: ms, ctx: ctx, owner: owner, target: target, objectId: owner.Id}
 }
 
 // permissionRowCount counts what is actually on disk under the permission

@@ -27,6 +27,7 @@ func GetTxCmd() *cobra.Command {
 
     cmd.AddCommand(CmdPlanetRaidCompute())
 	cmd.AddCommand(CmdStructBuildCompute())
+	cmd.AddCommand(depotBuy(false), depotBuy(true), depotCompute())
 	cmd.AddCommand(CmdStructMineCompute())
     cmd.AddCommand(CmdStructRefineCompute())
 	// this line is used by starport scaffolding # 1

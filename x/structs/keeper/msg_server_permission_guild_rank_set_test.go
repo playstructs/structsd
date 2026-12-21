@@ -21,13 +21,6 @@ func TestMsgPermissionGuildRankSet(t *testing.T) {
 	}
 	owner = testAppendPlayer(k, ctx, owner)
 
-	structObj := types.Struct{
-		Creator: owner.Creator,
-		Owner:   owner.Id,
-		Type:    1,
-	}
-	structObj = testAppendStruct(k, ctx, structObj)
-
 	validatorAddress := sdk.ValAddress(ownerAcc.Bytes())
 	reactor := types.Reactor{RawAddress: validatorAddress.Bytes()}
 	reactor = k.AppendReactor(ctx, reactor)
@@ -40,7 +33,7 @@ func TestMsgPermissionGuildRankSet(t *testing.T) {
 	// Success: set guild rank permission
 	resp, err := ms.PermissionGuildRankSet(wctx, &types.MsgPermissionGuildRankSet{
 		Creator:     owner.Creator,
-		ObjectId:    structObj.Id,
+		ObjectId:    owner.Id,
 		GuildId:     guild.Id,
 		Permission:  uint64(types.Permission(1)),
 		Rank: 2,
@@ -48,7 +41,7 @@ func TestMsgPermissionGuildRankSet(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
-	reg := k.ReadGuildRankRegister(ctx, structObj.Id, guild.Id)
+	reg := k.ReadGuildRankRegister(ctx, owner.Id, guild.Id)
 	require.Equal(t, uint64(2), reg[0]) // bit 0 = PermPlay (Permission(1))
 
 	// Validation: empty object_id
@@ -64,7 +57,7 @@ func TestMsgPermissionGuildRankSet(t *testing.T) {
 	// Validation: empty guild_id
 	_, err = ms.PermissionGuildRankSet(wctx, &types.MsgPermissionGuildRankSet{
 		Creator:     owner.Creator,
-		ObjectId:    structObj.Id,
+		ObjectId:    owner.Id,
 		GuildId:     "",
 		Permission:  1,
 		Rank: 0,
@@ -74,7 +67,7 @@ func TestMsgPermissionGuildRankSet(t *testing.T) {
 	// Validation: permission 0
 	_, err = ms.PermissionGuildRankSet(wctx, &types.MsgPermissionGuildRankSet{
 		Creator:     owner.Creator,
-		ObjectId:    structObj.Id,
+		ObjectId:    owner.Id,
 		GuildId:     guild.Id,
 		Permission:  0,
 		Rank: 0,
@@ -84,7 +77,7 @@ func TestMsgPermissionGuildRankSet(t *testing.T) {
 	// Guild not found
 	_, err = ms.PermissionGuildRankSet(wctx, &types.MsgPermissionGuildRankSet{
 		Creator:     owner.Creator,
-		ObjectId:    structObj.Id,
+		ObjectId:    owner.Id,
 		GuildId:     "2-99999",
 		Permission:  1,
 		Rank: 0,

@@ -4,7 +4,6 @@ import (
 	"context"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"structs/x/structs/types"
-    "cosmossdk.io/math"
 )
 
 func (k msgServer) AgreementDurationIncrease(goCtx context.Context, msg *types.MsgAgreementDurationIncrease) (*types.MsgAgreementResponse, error) {
@@ -54,13 +53,19 @@ func (k msgServer) AgreementDurationIncrease(goCtx context.Context, msg *types.M
         return emptyResponse, errParam
     }
 
-    // Amount to be sent
-    collateralAmountCoin := sdk.NewCoin(agreement.GetProvider().GetRate().Denom, math.NewIntFromUint64(agreement.GetCapacity()).Mul(math.NewIntFromUint64(msg.DurationIncrease).Mul(agreement.GetProvider().GetRate().Amount)))
+    collateralAmountCoin, priceErr := agreement.GetProvider().GetProvider().Quote(agreement.GetCapacity(), msg.DurationIncrease)
+    if priceErr != nil {
+        return emptyResponse, priceErr
+    }
     collateralAmountCoins := sdk.NewCoins(collateralAmountCoin)
 
 
     if !k.bankKeeper.HasBalance(ctx, sources[0], collateralAmountCoin) {
         return emptyResponse, types.NewPlayerAffordabilityError(activePlayer.GetPlayerId(), "agreement_duration_increase", collateralAmountCoin.String())
+    }
+
+    if err := agreement.GetProvider().reserveDeposit(collateralAmountCoin.Amount); err != nil {
+        return emptyResponse, err
     }
 
     // move the funds from user to provider collateral pool
@@ -69,6 +74,5 @@ func (k msgServer) AgreementDurationIncrease(goCtx context.Context, msg *types.M
         return emptyResponse, errSend
     }
 
-	cc.CommitAll()
-	return &types.MsgAgreementResponse{}, nil
+	return &types.MsgAgreementResponse{}, cc.CommitAll()
 }

@@ -29,6 +29,42 @@ import (
 
 const commitAllFuncName = "CommitAll"
 
+// A cache may encounter a required event failure after writing to the SDK
+// message store. Only a returned error tells BaseApp to discard that store.
+func TestArch_MessageHandlersDoNotDiscardCommitErrors(t *testing.T) {
+	_, files := keeperFuncs(t)
+	var missed []string
+	for fn, path := range files {
+		if !strings.HasPrefix(path, "msg_server_") {
+			continue
+		}
+		ast.PreorderStack(fn.Body, nil, func(n ast.Node, parents []ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != commitAllFuncName {
+				return true
+			}
+			switch use := parents[len(parents)-1].(type) {
+			case *ast.ReturnStmt:
+				if use.Results[len(use.Results)-1] == call {
+					return true
+				}
+			case *ast.AssignStmt:
+				if id, ok := use.Lhs[0].(*ast.Ident); ok && id.Name != "_" {
+					return true
+				}
+			}
+			missed = append(missed, path+": "+fn.Name.Name)
+			return true
+		})
+	}
+	sort.Strings(missed)
+	require.Empty(t, missed, "return the CommitAll error or check it before publishing the response")
+}
+
 // parseCurrentContext returns the AST for the file that owns CommitAll.
 func parseCurrentContext(t *testing.T) (*token.FileSet, *ast.File) {
 	t.Helper()

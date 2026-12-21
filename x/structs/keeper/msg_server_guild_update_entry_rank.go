@@ -53,6 +53,5 @@ func (k msgServer) GuildUpdateEntryRank(goCtx context.Context, msg *types.MsgGui
 		return emptyResponse, err
 	}
 
-	cc.CommitAll()
-	return &types.MsgGuildUpdateResponse{}, nil
+	return &types.MsgGuildUpdateResponse{}, cc.CommitAll()
 }

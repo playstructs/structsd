@@ -46,6 +46,5 @@ func (k msgServer) GuildBankRedeem(goCtx context.Context, msg *types.MsgGuildBan
 		return emptyResponse, err
 	}
 
-	cc.CommitAll()
-	return &types.MsgGuildBankRedeemResponse{}, nil
+	return &types.MsgGuildBankRedeemResponse{}, cc.CommitAll()
 }

@@ -51,7 +51,6 @@ import (
 	"github.com/cosmos/cosmos-sdk/x/genutil"
 	genutiltypes "github.com/cosmos/cosmos-sdk/x/genutil/types"
 	"github.com/cosmos/cosmos-sdk/x/gov"
-	govclient "github.com/cosmos/cosmos-sdk/x/gov/client"
 	govkeeper "github.com/cosmos/cosmos-sdk/x/gov/keeper"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	groupkeeper "github.com/cosmos/cosmos-sdk/x/group/keeper"
@@ -60,7 +59,6 @@ import (
 	//_ "github.com/cosmos/cosmos-sdk/x/mint"         // import for side-effects
 	//mintkeeper "github.com/cosmos/cosmos-sdk/x/mint/keeper"
 	_ "github.com/cosmos/cosmos-sdk/x/params" // import for side-effects
-	paramsclient "github.com/cosmos/cosmos-sdk/x/params/client"
 	paramskeeper "github.com/cosmos/cosmos-sdk/x/params/keeper"
 	paramstypes "github.com/cosmos/cosmos-sdk/x/params/types"
 	_ "github.com/cosmos/cosmos-sdk/x/slashing" // import for side-effects
@@ -86,6 +84,7 @@ import (
 	v0_21_0 "structs/app/upgrades/v0_21_0"
 	v0_22_0 "structs/app/upgrades/v0_22_0"
 	v0_23_0 "structs/app/upgrades/v0_23_0"
+	v0_24_0 "structs/app/upgrades/v0_24_0"
 	"structs/docs"
 
 	upgradetypes "cosmossdk.io/x/upgrade/types"
@@ -123,7 +122,8 @@ type App struct {
 	DistrKeeper           distrkeeper.Keeper
 	ConsensusParamsKeeper consensuskeeper.Keeper
 
-	SlashingKeeper slashingkeeper.Keeper
+	SlashingKeeper   slashingkeeper.Keeper
+	StakingPenalties StakingPenalties
 	//MintKeeper           mintkeeper.Keeper
 	GovKeeper            *govkeeper.Keeper
 	CrisisKeeper         *crisiskeeper.Keeper
@@ -158,30 +158,19 @@ func init() {
 	DefaultNodeHome = filepath.Join(userHomeDir, "."+Name)
 }
 
-// getGovProposalHandlers return the chain proposal handlers.
-func getGovProposalHandlers() []govclient.ProposalHandler {
-	var govProposalHandlers []govclient.ProposalHandler
-	// this line is used by starport scaffolding # stargate/app/govProposalHandlers
-
-	govProposalHandlers = append(govProposalHandlers,
-		paramsclient.ProposalHandler,
-		// this line is used by starport scaffolding # stargate/app/govProposalHandler
-	)
-
-	return govProposalHandlers
-}
-
 // AppConfig returns the default app config.
 func AppConfig() depinject.Config {
 	return depinject.Configs(
 		appConfig,
+		governanceConfig(),
+		stakingPenaltyConfig(),
 		// Loads the app config from a YAML file.
 		// appconfig.LoadYAML(AppConfigYAML),
 		depinject.Supply(
 			// supply custom module basics
 			map[string]module.AppModuleBasic{
 				genutiltypes.ModuleName: genutil.NewAppModuleBasic(genutiltypes.DefaultMessageValidator),
-				govtypes.ModuleName:     gov.NewAppModuleBasic(getGovProposalHandlers()),
+				govtypes.ModuleName:     gov.NewAppModuleBasic(nil),
 				// this line is used by starport scaffolding # stargate/appConfig/moduleBasic
 			},
 		),
@@ -204,6 +193,7 @@ func New(
 		// merge the AppConfig and other configuration in one config
 		appConfig = depinject.Configs(
 			AppConfig(),
+			app.distributionConfig(),
 			depinject.Supply(
 				// Supply the application options
 				appOpts,
@@ -212,6 +202,7 @@ func New(
 				// Passing the getter, the app IBC Keeper will always be accessible.
 				// This needs to be removed after IBC supports App Wiring.
 				app.GetIBCKeeper,
+				structsmodulekeeper.IBCTransferFn(app.transferFromVault),
 				// Supply the logger
 				logger,
 
@@ -269,6 +260,7 @@ func New(
 		&app.DistrKeeper,
 		&app.ConsensusParamsKeeper,
 		&app.SlashingKeeper,
+		&app.StakingPenalties,
 		//&app.MintKeeper,
 		&app.GovKeeper,
 		&app.CrisisKeeper,
@@ -290,6 +282,12 @@ func New(
 	// player accounts and the protocol pools whose accounting understands them;
 	// this also prevents ICS-20 from escrowing native guild tokens.
 	app.BankKeeper.AppendSendRestriction(app.StructsKeeper.GuildBankDenomSendRestriction)
+	// Worthless IBC vouchers are free to mint. Keep them out of provider pools,
+	// fees and staking rewards, where other people would pay to handle them.
+	app.BankKeeper.AppendSendRestriction(app.StructsKeeper.VoucherSendRestriction)
+	// Check the final destination, including direct module sends.
+	app.BankKeeper.AppendSendRestriction(app.StructsKeeper.FleetDepotSendRestriction)
+	app.BankKeeper.AppendSendRestriction(rejectEmptyRecipient)
 
 	// Below we could construct and set an application specific mempool and
 	// ABCI 1.0 PrepareProposal and ProcessProposal handlers. These defaults are
@@ -399,18 +397,24 @@ func (app *App) setAnteHandler(txConfig client.TxConfig, appOpts servertypes.App
 	app.SetAnteHandler(anteHandler)
 }
 
+func (app *App) upgradeKeepers() *upgrades.Keepers {
+	return &upgrades.Keepers{
+		CircuitKeeper:   &app.CircuitBreakerKeeper,
+		UpgradeKeeper:   app.UpgradeKeeper,
+		StructsKeeper:   app.StructsKeeper,
+		AccountKeeper:   app.AccountKeeper,
+		BankKeeper:      app.BankKeeper,
+		StakingKeeper:   app.StakingKeeper,
+		DistrKeeper:     app.DistrKeeper,
+		ICAHostKeeper:   app.ICAHostKeeper,
+		IBCClientKeeper: app.IBCKeeper.ClientKeeper,
+	}
+}
+
 // RegisterUpgradeHandlers registers all upgrade handlers for named on-chain upgrades
 // and configures the store loader for any pending upgrade that requires store key changes.
 func (app *App) RegisterUpgradeHandlers() {
-	upgradeKeepers := &upgrades.Keepers{
-		UpgradeKeeper: app.UpgradeKeeper,
-		StructsKeeper: app.StructsKeeper,
-		AccountKeeper: app.AccountKeeper,
-		BankKeeper:    app.BankKeeper,
-		StakingKeeper: app.StakingKeeper,
-		DistrKeeper:   app.DistrKeeper,
-		ICAHostKeeper: app.ICAHostKeeper,
-	}
+	upgradeKeepers := app.upgradeKeepers()
 
 	upgradesList := []upgrades.Upgrade{
 		v0_16_0.NewUpgrade(),
@@ -421,6 +425,7 @@ func (app *App) RegisterUpgradeHandlers() {
 		v0_21_0.NewUpgrade(),
 		v0_22_0.NewUpgrade(),
 		v0_23_0.NewUpgrade(),
+		v0_24_0.NewUpgrade(),
 	}
 
 	for _, upgrade := range upgradesList {

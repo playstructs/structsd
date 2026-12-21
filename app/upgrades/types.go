@@ -5,11 +5,13 @@ import (
 	upgradetypes "cosmossdk.io/x/upgrade/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 
+	circuitkeeper "cosmossdk.io/x/circuit/keeper"
 	upgradekeeper "cosmossdk.io/x/upgrade/keeper"
 	authkeeper "github.com/cosmos/cosmos-sdk/x/auth/keeper"
 	bankkeeper "github.com/cosmos/cosmos-sdk/x/bank/keeper"
 	distrkeeper "github.com/cosmos/cosmos-sdk/x/distribution/keeper"
 	stakingkeeper "github.com/cosmos/cosmos-sdk/x/staking/keeper"
+	clientkeeper "github.com/cosmos/ibc-go/v10/modules/core/02-client/keeper"
 	icahostkeeper "github.com/cosmos/ibc-go/v10/modules/apps/27-interchain-accounts/host/keeper"
 
 	structsmodulekeeper "structs/x/structs/keeper"
@@ -17,6 +19,7 @@ import (
 
 // Keepers holds references to keepers that upgrade handlers may need.
 type Keepers struct {
+	CircuitKeeper  *circuitkeeper.Keeper
 	UpgradeKeeper  *upgradekeeper.Keeper
 	StructsKeeper  structsmodulekeeper.Keeper
 	AccountKeeper  authkeeper.AccountKeeper
@@ -24,6 +27,8 @@ type Keepers struct {
 	StakingKeeper  *stakingkeeper.Keeper
 	DistrKeeper    distrkeeper.Keeper
 	ICAHostKeeper  icahostkeeper.Keeper
+	// For ibcpolicy.RecoverClients. Never call RecoverClient on it directly.
+	IBCClientKeeper *clientkeeper.Keeper
 }
 
 // Upgrade defines an on-chain upgrade with its name, handler factory,

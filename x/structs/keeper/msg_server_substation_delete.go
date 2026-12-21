@@ -46,6 +46,8 @@ func (k msgServer) SubstationDelete(goCtx context.Context, msg *types.MsgSubstat
         substation.Delete("")
     }
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return nil, err
+	}
 	return &types.MsgSubstationDeleteResponse{}, nil
 }

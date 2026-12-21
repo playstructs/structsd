@@ -9,8 +9,9 @@ import (
 
 func (k msgServer) ProviderDelete(goCtx context.Context, msg *types.MsgProviderDelete) (*types.MsgProviderResponse, error) {
     emptyResponse := &types.MsgProviderResponse{}
-	ctx := sdk.UnwrapSDKContext(goCtx)
-    cc := k.NewCurrentContext(ctx)
+	ctx, write := sdk.UnwrapSDKContext(goCtx).CacheContext()
+	ctx = ctx.WithValue(retiringProviderKey{}, msg.ProviderId)
+	cc := k.NewCurrentContext(ctx)
 
     // Add an Active Address record to the
     // indexer for UI requirements
@@ -30,11 +31,14 @@ func (k msgServer) ProviderDelete(goCtx context.Context, msg *types.MsgProviderD
         return emptyResponse, permissionError
     }
 
-    paramErr := provider.Delete()
+    paramErr := provider.DeleteBatch(msg.BatchSize)
     if paramErr != nil {
         return emptyResponse, paramErr
     }
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
+	write()
 	return &types.MsgProviderResponse{}, nil
 }

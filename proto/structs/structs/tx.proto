@@ -1,7 +1,9 @@
 syntax = "proto3";
 
 package structs.structs;
+import "structs/structs/fleet_depot.proto";
 
+import "structs/structs/production.proto";
 import "amino/amino.proto";
 import "cosmos/msg/v1/msg.proto";
 import "cosmos_proto/cosmos.proto";
@@ -22,7 +24,14 @@ option go_package = "structs/x/structs/types";
 service Msg {
   option (cosmos.msg.v1.service) = true;
 
+  rpc FleetDepotUpdateListing(MsgFleetDepotUpdateListing) returns (MsgFleetDepotUpdateListingResponse);
+  rpc SubstationFleetDepotConnect(MsgSubstationFleetDepotConnect) returns (MsgSubstationFleetDepotConnectResponse);
+  rpc SubstationFleetDepotDisconnect(MsgSubstationFleetDepotDisconnect) returns (MsgSubstationFleetDepotDisconnectResponse);
+  rpc FleetDepotBuy(MsgFleetDepotBuy) returns (MsgFleetDepotBuyResponse);
+  rpc FleetDepotSell(MsgFleetDepotSell) returns (MsgFleetDepotSellResponse);
+  rpc FleetDepotSabotage(MsgFleetDepotSabotage) returns (MsgFleetDepotSabotageResponse);
   rpc VaultSend (MsgVaultSend) returns (MsgVaultSendResponse);
+  rpc VaultIBCTransfer (MsgVaultIBCTransfer) returns (MsgVaultIBCTransferResponse);
   rpc GuildUpdateRankPurchase (MsgGuildUpdateRankPurchase) returns (MsgGuildUpdateResponse);
   rpc GuildRankPurchase (MsgGuildRankPurchase) returns (MsgGuildRankPurchaseResponse);
   rpc GuildMembershipJoinByRankPurchase (MsgGuildMembershipJoinByRankPurchase) returns (MsgGuildRankPurchaseResponse);
@@ -102,6 +111,7 @@ service Msg {
   rpc PlayerSend                     (MsgPlayerSend                    ) returns (MsgPlayerSendResponse);
 
   rpc ProviderCreate                 (MsgProviderCreate                ) returns (MsgProviderResponse);
+  rpc ProviderRecoverBalance (MsgProviderRecoverBalance) returns (MsgProviderRecoverBalanceResponse);
   rpc ProviderWithdrawBalance        (MsgProviderWithdrawBalance       ) returns (MsgProviderResponse);
   rpc ProviderUpdateCapacityMinimum  (MsgProviderUpdateCapacityMinimum ) returns (MsgProviderResponse);
   rpc ProviderUpdateCapacityMaximum  (MsgProviderUpdateCapacityMaximum ) returns (MsgProviderResponse);
@@ -203,6 +213,7 @@ message MsgAddressRevoke {
 
   string creator  = 1;
   string address  = 2;
+  repeated string priorityDenoms = 3;
 }
 
 message MsgAddressRevokeResponse {}
@@ -1083,6 +1094,7 @@ message MsgStructOreMinerComplete {
 }
 
 message MsgStructOreMinerStatusResponse {
+  ProductionResult production = 2;
   Struct struct = 1 [(gogoproto.nullable) = false];
 }
 
@@ -1098,6 +1110,7 @@ message MsgStructOreRefineryComplete {
 
 
 message MsgStructOreRefineryStatusResponse {
+  ProductionResult production = 2;
   Struct struct = 1 [(gogoproto.nullable) = false];
 }
 
@@ -1298,6 +1311,8 @@ message MsgProviderCreate {
   uint64 durationMaximum                  = 10;
   // Existing player or guild owner; empty defaults to the signing player.
   string ownerId                          = 11;
+  // Milliwatts purchased by one rate payment per block. Omitted or zero defaults to 1.
+  uint64 rateCapacity = 12;
 }
 
 message MsgProviderWithdrawBalance {
@@ -1353,6 +1368,8 @@ message MsgProviderDelete {
 
   string creator            = 1;
   string providerId         = 2;
+  // Zero uses the maximum of 32 agreements per transaction.
+  uint32 batchSize          = 3;
 }
 
 message MsgProviderResponse {}
@@ -1370,6 +1387,9 @@ message MsgPlayerSend {
     (amino.encoding) = "legacy_coins",
     (amino.dont_omitempty) = true
   ];
+  // For first-use withdrawals from a vault funded before provisioning.
+  // The derived address must match from_address.
+  string fromOwnerId = 5;
 }
 
 message MsgPlayerSendResponse {
@@ -1390,3 +1410,111 @@ message MsgVaultSend {
   ];
 }
 message MsgVaultSendResponse {}
+
+// The signer authorizes a single ICS-20 transfer. The vault sends and receives refunds.
+message MsgVaultIBCTransfer {
+  option (cosmos.msg.v1.signer) = "creator";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string ownerId = 2;
+  string sourceChannel = 3;
+  string receiver = 4;
+  cosmos.base.v1beta1.Coin amount = 5 [(gogoproto.nullable) = false, (amino.dont_omitempty) = true];
+  // Absolute counterparty height and revision. Set both to zero for timestamp only.
+  uint64 timeoutHeight = 6;
+  uint64 timeoutRevision = 7;
+  // Absolute Unix nanoseconds. At least one timeout is required.
+  uint64 timeoutTimestamp = 8;
+  string packetMemo = 9;
+}
+
+message MsgVaultIBCTransferResponse {
+  uint64 sequence = 1;
+}
+
+message MsgProviderRecoverBalance {
+  option (cosmos.msg.v1.signer) = "creator";
+  string creator = 1;
+  string providerId = 2;
+}
+
+message MsgProviderRecoverBalanceResponse {
+  bool incomplete = 1;
+}
+
+message MsgFleetDepotUpdateListing {
+  option (cosmos.msg.v1.signer) = "creator";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string depotId = 2;
+  uint64 typeId = 3;
+  uint64 bid = 4;
+  uint64 ask = 5;
+  uint64 maximum = 6;
+}
+message MsgFleetDepotUpdateListingResponse {
+}
+
+
+message MsgSubstationFleetDepotConnect {
+  option (cosmos.msg.v1.signer) = "creator";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string depotId = 2;
+  string substationId = 3;
+}
+message MsgSubstationFleetDepotConnectResponse {
+}
+
+
+message MsgSubstationFleetDepotDisconnect {
+  option (cosmos.msg.v1.signer) = "creator";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string depotId = 2;
+  string substationId = 3;
+}
+message MsgSubstationFleetDepotDisconnectResponse {
+}
+
+
+message MsgFleetDepotBuy {
+  option (cosmos.msg.v1.signer) = "creator";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string depotId = 2;
+  uint64 typeId = 3;
+  string denom = 4;
+  uint64 maximumTotal = 5;
+  string deliveryMode = 6;
+  ambit operatingAmbit = 7;
+  uint64 slot = 8;
+  string recipientDepotId = 9;
+  uint64 quantity = 10;
+}
+message MsgFleetDepotBuyResponse {
+  string structId = 1;
+  uint64 total = 2;
+}
+
+
+message MsgFleetDepotSell {
+  option (cosmos.msg.v1.signer) = "creator";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string depotId = 2;
+  string structId = 3;
+  string denom = 4;
+  uint64 minimumTotal = 5;
+  uint64 referenceHeight = 6;
+  string proof = 7;
+  string nonce = 8;
+}
+message MsgFleetDepotSellResponse {
+  uint64 total = 1;
+}
+
+
+message MsgFleetDepotSabotage {
+  option (cosmos.msg.v1.signer) = "creator";
+  string creator = 1 [(cosmos_proto.scalar) = "cosmos.AddressString"];
+  string depotId = 2;
+  uint64 typeId = 3;
+}
+message MsgFleetDepotSabotageResponse {
+  uint64 quantity = 1;
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -219,6 +220,26 @@ func (m *MockBankKeeper) GetBalance(ctx context.Context, addr sdk.AccAddress, de
 
 func (m *MockBankKeeper) GetAllBalances(ctx context.Context, addr sdk.AccAddress) sdk.Coins {
 	return m.SpendableCoins(ctx, addr)
+}
+
+// AllBalances honours only what the keeper asks for: a limit, in either order.
+func (m *MockBankKeeper) AllBalances(ctx context.Context, req *banktypes.QueryAllBalancesRequest) (*banktypes.QueryAllBalancesResponse, error) {
+	addr, err := sdk.AccAddressFromBech32(req.Address)
+	if err != nil {
+		return nil, err
+	}
+	coins := append(sdk.Coins{}, m.SpendableCoins(ctx, addr)...).Sort()
+	if req.Pagination != nil && req.Pagination.Reverse {
+		slices.Reverse(coins)
+	}
+	if req.Pagination != nil && uint64(len(coins)) > req.Pagination.Limit {
+		coins = coins[:req.Pagination.Limit]
+	}
+	return &banktypes.QueryAllBalancesResponse{Balances: coins}, nil
+}
+
+func (m *MockBankKeeper) LockedCoins(context.Context, sdk.AccAddress) sdk.Coins {
+	return sdk.Coins{}
 }
 
 func (m *MockBankKeeper) SpendableCoin(ctx context.Context, addr sdk.AccAddress, denom string) sdk.Coin {
@@ -742,6 +763,7 @@ func StructsKeeper(t testing.TB) (keeper.Keeper, sdk.Context) {
 		log.NewNopLogger(),
 		authority.String(),
 		nil,
+		nil,
 		mockBankKeeper,
 		mockStakingKeeper,
 		mockAccountKeeper,
@@ -823,4 +845,20 @@ func WriteRawGuild(t testing.TB, ctx sdk.Context, guildID string, bz []byte) {
 
 	rawStore := ctx.KVStore(storeKey)
 	rawStore.Set(append([]byte(types.GuildKey), []byte(guildID)...), bz)
+}
+
+// WriteRawProduction injects invalid records for recovery tests. A nil value
+// simulates a missing singleton without changing the other production rows.
+func WriteRawProduction(t testing.TB, ctx sdk.Context, key string, bz []byte) {
+	t.Helper()
+	storeKey, ok := ctx.Value(testStoreKeyCtx{}).(*storetypes.KVStoreKey)
+	require.True(t, ok)
+	require.True(t, key == types.ProductionClockKey ||
+		len(key) > len(types.ProductionOwnerKeyPrefix) && key[:len(types.ProductionOwnerKeyPrefix)] == types.ProductionOwnerKeyPrefix)
+	store := ctx.KVStore(storeKey)
+	if bz == nil {
+		store.Delete([]byte(key))
+		return
+	}
+	store.Set([]byte(key), bz)
 }

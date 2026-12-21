@@ -5,10 +5,22 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from run_export_restart import assert_no_nodes, run_mode, export as export_state
+from run_export_restart import assert_no_nodes, restart_chain_id, run_mode, export as export_state
 
 
 class ExportRestartGuardTests(unittest.TestCase):
+    def test_restart_ids_fit_comet_limit_and_distinguish_sources_and_modes(self):
+        sources = ("structs-local-full-lifecycle-abcdefgh", "a" * 49 + "b", "a" * 50, "é" * 24)
+        ids = set()
+        for source in sources:
+            for mode in ("preserved", "zero"):
+                chain_id = restart_chain_id(source, mode)
+                self.assertLessEqual(len(chain_id.encode()), 50)
+                self.assertEqual(chain_id, restart_chain_id(source, mode))
+                self.assertNotIn(chain_id, ids)
+                ids.add(chain_id)
+        self.assertEqual(restart_chain_id("a" * 32, "preserved"), "a" * 32 + "-restart-preserved")
+
     @patch("run_export_restart.subprocess.run")
     def test_height_export_keeps_stdout_logs_out_of_json(self, run):
         with tempfile.TemporaryDirectory() as temporary:
@@ -77,6 +89,20 @@ class ExportRestartGuardTests(unittest.TestCase):
         run.return_value = subprocess.CompletedProcess([], 0, stdout="123 /bin/structsd query structs player 1-1\n124 python3 tests/run_export_restart.py /tmp/home\n")
         assert_no_nodes()
         self.assertEqual(6, socket.return_value.__enter__.return_value.bind.call_count)
+
+    @patch("run_export_restart.socket.socket")
+    @patch("run_export_restart.subprocess.run")
+    def test_lifecycle_checks_only_its_dedicated_ports(self, run, socket):
+        from run_full_lifecycle import P2P_PORT, RPC_PORT, GRPC_PORT
+        run.return_value = subprocess.CompletedProcess([], 0, stdout="")
+        ports = (P2P_PORT, RPC_PORT, GRPC_PORT)
+        assert_no_nodes(ports)
+        listener = socket.return_value.__enter__.return_value
+        self.assertEqual([call.args[0] for call in listener.bind.call_args_list],
+                         [("127.0.0.1", port) for port in ports])
+        listener.bind.side_effect = [None, OSError("occupied")]
+        with self.assertRaisesRegex(ValueError, f"port {RPC_PORT} is occupied"):
+            assert_no_nodes(ports)
 
     @patch("run_export_restart.socket.socket")
     @patch("run_export_restart.subprocess.run")

@@ -82,6 +82,10 @@ func (cc *CurrentContext) ClearPermissions(permissionId []byte) {
 // this through the SDK context so nested CurrentContexts inherit the policy.
 type deferPermissionCleanupKey struct{}
 
+// A retiring provider keeps its own cleanup pass. Its agreements and their
+// allocations share a separate pass across the entire message.
+type retiringProviderKey struct{}
+
 /* ClearPermissionsForObject removes what a destroyed object had granted, up to
  * one pass' worth, and queues the object if anything is left. In block hooks all
  * rows go through the shared cleanup worker, with no per-object first pass.
@@ -121,8 +125,14 @@ func (cc *CurrentContext) ClearPermissionsForObject(objectId string) {
 		return
 	}
 
-	_, morePermissions := cc.k.ClearPermissionByObject(cc.ctx, objectId, types.PermissionCleanupBudget)
-	moreGuildRanks := cc.k.ClearPermissionGuildRankByObject(cc.ctx, objectId, types.PermissionCleanupBudget)
+	limit := types.PermissionCleanupBudget
+	if providerID, retiring := cc.ctx.Value(retiringProviderKey{}).(string); retiring && objectId != providerID {
+		// Two objects per agreement, each with a direct and a rank prefix.
+		// The ordinary owner grants fit without adding work to the queue.
+		limit = max(1, types.PermissionCleanupBudget/(4*ProviderDeleteBatchMax))
+	}
+	_, morePermissions := cc.k.ClearPermissionByObject(cc.ctx, objectId, limit)
+	moreGuildRanks := cc.k.ClearPermissionGuildRankByObject(cc.ctx, objectId, limit)
 
 	if morePermissions || moreGuildRanks {
 		cc.k.EnqueuePermissionCleanup(cc.ctx, objectId)
@@ -250,8 +260,10 @@ func (cc *CurrentContext) GetPermissionedObject(objectId string) PermissionedObj
 		return cc.GetReactor(objectId)
 	case types.ObjectType_substation:
 		return cc.GetSubstation(objectId)
-	case types.ObjectType_struct:
-		return cc.GetStruct(objectId)
+	case types.ObjectType_fleetDepot:
+		depot, err := cc.GetExistingFleetDepot(objectId)
+		if err != nil { return nil }
+		return depot
 	case types.ObjectType_allocation:
 		allocation, found := cc.GetAllocation(objectId)
 		if !found {
@@ -265,9 +277,17 @@ func (cc *CurrentContext) GetPermissionedObject(objectId string) PermissionedObj
 		}
 		return fleet
 	case types.ObjectType_provider:
-		return cc.GetProvider(objectId)
+		provider, err := cc.GetExistingProvider(objectId)
+		if err != nil || provider.Deleted {
+			return nil
+		}
+		return provider
 	case types.ObjectType_agreement:
-		return cc.GetAgreement(objectId)
+		agreement, err := cc.GetExistingAgreement(objectId)
+		if err != nil {
+			return nil
+		}
+		return agreement
 	default:
 		return nil
 	}
@@ -402,6 +422,7 @@ func (cc *CurrentContext) permissionCheck(object PermissionedObject, activePlaye
 	}
 
 	// rank(object / activePlayer.GetGuild() / permission) => activePlayer.GetGuildRank(); only grant if a record exists
+	if depot, ok := object.(*FleetDepotCache); ok && (activePlayer.GetGuildRank() == 0 || activePlayer.GetGuildId() != depot.GetOwnerId()) { allowRank = false }
 	if allowRank && activePlayer.GetGuildId() != "" {
 		worstAllowedRank, exists := cc.GetPermissionsGuildRank(object, activePlayer.GetGuild(), permission)
 		if exists && worstAllowedRank > 0 && worstAllowedRank >= activePlayer.GetGuildRank() {

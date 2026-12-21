@@ -44,6 +44,8 @@ func (k msgServer) GuildRankPurchase(goCtx context.Context, msg *types.MsgGuildR
 		return nil, err
 	}
 	k.AddressEmitActivity(ctx, msg.Creator)
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return nil, err
+	}
 	return &types.MsgGuildRankPurchaseResponse{Price: price, Denom: guild.GetBankDenom(), Rank: msg.TargetRank}, nil
 }

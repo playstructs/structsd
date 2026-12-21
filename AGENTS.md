@@ -1,10 +1,10 @@
 # AGENTS.md
 
-## v0.23.0 development branch
+## v0.24.0 development branch
 
-All v0.23.0 development stays on the existing `119b` branch in this checkout.
+All v0.24.0 development stays on the existing `120b` branch in this checkout.
 Do not create other branches in the structsd workspace and do not merge this
-work to master. See `docs/upgrades/v0.23.0.md` for the release setup and baseline.
+work to master. See `docs/upgrades/v0.24.0.md` for the release setup and baseline.
 
 Cosmos SDK chain for Structs. Game logic lives in `x/structs/{keeper,types,module,client}`;
 `app/` wires the chain together and `app/ante/` holds the custom fee, charge, permission and
@@ -29,9 +29,13 @@ feedback, scope it: `golangci-lint run ./x/structs/keeper/...`.
 
 **Follow the handler pattern.** Every `msg_server_*.go` has the same shape: unwrap the SDK
 context, `cc := k.NewCurrentContext(ctx)`, load entities through `cc.GetX(...)`, check permission
-and charge (usually via methods on the loaded objects), mutate, then `cc.CommitAll()`. Read a
-neighbouring handler before writing a new one. Don't write to the KV store directly when a cache
-exists — caches deduplicate loads per operation and commit once.
+and charge (usually via methods on the loaded objects), mutate, then return the error from
+`cc.CommitAll()`. For an empty response, `return &types.MsgExampleResponse{}, cc.CommitAll()`
+is sufficient. Check the error before building a receipt or calling a child context's `write()`.
+A required event can fail after a cache has written to the transaction store. BaseApp needs the
+error to discard those writes. `TestArch_MessageHandlersDoNotDiscardCommitErrors` guards this.
+Read a neighbouring handler before writing a new one. Use the caches to deduplicate loads per
+operation and commit once.
 
 **Efficiency is a correctness concern here, because every read and write is metered.** This is a
 chain: a keeper read is a KV store read and somebody pays for it. On a transaction path that is
@@ -51,9 +55,11 @@ outbound allocations and its inbound allocations through exactly those three, an
 provider at all. Add a new index beside the write that populates it, and clear it under the same key
 it was written under. `GetAllX(ctx)` is a full store scan and belongs only where every row genuinely
 is the question: upgrade migrations, genesis import and export, `EventAllGenesis` (guarded to block
-1), and the registered invariants, which the crisis module runs on demand. The trap is that both
-spellings exist — `Keeper.GetAllPlayerBySubstation` iterates every player and filters, while
-`CurrentContext.GetAllPlayerBySubstation` reads the index, and only the second is on a live path.
+1), and the seven Structs invariants. SDK v0.53.9 leaves the crisis registry empty. Run the checks
+directly on a stopped, migrated copy before activation with `TestV24MigratedCopyInvariants`
+(see `tests/README.md`). Watch for similar names. `Keeper.GetAllPlayerBySubstation` iterates
+every player and filters. `CurrentContext.GetAllPlayerBySubstation` reads the index and is the
+one to use on a live path.
 
 The caches are part of this rather than a convenience: `CurrentContext` deduplicates loads within an
 operation and writes once at `CommitAll`, so going around it to the store pays again for reads it
@@ -101,8 +107,8 @@ across the whole span since the last checkpoint — change the load before check
 load gets billed over the old span. Skipping it strands money rather than misplacing it: once the
 load is decremented and the agreement removed, no later checkpoint can account for the span it was
 live, and the revenue it earned sits in the collateral pool where neither `Checkpoint()` nor a
-withdrawal can reach it, both being computed from load. The solvency invariant cannot see that —
-stranded revenue leaves the pool over-funded, not short — so `TestArch_TeardownPathsCheckpointBeforeMutating`
+withdrawal can reach it, both being computed from load. Excess bank backing alone is valid, so
+`TestArch_TeardownPathsCheckpointBeforeMutating`
 is the enforcement: it finds every path that calls `beginTeardown()` and requires
 `checkpointProvider()` ahead of every payout, `AgreementLoadDecrease`, `SetStartBlock` and
 `removeAgreement`. A provider's collateral pool is keyed only by provider, so all
@@ -126,10 +132,25 @@ not fix. An allocation that is already gone is the case to know: it is nothing t
 failure, and `destroyAllocation` treats it that way on both the path where `cc.allocations` has
 never heard of it and the path where only `Destroy`'s re-read notices. `Expire()` keeps its error
 return for future paths, but no live one can strand today. `agreement-expiry-liveness` is the
-standing check — the solvency invariant cannot see this, because it clamps every span to the
-agreement's own window and so reads an overdue agreement as a fully served one. Deleting a provider
-drains both of its pools for the same reason: their addresses are derived from the provider id, so
-whatever is left when the record goes is unreachable for good.
+standing check for overdue rows and missing expiry entries. Discard a stale bucket entry if
+its height disagrees with the agreement. Deleting a provider pays the owner from both pools.
+Retain the recovery row and pool indexes until both pools are empty so a bounded payout never
+loses the link to the owner vault. The agreements and allocations in a retirement batch share
+a cleanup budget. Resolve each permission target through an existence check so a queued grant
+on a retired object cannot authorize another write.
+
+**A zero provider load alone cannot release collateral.** Decrements saturate at zero.
+`releaseIdleReserve` runs after agreement removal and checks both zero load and an empty
+provider prefix with a bounded read. Migration repairs load and indexes from primary agreements
+before billing. A provider with `ReserveSetAside` refuses new commitments, resizes and extensions.
+Hold its revenue, including pending retries and zero-height settlement, while agreements remain.
+Keep valid consumer refunds exact. An explicitly held pool or skipped Fleet Depot can survive
+a restart. The direct invariants must still flag each unresolved condition.
+
+**Resolve staking rewards against the live depot index.** A withdrawal address can become a
+Fleet Depot after the delegation was created. Keep `app/distribution.go` and the bank restriction
+on the same `FleetDepotVaultID` lookup. Reject new depot preferences and resolve stale ones through
+the SDK default. Test positive rewards through `FinalizeBlock`, downtime and key revocation.
 
 **A brownout is a normal state, so never subtract load from capacity unguarded.** Grid load is
 allowed to exceed capacity: an allocation feeding a substation can shrink or disappear mid-block,
@@ -213,7 +234,7 @@ their own eviction, and refusing gains the player nothing, since that key could 
 undelegated the stake outright. The blocked delegation stays bonded and its infusion is destroyed
 instead. `x/structs/keeper/delegation_transfer_test.go` covers the assembly against the mock,
 `app/delegation_transfer_test.go` against real staking and distribution — including the SDK
-accounting checks that `AllInvariants` used to provide before v0.53 retired the crisis module.
+accounting checks that require explicit invocation under SDK v0.53.
 
 The reason all of this survived so long is worth its own line: **`testutil/keeper`'s
 `MockStakingKeeper` fires no hooks at all.** Every keeper test that "exercises" a staking path is
@@ -263,9 +284,16 @@ invariant measures what each consumer is owed from that agreement's `StartBlock`
 raises the load and checkpoints the provider in the opening block, so `StartBlock` is that same
 height — not the next one. Offsetting them by a single block bills the provider for a block of
 service no consumer received and leaves the collateral pool short by
-`capacity * rate * (1 - providerCancellationPenalty)` per agreement, which is real insolvency, not
-rounding. `MigrateAgreementCheckpointOverbill` in `app/upgrades/v0_21_0` is the one-time claw-back
+`ServiceCost(capacity, 1) * (1 - providerCancellationPenalty)` per agreement, which is real
+insolvency, not rounding. `MigrateAgreementCheckpointOverbill` in `app/upgrades/v0_21_0` is the one-time claw-back
 for agreements written before the two clocks agreed.
+
+**Price an agreement only through `Provider.Quote` and `Provider.ServiceCost`.** `rate` buys
+`rateCapacity` milliwatts for one block, so multiplying it by a capacity overcharges every provider
+whose increment is not 1. `Quote` is for a new obligation: it refuses partial increments and
+overflow. `ServiceCost` prices capacity already admitted. Grid load, allocation power and capacity
+bounds stay in milliwatts. The increment is fixed at creation, because changing it would re-price
+collateral already escrowed.
 
 **Changing an agreement's capacity is settlement too, and re-prices the rest of it.**
 `CapacityIncrease` and `CapacityDecrease` release the voided provider cancellation penalty and
@@ -280,18 +308,24 @@ zero is rejected rather than treated as a free re-base.
 `x/structs/keeper/agreement_capacity_test.go` drives the cache methods directly, without the
 transaction rollback that would otherwise mask a payout moving back ahead of validation.
 
-**The checkpoint for a capacity change lives in the handler, so test it there.** Unlike a teardown,
-which checkpoints inside `agreement_cache.go` and is held to it by
-`TestArch_TeardownPathsCheckpointBeforeMutating`, `CapacityIncrease` and `CapacityDecrease` are
-checkpointed by their message handlers. That put the ordering outside everything that was watching
-it: the arch test only walks functions calling `beginTeardown()`, and every capacity test drove the
-cache method with its own local checkpoint, so deleting `Checkpoint()` from either handler left the
-suite green while the next checkpoint billed the new capacity across the span the old one served.
-`TestCapacityChange_HandlerCheckpointsBeforeRaisingLoad` and its `LoweringLoad` sibling go through
-the message server for exactly that reason. Note that only one direction is visible to the solvency
-invariant — an increase overbills and leaves the pool short, while a decrease underbills and leaves
-it over-funded with the revenue stranded — so both assert the amount swept rather than relying on
-the invariant.
+**Validate the resize before checkpointing.** Both capacity methods in
+`agreement_cache.go` round the remaining service down to whole blocks at the new
+capacity and checkpoint the old load. Treat the collateral for service that
+no longer fits as a partial cancellation. `settleConsumerCancellation` rounds
+the fee up on each cancelled portion, caps it at that portion and pays the
+net refund through `payConsumer` before releasing the fee. Only then release
+the old holdback and change power. Exact resizes cost no fee. Test the handlers
+and the cache methods so transaction rollback cannot hide a payout on rejection.
+Provider cancellation refunds still round the holdback down.
+
+**Check defender range before live player power.** Defense assignments survive fleet
+movement. A departed defender cannot counter or block, but checking its owner's power can
+read the entire staking portfolio. Keep the order of eligible defenders and reuse readiness
+within that pass. For long lists, `CombatDefenderIDs` checks the battle's occupants against
+the registration keys in sorted order. Never truncate the list at the depot limit or scan
+every past visitor. Use `GetExistingFleet` for read-only lookups. A lazy load may issue a
+starter Command Ship. For fleet delivery and construction, use both results of
+`getPowerHeadroom` for the online and draw checks. Recompute after any change to power or load.
 
 **A destroyed struct is still there, so every handler must reject it.** Destruction does not
 delete: `DestroyAndCommit` sets the Destroyed flag, leaves the Built flag alone and deliberately
@@ -389,27 +423,33 @@ presented as a recurring public-node stall and never a validator fork, and why a
 cleared it: the stale value lived in process memory. Read the gas delta before reading code — 1024
 here was a 1000-gas `Delete` plus 3 gas/byte on an 8-byte value that one node saw and the others
 did not, which names the key shape and the branch without touching the handler. `go.mod` requires
-`github.com/cosmos/iavl` v1.2.8 for cosmos/iavl#1142 and `app/arch_deps_test.go` holds the floor
-at v1.2.7; an SDK or store bump that resolves it lower reintroduces the incident. Not a state
-change, so no upgrade handler: it rode in v0.22.0 because that was the next binary.
+`github.com/cosmos/iavl` v1.2.9, and `app/arch_deps_test.go` holds that floor. The fix,
+cosmos/iavl#1142, arrived in v1.2.7, so an SDK or store bump that resolves it lower than that
+reintroduces the incident. Not a state change, so no upgrade handler: it rode in v0.22.0 because that was the next binary.
 `docs/runbooks/consensus-failure-lastresultshash.md` is the operator side.
 
 **A security-driven dependency floor goes in `app/arch_deps_test.go`, and one that changes what the
 chain accepts needs a coordinated upgrade.** `TestArch_DependencyFloors` reads `go.mod` — test
-binaries carry no dependency list in their build info — and holds `iavl` ≥ v1.2.7, `ibc-go/v10`
-≥ v10.1.0 (ASA-2025-004, the acknowledgement round-trip check), `cosmos-sdk` ≥ v0.53.8 (tx-decode
-panics, the secp256k1 SEC1 tag check, distribution block-hook errors) and `cometbft` ≥ v0.38.25
-(mempool heap amplification, the `ErrRecheckFull` race). Each entry carries the reason in its
+binaries carry no dependency list in their build info — and holds `iavl` ≥ v1.2.9 (the
+fast-node race, snapshot import bounds), `ibc-go/v10` ≥ v10.1.0 (ASA-2025-004, the acknowledgement
+round-trip check), `cosmos-sdk` ≥ v0.53.9 (CheckTx expiry, tx-decode panics, the secp256k1 SEC1 tag
+check, distribution block-hook errors) and `cometbft` ≥ v0.38.27 (the block-time median, mempool
+heap amplification, the `ErrRecheckFull` race). Each entry carries the reason in its
 failure message; add the next one there rather than in a comment on the require line, because the
 require line is what `go mod tidy` and a transitive bump rewrite. The floors are not all the same
-kind of fix, and the difference decides how a bump ships. The IAVL and CometBFT fixes are
-node-local — a node on either version agrees with the network wherever the old one was reading or
-gossiping correctly — so they can ride any binary. The IBC acknowledgement check and the pubkey tag
-check each **reject an input the old binary accepts**, and a network split across those two
-behaviours diverges on the first such transaction, so they ride a named upgrade or not at all.
-Read the changelog for that distinction before deciding a patch bump is safe to roll. Also note
-what an SDK bump does not do: v0.53.8 still pins `iavl` v1.2.2 indirectly, so the explicit require
-in `go.mod` is what holds the version, and the floor test is what notices if a tidy drops it.
+kind of fix, and the difference decides how a bump ships. The IAVL, CheckTx expiry
+and CometBFT mempool fixes are node-local — a node on either version agrees with the network
+wherever the old one was reading or gossiping correctly — so they can ride any binary. The IBC
+acknowledgement check and the pubkey tag check each **reject an input the old binary accepts**, and
+a network split across those two behaviours diverges on the first such transaction, so they ride a
+named upgrade or not at all. CometBFT v0.38.27 is the same kind in the other direction: its
+proposers pick block time by strict majority and ignore nil votes, and an older validator rejects a
+block whose time its own rule would not have picked. A single nil vote can be enough. Patched nodes
+accept either time, which is what lets them replay the block an upgrade stopped at, but that does
+not make a mixed validator set safe. **The classification belongs to the fix, not the dependency**,
+so read the changelog before deciding a patch bump is safe to roll. Also note what an SDK bump does
+not do: v0.53.9 still pins older `iavl` and `cometbft` versions, so the explicit requires in
+`go.mod` are what hold them, and the floor test is what notices if a tidy drops one.
 
 **A proto3 enum is an open int32, so a switch on one that decides authorization must end in a
 default that denies.** The generated decoder shifts bytes into an int32 and never consults the
@@ -480,10 +520,10 @@ registered player addresses, the structs module, and indexed provider pools — 
 a bank send restriction rather than an ante check because ordinary bank sends and ICA message
 execution bypass the structs ante, and it makes IBC escrow fail closed without tracking ibc-go's
 address derivations. The restriction is destination-only, so a pre-upgrade balance at an unusual
-address can always leave for a player. Provider pools are not safe-deposit boxes: earnings are
-fully confiscatable, and collateral is protected only up to
-`ProviderCollateralObligation`, the same helper the solvency invariant uses. Excess deposits remain
-confiscatable. `ProviderPoolAddressKey` is derived state but load-bearing — write both rows beside
+address can always leave for a player. Confiscation refuses every indexed provider pool, collateral
+and earnings alike, whatever the amount: a guild cannot claw back consumer collateral, provider
+revenue or a payout still owed after deletion, and the refusal costs one index read instead of a
+walk over the provider's agreements. `ProviderPoolAddressKey` is derived state but load-bearing — write both rows beside
 provider pool creation, clear them only after deletion drains both pools, rebuild them during
 genesis import, and backfill them before any upgrade migration moves balances. Pre-upgrade IBC
 escrow holding guild tokens is protect-only because it backs vouchers already in circulation; its
@@ -491,6 +531,36 @@ marker is derived too, and `ProtectLegacyGuildEscrowBalances` rebuilds it from e
 bank state during both the upgrade and genesis import.
 `x/structs/keeper/guild_bank_holder_test.go` and `app/guild_bank_send_restriction_test.go` cover the
 policy and the full guild-denominated agreement lifecycle.
+
+**A stranger chooses how many denominations an account holds, so never enumerate them all.** IBC
+lets anyone mint worthless vouchers and send them to any address, and a free Structs message has a
+20M ceiling, so `SpendableCoins` or `GetAllBalances` on a path somebody needs is a switch for
+turning that path off. Revocation is the case that matters: the response to a compromised key may
+not be blockable. `planSweep` reserves Alpha and the rate currency, then selects at most
+`MaxSweepDenoms` more including revocation priorities. Reverse bank order puts guild tokens
+ahead of unsolicited `ibc/` vouchers in the remaining slots. Bounding our own loops is not
+enough, because staking settles rewards for every denomination a validator was ever paid in.
+`VoucherSendRestriction` therefore keeps vouchers out of fees and distribution and limits
+provider pools to Alpha and their price currency. Distribution empties the fee collector in
+BeginBlock, so refusing a transfer from the collector to distribution would halt the chain.
+`app/ibc_balances_test.go` covers both halves.
+
+**Governance is an allowlist, and an emergency control must fail open for refunds.**
+`checkProposalAction` in `app/governance.go` admits signaling, upgrades and the IBC pause at
+submission and again at execution. Other parameters and client substitution require a reviewed
+release. Recover a client only through `ibcpolicy.RecoverClients`, which builds the substitute from a
+reviewed counterparty block and uses it in one step. Bind the review to both chain IDs, verify
+the 32-byte application hash and reserve time for the first update with `MinTrustRemaining`.
+The substitute persists after success. Keep relaying on the original client. Never accept a substitute that already
+exists: holding a genuine block does not prove which chain a client follows, because its creator
+chose the validators it started from and can have it accept a forged newer block that ibc-go then
+installs. Report a refusal instead of returning it, since an upgrade handler's error halts the chain.
+Only a vote can pause or resume the messages in `app/ibcpolicy`. The upgrade removes
+legacy circuit grants and out-of-scope pauses. Genesis rejects them. Keep
+`MsgAuthorizeCircuitBreaker` denied so that no account gets control over other people's transfers.
+Pausing acknowledgements, timeouts or client updates would strand packets in flight.
+Native exports are limited to `ualpha` by `transferBank` in
+`app/ibc_transfer.go`. `app/governance_test.go` and `app/ibc_recovery_test.go` hold the policy.
 
 **Guild creation has one paid path.** The signing player is the founder and pays from
 its vault with `PermPlay | PermTokenTransfer`. The configured founding payment burns one
@@ -530,10 +600,15 @@ changes; only the outgoing owner's own guild row is cleared on ownership transfe
 `x/structs/keeper/guild_non_member_owner_test.go` and
 `x/structs/keeper/rank_administration_security_test.go` cover these boundaries.
 
-**Use the typed errors.** Keeper codes (1050–1800) live in
+**Use the typed errors.** Keeper codes (1050–1899) live in
 `x/structs/types/errors_structured.go`, ante codes (2000–2050) in `app/ante/errors.go`. The
 numbers are a public contract that clients and tests assert on: never `fmt.Errorf` out of a
-handler, and never renumber an existing code.
+handler, and never renumber an existing code. A structured error reaches the transaction result
+only through `ABCICode()` and `Codespace()` — the SDK follows `Cause`, never `Unwrap` — and until
+v0.24.0 none had them, so every keeper refusal reported code 1 in codespace `undefined`. The
+`StructuredError` interface now requires both, and `TestStructuredErrorsReportCodeOnChain` checks
+every type against its sentinel. Changing a result code changes `LastResultsHash`, so it ships
+only in a coordinated upgrade.
 
 **Adding a new message** means all of:
 
@@ -574,11 +649,96 @@ uses it is authorized there and not here — skipping the reservation costs one 
 rejecting would break the transaction. Any future ante-time reservation keyed by a caller-supplied
 id inherits all of this.
 
+**Production expires lazily, so its raw state lies until someone reads it through the
+projection.** An extractor or refinery is online only while it holds a job for the current window,
+and nothing turns it off at midnight: a rollover that walked every owner's jobs would be a block
+hook sized by the player count. `AdvanceProduction` touches only the clock.
+An expired job is released by `settleProduction`, which every change to that owner's load calls
+first. Until then three stored values still describe a job that has ended — the owner's raw
+`structsLoad`, the rig's online bit, and planet attributes 12–15 — and reading any of them raw
+reports power nobody is drawing and rigs that are not running. Read through
+`PlayerCache.GetStructsLoad` / `productionLoad`, `StructCache.GetStatus` and the `PlanetCache`
+ore getters, which project; queries call the `project*` helpers in `query_production.go`.
+`TestArch_ProductionMirrorsReadThroughProjection` confines raw reads to the production files and
+the load setters. Indexers see raw events and must apply the same projection from
+`EventProductionDay` and `EventProductionOwner`, so a change to what the projection hides is a
+change to the event API too.
+
+Settlement validates both bookings before writing. A verified job can restore planet mirrors.
+A damaged challenge can be cancelled when its booking is independently confirmed. Both emit
+`EventProductionRepair`. An ambiguous draw makes the owner read as offline. It is reached from combat,
+teardown and planet release, which cannot return errors, so the failure goes to
+`cc.productionErr`. A handler returns it before `CommitAll`
+(`TestArch_HandlersReturnProductionErrorsBeforeCommit`). `CommitAll` drops the context's writes
+rather than commit half-settled power: in a transaction it panics, which fails the transaction
+with an untyped error, and in a block hook, which BeginBlocker and EndBlocker mark with
+`blockHookKey`, it logs instead of halting. `AdvanceProduction` errors are logged by BeginBlock
+for the same reason — `productionTime` refuses activation and proofs while the clock is
+unusable, so the feature pauses and the chain does not. The v0.24.0 migration recomputes owner
+load from the structs, as v0.21.0's `MigrateStructPhantomAggregates` did, and corrects drift it
+finds when the source records are complete. Missing types or owners abort conversion.
+`StructSweepDestroyed` isolates the online backstop in a child SDK cache. On accounting failure
+it keeps the struct, retries once and retains persistent failures for reconciliation. Never
+delete the struct after dropping its reversal or repeat an unresolved sweep every block.
+
+**A build or raid opening and its start height are one value stored in two places.** The challenge
+hashes the opening (start height plus that block's header hash), while the curve prices age from the
+public start attribute: `blockStartBuild` for a struct, `blockStartRaid` for a planet. A row with one
+and not the other can never accept a proof, and `GenesisState.Validate` rejects an export that has
+an opening without its matching start. Change them only through `openBuild` / `closeBuild` and
+`ResetBlockStartRaid` / `ClearBlockStartRaid`, which also emit the `EventWork` that clients reconcile
+from. `openBuild` writes the attribute through the `CurrentContext`, so code that commits only the
+struct, as the v0.24.0 migration does, must store a changed start itself. `opening()` returns nil for
+a start of zero or above the current height. Live v0.23.0 state holds such builds, so a migration
+restarts them at the upgrade height: returning that error would halt the chain. Handlers judge a
+proof with `checkWork` on the same `WorkView` the query returns, which keeps what a client was told
+and what the chain enforces from drifting apart. `OpeningBits` and `RaidBonusPercent` are consensus
+constants, so changing either needs a coordinated upgrade.
+
 **State-breaking changes need an upgrade handler** in a new `app/upgrades/vX_Y_Z/`, added to `upgradesList` in `app/app.go`. Never change field numbers or the meaning of
 a stored proto field without a migration.
 
 **Events are a public API.** Keeper events flow to `GRASS` and `structs-pg`, then every client.
 Add fields; don't rename, remove, or repurpose them.
+
+**The reactor stake cap belongs at the staking hook boundary.**
+`BeforeDelegationCreated` and `BeforeDelegationSharesModified` snapshot validator
+tokens per delegator/validator in the SDK transient store. `AfterDelegationModified`
+consumes that snapshot and checks increasing tokens before any deferrable infusion
+repair. Measure the post-operation bonded-pool balance, adding the target's tokens
+when it is unbonded, and compare exact integer products. This covers native staking,
+authz, ICA and Structs messages through the same rule. Reductions and unchanged-token
+hooks must remain valid above the cap: a cap error during slash repair can halt a
+block. Snapshot consumption, transaction rollback and native SDK hook timing need
+real-app tests. Activate at the validator-set boundary after ten bonded validators;
+the persisted flag remains set when the count falls. Never scan validators on every
+delegation. `reactor_stake_cap*.go` and the corresponding app tests define this
+contract, including separate external-deposit and bonded-redelegation headroom.
+
+**Infusion base power and owner diversity are one accounting mutation.**
+Every ordinary infusion owner-share change goes through
+`InfusionCache.applyPlayerCapacityDelta`, which calls
+`CurrentContext.ApplyOwnerInfusionCapacityDelta` after reconstruction is ready.
+That helper removes the applied bonus before changing base capacity, updates the
+owner/reactor aggregate and exact S1/S2 totals, then refreshes the bonus and
+propagates the final capacity change. Aggregate addresses on a reactor before
+squaring. Generator power changes base capacity but does not enter diversity;
+bonus capacity never feeds back into reactor contributions. Owner transfers debit
+one portfolio and credit the other. `RebuildReactorDiversity` is the explicit
+full-reconstruction exception for genesis/upgrade. Dirty summaries refresh before
+dependent reads and before sorted cache commits; the applied bonus is clipped to
+remaining uint64 capacity. `arch_diversity_test.go` guards the call/commit boundary,
+and behavioral tests check arithmetic, re-home, saturation and same-context reads.
+Finish nested staking work before loading dependent outer caches, because a nested
+commit cannot refresh another CurrentContext's already-loaded state.
+
+The diversity maximum and target change only through genesis or a coordinated
+upgrade that rebuilds owner portfolios. `MsgUpdateParams` must reject diversity
+changes, and governance can no longer reach it at all, so cap settings also change
+only with a release. A deposit can lower an owner's total
+power by concentrating its portfolio; apply that decrease and ordinary GridCascade.
+Do not add a monotonic-power exception. Live readiness discounts stale base power
+and excess bonus during bounded repair; a read does not mint newly available power.
 
 ## Tests
 
@@ -596,7 +756,7 @@ chain and cannot run concurrently. Ask before starting one.
 
 - `test_chain.sh` — full lifecycle, the big one, and the only script worth running for general
   verification. `make test-integration` runs it *without* flags, so proof-of-work makes it take
-  hours; invoke it directly with `--skip-mining` instead. Needs `alice` and `bob` in the keyring.
+  nine UTC dates. Use `--production-smoke` for one window or `--skip-mining` to skip production. Needs `alice` and `bob` in the keyring.
 - `ante_regression.sh` — `make test-ante-regression`, but needs four env vars (`PLAYER_KEY`,
   `DEFENDER_STRUCT_ID`, `PROTECTED_STRUCT_ID_1`, `PROTECTED_STRUCT_ID_2`) *and* existing state
   from `test_chain.sh`.

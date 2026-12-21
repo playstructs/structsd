@@ -45,8 +45,13 @@ func (k msgServer) StructBuildCancel(goCtx context.Context, msg *types.MsgStruct
         return emptyResponse, types.NewStructStateError(msg.StructId, "built", "building", "build_cancel")
     }
 
-    structure.DestroyAndCommit()
+    structure.destroyFor("buildCancelled")
 
-	cc.CommitAll()
+	if cc.productionErr != nil {
+		return emptyResponse, cc.productionErr
+	}
+	if err := cc.CommitAll(); err != nil {
+		return nil, err
+	}
 	return &types.MsgStructStatusResponse{Struct: structure.GetStruct()}, nil
 }

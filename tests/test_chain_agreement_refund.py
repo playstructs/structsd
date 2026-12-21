@@ -92,9 +92,9 @@ get_balance() {
     case "$1" in
         vault)
             delta=0; if [ "$fault" = vault ]; then delta=1; fi
-            python3 -c 'import sys; print(int(sys.argv[1])-1350000+int(sys.argv[2]))' "$P2_OPEN_VAULT_BEFORE" "$delta" ;;
-        pool) if [ "$fault" = collateral ]; then echo 75016; else echo 75017; fi ;;
-        earnings) if [ "$fault" = earnings ]; then echo 1275020; else echo 1275019; fi ;;
+            python3 -c 'import sys; print(int(sys.argv[1])-500000+int(sys.argv[2]))' "$P2_OPEN_VAULT_BEFORE" "$delta" ;;
+        pool) if [ "$fault" = collateral ]; then echo 16; else echo 17; fi ;;
+        earnings) if [ "$fault" = earnings ]; then echo 500020; else echo 500019; fi ;;
         *) return 9 ;;
     esac
 }

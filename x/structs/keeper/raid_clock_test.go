@@ -1,7 +1,6 @@
 package keeper_test
 
 import (
-	"fmt"
 	"testing"
 
 	sdk "github.com/cosmos/cosmos-sdk/types"
@@ -36,6 +35,7 @@ func TestRaidClockRejectsFutureHeightBeforeOreTransfer(t *testing.T) {
 			victim.PlanetId = target.Id
 			k.SetPlayer(ctx, attacker)
 			k.SetPlayer(ctx, victim)
+			target.RaidOpening = &types.WorkOpening{StartHeight: tc.start, Header: ctx.HeaderHash()}
 			target.LocationListStart, target.LocationListLast, target.LocationListCount = fleet.Id, fleet.Id, 1
 			k.SetPlanet(ctx, target)
 			k.SetGridAttribute(ctx, keeperlib.GetGridAttributeIDByObjectId(types.GridAttributeType_capacity, attacker.Id), 100000)
@@ -44,7 +44,10 @@ func TestRaidClockRejectsFutureHeightBeforeOreTransfer(t *testing.T) {
 			clock := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_blockStartRaid, target.Id)
 			k.SetGridAttribute(ctx, ore, 50)
 			k.SetPlanetAttribute(ctx, clock, tc.start)
-			nonce, proof := testFindProof(fmt.Sprintf("%s@%sRAID%dNONCE%%s", fleet.Id, target.Id, tc.start), 1)
+			nonce, proof := "0", ""
+			if target.RaidOpening.Valid() {
+				nonce, proof = testTimedProof(t, target.RaidChallenge(ctx.ChainID(), fleet.Id))
+			}
 			ctx = ctx.WithEventManager(sdk.NewEventManager())
 			_, err := ms.PlanetRaidComplete(ctx, &types.MsgPlanetRaidComplete{Creator: attacker.Creator, FleetId: fleet.Id, Nonce: nonce, Proof: proof})
 			if tc.want == "" {

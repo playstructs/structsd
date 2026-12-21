@@ -37,6 +37,5 @@ func (k msgServer) GuildUpdatePfp(goCtx context.Context, msg *types.MsgGuildUpda
 	guild.SetPfp(msg.Pfp)
 	emitUGCModerationEventIfActorIsNotOwner(ctx, guild, player, types.UGCFieldPfp, oldPfp, msg.Pfp)
 
-	cc.CommitAll()
-	return &types.MsgGuildUpdateResponse{}, nil
+	return &types.MsgGuildUpdateResponse{}, cc.CommitAll()
 }

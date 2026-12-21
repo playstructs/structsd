@@ -102,10 +102,8 @@ def range_before(document,a,t,ao,to,af,tf):
 def range_refusal(document,txhash):
     start=document['before'];a,t=(start[r]['Struct'] for r in ('attacker','target'))
     range_before(start,a['id'],t['id'],a['owner'],t['owner'],a['locationId'],t['locationId'])
-    # Current structured errors implement Code/Unwrap, while SDK ABCIInfo reads
-    # ABCICode/Cause. The delivered envelope is therefore 1/undefined; the exact
-    # targeting reason below is essential to distinguish this from other errors.
-    tx=document['tx'];fields(tx,{'code':1,'codespace':'undefined'})
+    # Combat targeting errors share code 1400. Verify the exact target and reason below.
+    tx=document['tx'];fields(tx,{'code':1400,'codespace':'structs'})
     # Reuse envelope validation while requiring the original failure code above.
     height=confirmed({**tx,'code':0},txhash)
     reason=f"target struct ({t['id']}) is out_of_range from attacker struct ({a['id']})"

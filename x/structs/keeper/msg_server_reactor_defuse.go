@@ -72,7 +72,9 @@ func (k msgServer) ReactorDefuse(goCtx context.Context, msg *types.MsgReactorDef
 		),
 	})
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgReactorDefuseResponse{
 			CompletionTime: completionTime,
     		Amount:         undelegatedCoin,

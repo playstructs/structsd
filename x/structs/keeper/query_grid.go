@@ -29,7 +29,7 @@ func (k Keeper) Grid(goCtx context.Context, req *types.QueryGetGridRequest) (*ty
 
     gridsValue       := k.GetGridAttribute(ctx, req.AttributeId)
     grids.AttributeId   = req.AttributeId
-    grids.Value         = uint64(gridsValue)
+    grids.Value         = k.NewCurrentContext(ctx).projectGridKey(req.AttributeId, gridsValue)
 
 	return &types.QueryGetGridResponse{GridRecord: &grids}, nil
 }
@@ -47,13 +47,14 @@ func (k Keeper) GridAll(goCtx context.Context, req *types.QueryAllGridRequest) (
  	store := runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx))
  	gridStore := prefix.NewStore(store, types.KeyPrefix(types.GridAttributeKey))
 
+	cc := k.NewCurrentContext(ctx)
 	pagination, err := boundedPagination(req.Pagination)
 	if err != nil {
 		return nil, err
 	}
 	pageRes, err := query.Paginate(gridStore, pagination, func(key []byte, value []byte) error {
 
-        grids = append(grids, &types.GridRecord{AttributeId: string(key), Value: binary.BigEndian.Uint64(value)})
+		grids = append(grids, &types.GridRecord{AttributeId: string(key), Value: cc.projectGridKey(string(key), binary.BigEndian.Uint64(value))})
 
          return nil
  	})

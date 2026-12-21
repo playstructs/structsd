@@ -1,7 +1,6 @@
 package app_test
 
 import (
-	"bytes"
 	"errors"
 	"testing"
 
@@ -32,18 +31,15 @@ func testVaultRewardMigration(t *testing.T, mode int) {
 	var recipientID string
 	primary, secondary, playerID := newTransferPlayer(t, bApp, ctx)
 	if associatedWithdrawal {
-		// The migration sorts source addresses, not player IDs. Choose a real
-		// address deterministically on the required side of the primary key.
-		for i := 0; i < 256; i++ {
-			candidate := sdk.AccAddress(bytes.Repeat([]byte{byte(i)}, 20))
-			ordered := (mode == 2 && candidate.String() < primary.String()) || (mode == 3 && candidate.String() > primary.String())
-			if ordered && bApp.StructsKeeper.GetPlayerIndexFromAddress(ctx, candidate.String()) == 0 {
-				recipientAddress = candidate
-				recipientID = appendAppPlayer(t, bApp.StructsKeeper, ctx, recipientAddress).Id
-				break
-			}
+		// Assign the roles after comparing the two real players' primary keys.
+		// A random primary can sort outside every fixed candidate address.
+		other, otherSecondary, otherID := newTransferPlayer(t, bApp, ctx)
+		if (other.String() < primary.String()) == (mode == 2) {
+			recipientAddress, recipientID = other, otherID
+		} else {
+			recipientAddress, recipientID = primary, playerID
+			primary, secondary, playerID = other, otherSecondary, otherID
 		}
-		require.NotEmpty(t, recipientID)
 	}
 	validators, err := bApp.StakingKeeper.GetAllValidators(ctx)
 	require.NoError(t, err)

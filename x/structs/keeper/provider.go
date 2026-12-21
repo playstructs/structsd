@@ -54,6 +54,19 @@ func (k Keeper) SetProvider(ctx context.Context, provider types.Provider) (types
 
 }
 
+// SetProviderLedger stores a provider whose collateral ledger alone changed and
+// announces only those fields, so a checkpoint does not republish the record.
+func (k Keeper) SetProviderLedger(ctx context.Context, provider types.Provider) {
+	store := prefix.NewStore(runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx)), types.KeyPrefix(types.ProviderKey))
+	store.Set([]byte(provider.Id), k.cdc.MustMarshal(&provider))
+
+	ctxSDK := sdk.UnwrapSDKContext(ctx)
+	_ = ctxSDK.EventManager().EmitTypedEvent(&types.EventProviderLedger{
+		ProviderId: provider.Id, CollateralReserve: provider.CollateralReserve,
+		PendingEarnings: provider.PendingEarnings, ReserveSetAside: provider.ReserveSetAside,
+	})
+}
+
 // ImportProvider set a specific provider in the store
 // Assumes Grid updates happen elsewhere
 func (k Keeper) ImportProvider(ctx context.Context, provider types.Provider) {

@@ -2,68 +2,43 @@ package keeper
 
 import (
 	"context"
-	"strconv"
-
-	"structs/x/structs/types"
-
-	sdkerrors "cosmossdk.io/errors"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	"structs/x/structs/types"
 )
 
 func (k msgServer) StructOreMinerComplete(goCtx context.Context, msg *types.MsgStructOreMinerComplete) (*types.MsgStructOreMinerStatusResponse, error) {
-    emptyResponse := &types.MsgStructOreMinerStatusResponse{}
 	ctx := sdk.UnwrapSDKContext(goCtx)
 	cc := k.NewCurrentContext(ctx)
-
-	// Add an Active Address record to the
-	// indexer for UI requirements
+	empty := &types.MsgStructOreMinerStatusResponse{}
+	if !types.IsCanonicalObjectID(msg.StructId, types.ObjectType_struct) {
+		return empty, types.NewObjectNotFoundError("struct", msg.StructId)
+	}
+	// A digest is 64 hex characters and a uint64 nonce at most 20 digits;
+	// refuse anything else before loading state.
+	if len(msg.Proof) != 64 || len(msg.Nonce) == 0 || len(msg.Nonce) > 20 {
+		return empty, types.NewWorkFailureError("mine", msg.StructId, "malformed proof or nonce")
+	}
 	k.AddressEmitActivity(ctx, msg.Creator)
-
-    callingPlayer, err := cc.GetSigningPlayer(msg.Creator)
-    if err != nil {
-       return emptyResponse, err
-    }
-
+	signer, err := cc.GetSigningPlayer(msg.Creator)
+	if err != nil {
+		return empty, err
+	}
 	structure := cc.GetStruct(msg.StructId)
-
-	// Check to see if the caller has permissions to proceed
-    permissionError := structure.GetOwner().CanMineHashedBy(callingPlayer)
-    if (permissionError != nil) {
-       return emptyResponse, permissionError
-    }
-
-	// Is the Struct & Owner online?
-	readinessError := structure.ReadinessCheck()
-	if readinessError != nil {
-		return emptyResponse, readinessError
+	if err = structure.CheckStruct(); err != nil {
+		return empty, err
 	}
-
-	miningReadinessError := structure.CanOreMinePlanet()
-	if miningReadinessError != nil {
-		return emptyResponse, miningReadinessError
+	if err = structure.GetOwner().CanMineHashedBy(signer); err != nil {
+		return empty, err
 	}
-
-	activeOreMiningSystemBlockString := strconv.FormatUint(structure.GetPlanet().GetBlockStartOreMine(), 10)
-	hashInput := msg.StructId + "MINE" + activeOreMiningSystemBlockString + "NONCE" + msg.Nonce
-
-	blockHeight := uint64(ctx.BlockHeight())
-	blockStart := structure.GetPlanet().GetBlockStartOreMine()
-	if blockHeight < blockStart {
-		return emptyResponse, sdkerrors.Wrapf(types.ErrInvalidParameters, "block height %d precedes start block %d", blockHeight, blockStart)
+	if err = structure.ReadinessCheck(); err != nil {
+		return empty, err
 	}
-	currentAge := blockHeight - blockStart
-
-	valid, achievedDifficulty := types.HashBuildAndCheckDifficulty(hashInput, msg.Proof, currentAge, structure.GetStructType().OreMiningDifficulty);
-	if !valid {
-		return emptyResponse, types.NewWorkFailureError("mine", structure.StructId, hashInput)
+	result, err := structure.completeProduction(types.MineKind, msg.Creator, msg.Proof, msg.Nonce)
+	if err != nil {
+		return empty, err
 	}
-
-	// Got this far, let's reward the player with some Ore
-	structure.OreMinePlanet()
-
-	_ = ctx.EventManager().EmitTypedEvent(&types.EventOreMine{&types.EventOreMineDetail{PlayerId: structure.GetOwnerId(), PrimaryAddress: structure.GetOwner().GetPrimaryAddress(), Amount: 1}})
-    _ = ctx.EventManager().EmitTypedEvent(&types.EventHashSuccess{&types.EventHashSuccessDetail{CallerAddress: msg.Creator, Category: "mine", Difficulty: achievedDifficulty, ObjectId: msg.StructId }})
-
-	cc.CommitAll()
-	return &types.MsgStructOreMinerStatusResponse{Struct: structure.GetStruct()}, nil
+	if err := cc.CommitAll(); err != nil {
+		return empty, err
+	}
+	return &types.MsgStructOreMinerStatusResponse{Struct: structure.GetStruct(), Production: result}, nil
 }

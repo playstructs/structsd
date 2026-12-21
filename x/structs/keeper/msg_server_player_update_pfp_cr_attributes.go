@@ -38,6 +38,5 @@ func (k msgServer) PlayerUpdatePfpClientRenderAttributes(goCtx context.Context, 
 	player.SetPfpClientRenderAttributes(canonical)
 	emitUGCModerationEventIfActorIsNotOwner(ctx, player, activePlayer, types.UGCFieldPfpClientRenderAttributes, oldAttributes, canonical)
 
-	cc.CommitAll()
-	return &types.MsgPlayerUpdateResponse{}, nil
+	return &types.MsgPlayerUpdateResponse{}, cc.CommitAll()
 }

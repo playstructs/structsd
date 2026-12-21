@@ -51,7 +51,7 @@ func TestReactorStakeCapCannotVetoHistoricalRedelegationSlash(t *testing.T) {
 			require.NoError(t, err)
 			infractionHeight := ctx.BlockHeight()
 			ctx = ctx.WithBlockHeight(infractionHeight + 1)
-			burned, err := bApp.StakingKeeper.Slash(ctx, consensus, infractionHeight, val.ConsensusPower(bApp.StakingKeeper.PowerReduction(ctx)), math.LegacyNewDecWithPrec(1, 1))
+			burned, err := bApp.StakingPenalties.Slash(ctx, consensus, infractionHeight, val.ConsensusPower(bApp.StakingKeeper.PowerReduction(ctx)), math.LegacyNewDecWithPrec(1, 1))
 			require.NoError(t, err)
 			require.True(t, burned.IsPositive())
 			after, err := bApp.StakingKeeper.GetDelegation(ctx, address, target)

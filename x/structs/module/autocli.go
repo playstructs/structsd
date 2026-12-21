@@ -14,6 +14,49 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 			EnhanceCustomCommand: true, // only required if you want to use the custom command
 			RpcCommandOptions: []*autocliv1.RpcCommandOptions{
                 {
+                    RpcMethod: "FleetDepot",
+                    Use: "fleet-depot [depotId]",
+                    Short: "Show inventory, prices, vault and power",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}},
+                },
+                {
+                    RpcMethod: "FleetDepotAll",
+                    Use: "fleet-depot-all",
+                    Short: "List guild fleet depots",
+                },
+                {
+                    RpcMethod: "FleetDepotsBySubstation",
+                    Use: "fleet-depots-by-substation [substationId]",
+                    Short: "List attached fleet depots",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "substationId"}},
+                },
+                {
+                    RpcMethod: "FleetDepotSellWork",
+                    Use: "fleet-depot-sell-work [structId]",
+                    Short: "Get a recent header-bound sale challenge",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
+                },
+                {
+                    RpcMethod: "FleetDepotQuote",
+                    Use: "fleet-depot-quote [depotId] [typeId]",
+                    Short: "Preview a purchase, import or sale without reserving stock",
+                    Long: "Preview a purchase, import or sale without reserving stock.\n" +
+                        "Buy one ship with --player-id and --operating-ambit, or sell one with --player-id and --struct-id.\n" +
+                        "To import stock, specify --recipient-depot-id and omit the player, ship, ambit and slot flags.",
+                    Example: "  structsd query structs fleet-depot-quote 12-42 9 --player-id 1-2 --operating-ambit land --slot 0\n" +
+                        "  structsd query structs fleet-depot-quote 12-42 9 --player-id 1-2 --struct-id 5-123\n" +
+                        "  structsd query structs fleet-depot-quote 12-42 9 --recipient-depot-id 12-9 --quantity 2",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "playerId": {Usage: "Player buying or selling the ship"},
+                        "operatingAmbit": {Usage: "Compatible fleet ambit for a purchase"},
+                        "slot": {Usage: "Empty fleet slot for a purchase (default 0)"},
+                        "structId": {Usage: "Owned ship of the requested type to sell"},
+                        "recipientDepotId": {Usage: "Destination depot for an import, distinct from the source"},
+                        "quantity": {Usage: "Units to import (default 1). Personal trades are limited to one ship"},
+                    },
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "typeId"}},
+                },
+                {
                     RpcMethod: "OwnerReactorDiversity",
                     Use: "owner-reactor-diversity [owner-id]",
                     Short: "Show stored diversity, current live bonus and usable owner capacity",
@@ -26,13 +69,57 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "reactorId"}},
                 },
 
+                {
+                    RpcMethod: "SweepPreview",
+                    Use: "sweep-preview [address]",
+                    Short: "Preview one bounded sweep at current balances, before staking settlement",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "priorityDenoms": {Name: "priority-denoms", Usage: "Up to 100 distinct denominations to rescue after ualpha"},
+                    },
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "address"}},
+                },
+                {
+                    RpcMethod: "ProviderRecovery",
+                    Use: "provider-recovery [provider-id]",
+                    Short: "Show the owner and pools of an unfinished provider deletion payout",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "providerId"}},
+                },
 				{
 					RpcMethod: "Vault",
 					Use: "vault [owner-id]",
-					Short: "Show a player or guild vault address; query balances through the bank module",
+					Short: "Show a player, guild or depot vault address; query balances through the bank module",
 					PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "ownerId"}},
 				},
 				{
+                    RpcMethod: "BuildWork",
+                    Use: "build-work [struct-id]",
+                    Short: "Show the build challenge, target and first legal height",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
+                },
+                {
+                    RpcMethod: "RaidWork",
+                    Use: "raid-work [fleet-id]",
+                    Short: "Show the raid challenge, live shield, target and first legal height",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "fleetId"}},
+                },
+                {
+                    RpcMethod: "Production",
+                    Use: "production [struct-id]",
+                    Short: "Show a producer's current challenge, UTC deadline and step",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
+                },
+                {
+                    RpcMethod: "ProductionByPlayer",
+                    Use: "production-by-player [player-id]",
+                    Short: "Show both production streaks and window locks",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "playerId"}},
+                },
+                {
+                    RpcMethod: "ProductionWindow",
+                    Use: "production-window",
+                    Short: "Show fixed production work, inclusive limit and UTC deadline",
+                },
+                {
                     RpcMethod:      "GetBlockHeight",
                     Use:            "block-height",
                     Short:          "Get the current Block Height",
@@ -40,7 +127,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{
                     RpcMethod:      "GuildCharter",
                     Use:            "guild-charter",
-                    Short:          "Get the anchor and current difficulty of the global guild charter puzzle",
+                    Short:          "Show legacy charter data. Guild creation no longer requires a proof",
                 },
 				{
                     RpcMethod:      "Address",
@@ -196,13 +283,13 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
 				{
                     RpcMethod:      "PermissionByObject",
                     Use:            "permission-by-object [object id]",
-                    Short:          "Show the details of a specific Permission",
+                    Short:          "List permissions for an object",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "objectId"}},
                 },
 				{
                     RpcMethod:      "PermissionByPlayer",
                     Use:            "permission-by-player [player id]",
-                    Short:          "Show the details of a specific Permission",
+                    Short:          "List permissions for a player",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "playerId"}},
                 },
 				{
@@ -239,6 +326,11 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     Use:            "planet-attribute [planet id] [attribute type]",
                     Short:          "Show the details of a specific Planet Attribute",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "planetId"},{ProtoField: "attributeType"}},
+                },
+                {
+                    RpcMethod:      "PlanetAttributeAll",
+                    Use:            "planet-attribute-all",
+                    Short:          "List planet attributes",
                 },
 
                 {
@@ -313,6 +405,11 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     Short:          "Show the details of a specific Struct Attribute",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"},{ProtoField: "attributeType"}},
                 },
+                {
+                    RpcMethod:      "StructAttributeAll",
+                    Use:            "struct-attribute-all",
+                    Short:          "List struct attributes",
+                },
 				{
                     RpcMethod:      "StructType",
                     Use:            "struct-type [struct type id]",
@@ -335,6 +432,11 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     Use:            "substation-all",
                     Short:          "Returns all Substations",
                 },
+                {
+                    RpcMethod:      "ValidateSignature",
+                    Use:            "validate-signature",
+                    Short:          "Verify a message signature against an address and public key",
+                },
 				// this line is used by ignite scaffolding # autocli/query
 			},
 		},
@@ -354,6 +456,9 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                 },
                 {
                     RpcMethod:      "AddressRevoke",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "priorityDenoms": {Name: "priority-denoms", Usage: "Up to 100 distinct denominations to rescue after ualpha"},
+                    },
                     Use:            "address-revoke [address]",
                     Short:          "Remove an address from a player account",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "address"}},
@@ -419,9 +524,54 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "fleetId"}, {ProtoField: "destinationLocationId"}},
                 },
                 {
+                    RpcMethod: "VaultIBCTransfer",
+                    Use: "vault-ibc-transfer [owner-id] [source-channel] [receiver] [amount]",
+                    Short: "Send a vault coin via ICS-20. Set an absolute timeout height or Unix timestamp in nanoseconds",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "timeoutHeight": {Name: "packet-timeout-height", Usage: "Absolute counterparty block height"},
+                        "timeoutRevision": {Name: "packet-timeout-revision", Usage: "Counterparty chain revision for the timeout height"},
+                        "timeoutTimestamp": {Name: "packet-timeout-timestamp", Usage: "Absolute packet timeout in Unix nanoseconds"},
+                        "packetMemo": {Usage: "Memo delivered to the receiving chain"},
+                    },
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{
+                        {ProtoField: "ownerId"}, {ProtoField: "sourceChannel"}, {ProtoField: "receiver"}, {ProtoField: "amount"},
+                    },
+                },
+                {
+                    RpcMethod: "FleetDepotUpdateListing",
+                    Use: "fleet-depot-update-listing [depotId] [typeId] [bid] [ask] [maximum]",
+                    Short: "Replace bid, ask and stock limit",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "typeId"}, {ProtoField: "bid"}, {ProtoField: "ask"}, {ProtoField: "maximum"}},
+                },
+                {
+                    RpcMethod: "SubstationFleetDepotConnect",
+                    Use: "substation-fleet-depot-connect [depotId] [substationId]",
+                    Short: "Connect or move a depot to a substation",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "substationId"}},
+                },
+                {
+                    RpcMethod: "SubstationFleetDepotDisconnect",
+                    Use: "substation-fleet-depot-disconnect [depotId] [substationId]",
+                    Short: "Disconnect or eject a depot",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "substationId"}},
+                },
+                {RpcMethod: "FleetDepotBuy", Skip: true},
+                {
+                    RpcMethod: "FleetDepotSell",
+                    Use: "fleet-depot-sell [depotId] [structId] [denom] [minimumTotal] [referenceHeight] [proof] [nonce]",
+                    Short: "Sell a ship with a signed price floor and completed proof",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "structId"}, {ProtoField: "denom"}, {ProtoField: "minimumTotal"}, {ProtoField: "referenceHeight"}, {ProtoField: "proof"}, {ProtoField: "nonce"}},
+                },
+                {
+                    RpcMethod: "FleetDepotSabotage",
+                    Use: "fleet-depot-sabotage [depotId] [typeId]",
+                    Short: "Destroy exposed stock of one type",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "depotId"}, {ProtoField: "typeId"}},
+                },
+                {
                     RpcMethod: "VaultSend",
                     Use: "vault-send [owner-id] [recipient-owner-id] [amount]",
-                    Short: "Transfer coins between player or guild vaults",
+                    Short: "Transfer vault coins, including authorized guild and depot funding",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{
                         {ProtoField: "ownerId"}, {ProtoField: "recipientOwnerId"}, {ProtoField: "amount"},
                     },
@@ -478,7 +628,16 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     RpcMethod:      "GuildCreate",
                     Use:            "guild-create [reactor id] [endpoint] [substation id]",
                     Short:          "Found a guild for two Alpha from your player vault",
-                    Long:           "Pay two Alpha: one is burned, one collateralizes the initial guild token issued to its vault. The selected reactor must exist; owning it is not required.",
+                    Long:           "Pay two Alpha from your player vault. One is burned and the other backs the initial guild token issued to the guild vault. Choose a reactor whose validator is not jailed. You do not need to own it.",
+                    // Keep legacy inputs parseable so the handler can reject obsolete charter proofs.
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "proof":           {Hidden: true},
+                        "nonce":           {Hidden: true},
+                        "founderPlayerId": {Hidden: true},
+                        "address":         {Hidden: true},
+                        "proofPubKey":     {Hidden: true},
+                        "proofSignature":  {Hidden: true},
+                    },
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "reactorId"},{ProtoField: "endpoint"},{ProtoField: "entrySubstationId"}},
                 },
                 {
@@ -682,7 +841,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                  {
                     RpcMethod:      "PlanetRaidComplete",
                     Use:            "planet-raid-complete [fleet id] [proof] [nonce]",
-                    Short:          "Complete a Planet Raid",
+                    Short:          "Submit the current front fleet’s raid-work proof and decimal nonce",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "fleetId"},{ProtoField: "proof"},{ProtoField: "nonce"}},
                  },
                  {
@@ -719,18 +878,27 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     RpcMethod:      "PlayerSend",
                     Use:            "player-send [from address] [to address] [1coin, 2coin, ...coin]",
                     Short:          "Send tokens from a registered address or authorized player/guild vault, including funding a signing key for fees",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "fromOwnerId": {Usage: "Owner ID for a vault funded before its first use. Must match the source address"},
+                    },
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "from_address"},{ProtoField: "to_address"},{ProtoField: "amount"}},
                  },
                  {
                     RpcMethod:      "ProviderCreate",
                     Use:            "provider-create [substation id] [rate] [access policy] [provider cancellation penalty] [consumer cancellation penalty] [capacity min] [capacity max] [duration min] [duration max]",
                     Short:          "Create a player- or guild-owned Energy Provider offering (optional --owner-id)",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "rateCapacity": {Name: "rate-capacity", Usage: "Milliwatts per rate payment per block (default 1). Agreements require whole multiples."},
+                    },
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "substationId"},{ProtoField: "rate"},{ProtoField: "accessPolicy"},{ProtoField: "providerCancellationPenalty"},{ProtoField: "consumerCancellationPenalty"},{ProtoField: "capacityMinimum"},{ProtoField: "capacityMaximum"},{ProtoField: "durationMinimum"},{ProtoField: "durationMaximum"}},
                  },
                  {
                     RpcMethod:      "ProviderDelete",
                     Use:            "provider-delete [provider id]",
-                    Short:          "Delete an Energy Provider and Cancel all Agreements",
+                    Short:          "Close up to 32 agreements. Repeat while the provider is closing to finish deletion.",
+                    FlagOptions: map[string]*autocliv1.FlagOptions{
+                        "batchSize": {Name: "batch-size", Usage: "Agreements to settle per call (1-32, default 32)"},
+                    },
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "providerId"}},
                  },
                  {
@@ -762,6 +930,12 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                     Use:            "provider-update-duration-minimum [provider id] [new minimum duration]",
                     Short:          "Update the Minimum Duration of a Provider",
                     PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "providerId"},{ProtoField: "newMinimumDuration"}},
+                 },
+                 {
+                    RpcMethod: "ProviderRecoverBalance",
+                    Use: "provider-recover-balance [provider-id]",
+                    Short: "Return the next batch from a deleted provider to its owner vault",
+                    PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "providerId"}},
                  },
                  {
                     RpcMethod:      "ProviderWithdrawBalance",
@@ -806,19 +980,19 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                  {
                      RpcMethod:      "StructActivate",
                      Use:            "struct-activate [struct id]",
-                     Short:          "Bring a Struct online",
+                     Short:          "Activate a Struct or start a production puzzle with available ore",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
                  },
                  {
                      RpcMethod:      "StructDeactivate",
                      Use:            "struct-deactivate [struct id]",
-                     Short:          "Take a Struct offline",
+                     Short:          "Take a Struct offline, cancelling active work and retaining previous steps",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
                  },
                  {
                      RpcMethod:      "StructDeactivateBatch",
                      Use:            "struct-deactivate-batch [struct id,struct id2,...]",
-                     Short:          "Take multiple Structs offline in one transaction",
+                     Short:          "Deactivate multiple Structs, keeping prior credited steps",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
                  },
                  {
@@ -830,7 +1004,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                  {
                      RpcMethod:      "StructBuildComplete",
                      Use:            "struct-build-complete [struct id] [proof] [nonce]",
-                     Short:          "Bring a Struct online",
+                     Short:          "Submit a build-work proof and decimal nonce (producers finish offline)",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"},{ProtoField: "proof"},{ProtoField: "nonce"}},
                  },
                  {
@@ -842,7 +1016,7 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                  {
                      RpcMethod:      "StructTrash",
                      Use:            "struct-trash [struct id]",
-                     Short:          "Destroy (trash) a Struct, consuming the build charge",
+                     Short:          "Destroy a Struct, consuming build charge and losing its production streak",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"}},
                  },
                  {
@@ -878,13 +1052,13 @@ func (am AppModule) AutoCLIOptions() *autocliv1.ModuleOptions {
                  {
                      RpcMethod:      "StructOreMinerComplete",
                      Use:            "struct-ore-mine-complete [struct id] [proof] [nonce]",
-                     Short:          "Complete a Struct mining action",
+                     Short:          "Submit one extraction proof and earn ore on the final step",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"},{ProtoField: "proof"},{ProtoField: "nonce"}},
                  },
                  {
                      RpcMethod:      "StructOreRefineryComplete",
                      Use:            "struct-ore-refine-complete [struct id] [proof] [nonce]",
-                     Short:          "Complete a Struct refining action",
+                     Short:          "Submit one refinement proof and earn Alpha on the final step",
                      PositionalArgs: []*autocliv1.PositionalArgDescriptor{{ProtoField: "structId"},{ProtoField: "proof"},{ProtoField: "nonce"}},
                  },
                  {

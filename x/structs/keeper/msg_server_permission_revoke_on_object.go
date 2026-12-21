@@ -29,6 +29,9 @@ func (k msgServer) PermissionRevokeOnObject(goCtx context.Context, msg *types.Ms
         return  &types.MsgPermissionResponse{},  types.NewPermissionError("player", player.GetPlayerId(), "object", msg.ObjectId, uint64(msg.Permissions), "permission_grant")
     }
 
+    if types.IsDepot(msg.ObjectId) && types.Permission(msg.Permissions) &^ types.FleetDepotRights != 0 {
+        return emptyResponse, depotError("invalid_grant")
+    }
     if err := cc.PermissionAdministrationCheck(permissionedObject, player); err != nil {
         return emptyResponse, err
     }
@@ -55,6 +58,5 @@ func (k msgServer) PermissionRevokeOnObject(goCtx context.Context, msg *types.Ms
     targetPlayerPermissionId := GetObjectPermissionIDBytes(msg.ObjectId, msg.PlayerId)
     cc.PermissionRemove(targetPlayerPermissionId, types.Permission(msg.Permissions))
 
-	cc.CommitAll()
-	return &types.MsgPermissionResponse{}, nil
+	return &types.MsgPermissionResponse{}, cc.CommitAll()
 }

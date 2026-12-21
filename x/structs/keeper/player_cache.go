@@ -179,7 +179,11 @@ func (cache *PlayerCache) GetCapacitySecondary() uint64 {
 }
 
 func (cache *PlayerCache) GetStructsLoad() uint64 {
-	return cache.CC.GetGridAttribute(cache.StructsLoadAttributeId)
+	load, err := cache.productionLoad()
+	if err != nil {
+		return ^uint64(0)
+	}
+	return load
 }
 
 func (cache *PlayerCache) GetStoredOre() uint64 {
@@ -188,7 +192,11 @@ func (cache *PlayerCache) GetStoredOre() uint64 {
 
 func (cache *PlayerCache) GetCharge() uint64 {
 	ctxSDK := sdk.UnwrapSDKContext(cache.CC.ctx)
-	return uint64(ctxSDK.BlockHeight()) - cache.GetLastAction()
+	last := cache.GetLastAction()
+	if ctxSDK.BlockHeight() < 0 || uint64(ctxSDK.BlockHeight()) < last {
+		return 0
+	}
+	return uint64(ctxSDK.BlockHeight()) - last
 }
 
 // GetAllocatableCapacity clamps for the same reason GetAvailableCapacity below
@@ -214,7 +222,11 @@ func (cache *PlayerCache) GetAvailableCapacity() uint64 {
 // Preserve their carries through comparison and subtraction; saturating the
 // totals independently would hide overload when both exceed MaxUint64.
 func (cache *PlayerCache) getPowerHeadroom() (uint64, bool) {
-	load, loadCarry := bits.Add64(cache.GetLoad(), cache.GetStructsLoad(), 0)
+	demand, err := cache.productionLoad()
+	if err != nil {
+		return 0, false
+	}
+	load, loadCarry := bits.Add64(cache.GetLoad(), demand, 0)
 	secondary := cache.GetCapacitySecondary()
 	if secondary != 0 {
 		station := cache.CC.GetSubstation(cache.GetSubstationId())
@@ -266,10 +278,22 @@ func (cache *PlayerCache) StoredOreIncrement(amount uint64) {
 }
 
 func (cache *PlayerCache) StructsLoadDecrement(amount uint64) {
+	if err := cache.settleProduction(); err != nil {
+		cache.CC.productionErr = err
+		return
+	}
 	cache.CC.SetGridAttributeDecrement(cache.StructsLoadAttributeId, amount)
 }
 
 func (cache *PlayerCache) StructsLoadIncrement(amount uint64) {
+	if err := cache.settleProduction(); err != nil {
+		cache.CC.productionErr = err
+		return
+	}
+	if cache.CC.clock() != nil && amount > ^uint64(0)-cache.CC.GetGridAttribute(cache.StructsLoadAttributeId) {
+		cache.CC.productionErr = types.NewPlayerPowerError(cache.ID(), "capacity_exceeded")
+		return
+	}
 	cache.CC.SetGridAttributeIncrement(cache.StructsLoadAttributeId, amount)
 }
 

@@ -111,6 +111,10 @@ type BankKeeper interface {
 	HasBalance(context.Context, sdk.AccAddress, sdk.Coin) bool
 	GetAllBalances(context.Context, sdk.AccAddress) sdk.Coins
 	IterateAccountBalances(context.Context, sdk.AccAddress, func(sdk.Coin) bool)
+	// AllBalances pages, so a caller can bound what it reads from an address
+	// that strangers can add denominations to. SpendableCoins cannot.
+	AllBalances(context.Context, *banktypes.QueryAllBalancesRequest) (*banktypes.QueryAllBalancesResponse, error)
+	LockedCoins(context.Context, sdk.AccAddress) sdk.Coins
 	SpendableCoins(context.Context, sdk.AccAddress) sdk.Coins
 	SpendableCoin(context.Context, sdk.AccAddress, string) sdk.Coin
 	SendCoins(context.Context, sdk.AccAddress, sdk.AccAddress, sdk.Coins) error

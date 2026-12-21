@@ -49,6 +49,5 @@ func (k msgServer) PermissionGrantOnAddress(goCtx context.Context, msg *types.Ms
     targetAddressPermissionId := GetAddressPermissionIDBytes(msg.Address)
     cc.PermissionAdd(targetAddressPermissionId, types.Permission(msg.Permissions))
 
-	cc.CommitAll()
-	return &types.MsgPermissionResponse{}, nil
+	return &types.MsgPermissionResponse{}, cc.CommitAll()
 }

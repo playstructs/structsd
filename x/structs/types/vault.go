@@ -11,7 +11,9 @@ const VaultOwnerKey = "Vault/owner/"
 // and collateral pool. The owner ID remains stable when a guild changes hands
 // or a player rotates their primary key. Invalid aliases never derive a vault.
 func VaultAddress(ownerID string) (sdk.AccAddress, error) {
-	if _, _, err := ParseAssetOwnerID(ownerID); err != nil {
+	if IsDepot(ownerID) {
+		if _, err := DepotGuild(ownerID); err != nil { return nil, err }
+	} else if _, _, err := ParseAssetOwnerID(ownerID); err != nil {
 		return nil, err
 	}
 	return authtypes.NewModuleAddress(ModuleName + "/vault/" + ownerID), nil

@@ -40,10 +40,14 @@ func (cc *CurrentContext) GenesisImportStruct(
 	}
 
 	cache := cc.GetStruct(s.Id)
+	s.BuildOpening = nil
 	cache.Structure = s
 	cache.StructureLoaded = true
 	cache.Changed = true
 
+	if t, ok := cc.GetStructType(s.Type); ok && types.ProductionKind(t.StructType) != 0 {
+		importedStatus &^= uint64(types.StructStateOnline)
+	}
 	cc.SetStructAttribute(cache.StatusAttributeId, importedStatus)
 
 	if importedStatus&uint64(types.StructStateDestroyed) != 0 {
@@ -63,27 +67,7 @@ func (cc *CurrentContext) GenesisImportStruct(
 	isBuilt := importedStatus&uint64(types.StructStateBuilt) != 0
 
 	if !isBuilt {
-		/* An unfinished build restarts its clock at the genesis height.
-		 *
-		 * BlockStartBuild is the age the build proof is priced from:
-		 * StructBuildComplete computes currentHeight - BlockStartBuild and
-		 * CalculateDifficulty falls with that age, clamping at 1. Storing zero
-		 * therefore did not mean "no progress", it meant "as old as the chain" -
-		 * so on a height-preserving restart of a mature chain, every build in
-		 * flight arrived with its puzzle already decayed to the minimum. Unlike
-		 * the raid clock, nothing downstream refuses a zero start.
-		 *
-		 * The genesis height is the only value that is safe in both directions.
-		 * Carrying the exported start would be more faithful on a
-		 * height-preserving restart and unusable after a zero-height one, where
-		 * it sits ahead of the new height and StructBuildComplete refuses the
-		 * proof outright - permanently, since nothing moves it. Resetting costs
-		 * the builder their accumulated age, which is the direction that asks for
-		 * more work rather than less.
-		 *
-		 * This is what the online case already did; only the offline one wrote
-		 * zero, which is why the two arms have collapsed into one.
-		 */
+		// Restart at genesis. The first authenticated block binds the new challenge.
 		ctxSDK := sdk.UnwrapSDKContext(cc.ctx)
 		cc.SetStructAttribute(cache.BlockStartBuildAttributeId, uint64(ctxSDK.BlockHeight()))
 
@@ -132,6 +116,7 @@ func (cc *CurrentContext) InitialCommandShipStruct(fleet *FleetCache) *StructCac
 
     // Create the struct
     structure.Index = cc.k.GetStructCount(cc.ctx)
+    if structure.Index == ^uint64(0) { panic("Struct ID space exhausted") }
     cc.k.SetStructCount(cc.ctx, structure.Index+1)
 
     structId := GetObjectID(types.ObjectType_struct, structure.Index)
@@ -181,6 +166,7 @@ func (cc *CurrentContext) InitiateStruct(creatorAddress string, owner *PlayerCac
 	structure := types.CreateBaseStruct(structType.ID(), creatorAddress, owner.GetPlayerId(), structType.GetStructType().Category, ambit)
 
     structure.Index = cc.k.GetStructCount(cc.ctx)
+    if structure.Index == ^uint64(0) { return nil, depotError("struct_index_exhausted") }
     cc.k.SetStructCount(cc.ctx, structure.Index+1)
 
     structId := GetObjectID(types.ObjectType_struct, structure.Index)
@@ -258,7 +244,7 @@ func (cc *CurrentContext) InitiateStruct(creatorAddress string, owner *PlayerCac
 	cc.SetStructAttribute(cc.structs[structId].StatusAttributeId, uint64(types.StructState(types.StructStateMaterialized)))
 
     ctxSDK := sdk.UnwrapSDKContext(cc.ctx)
-    cc.SetStructAttribute(cc.structs[structId].BlockStartBuildAttributeId, uint64(ctxSDK.BlockHeight()))
+    if err := cc.structs[structId].openBuild(uint64(ctxSDK.BlockHeight()), "opened"); err != nil { return nil, err }
 
 	return cc.structs[structId], nil
 }

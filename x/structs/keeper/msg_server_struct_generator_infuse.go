@@ -144,6 +144,5 @@ func (k msgServer) StructGeneratorInfuse(goCtx context.Context, msg *types.MsgSt
 
 	_ = ctx.EventManager().EmitTypedEvent(&types.EventAlphaInfuse{&types.EventAlphaInfuseDetail{PlayerId: callingPlayer.GetPlayerId(), PrimaryAddress: callingPlayer.GetPrimaryAddress(), Amount: fuelAmount.Uint64(), VaultAddress: playerAcc.String()}})
 
-	cc.CommitAll()
-	return &types.MsgStructGeneratorStatusResponse{}, nil
+	return &types.MsgStructGeneratorStatusResponse{}, cc.CommitAll()
 }

@@ -48,6 +48,17 @@ def ending(start, o):
 
 
 class JammingTests(unittest.TestCase):
+    def test_offline_extractor_remains_a_target_for_the_satellite_test(self):
+        start = initial()
+        start['target']['structAttributes']['isOnline'] = False
+        o = attack({'before': start, 'tx': receipt(start)}, HASH)
+        end = ending(start, o)
+        end['target']['structAttributes'].pop('isOnline')
+        self.assertTrue(after({'before': start, 'after': end, 'outcome': o})['verified'])
+        end['satellite']['structAttributes']['isOnline'] = False
+        with self.assertRaises(ValueError):
+            after({'before': start, 'after': end, 'outcome': o})
+
     def test_unguided_hits_all_health_boundaries_with_or_without_cannon(self):
         self.assertTrue(catalog(types())['verified'])
         for ah in (1, 2, 3):

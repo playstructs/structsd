@@ -84,6 +84,8 @@ func (k msgServer) FleetMove(goCtx context.Context, msg *types.MsgFleetMove) (*t
 
     fleet.SetLocationToPlanet(destination)
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgFleetMoveResponse{Fleet: &fleet.Fleet}, nil
 }

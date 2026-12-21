@@ -18,6 +18,7 @@ func (cc *CurrentContext) reactorInfusionOwner(address sdk.AccAddress) (AssetOwn
 // GetVault is a read-only lookup even for a vault not yet provisioned. It resolves
 // an existing owner first and reuses that owner's entity cache.
 func (cc *CurrentContext) GetVault(ownerID string) (*VaultCache, error) {
+	if types.IsDepot(ownerID) { return nil, depotError("restricted_vault") }
 	if cache, ok := cc.vaults[ownerID]; ok {
 		return cache, nil
 	}
@@ -56,7 +57,7 @@ func (cc *CurrentContext) EnsureVaults(ownerIDs ...string) ([]sdk.AccAddress, er
 		}
 	}
 	commitCaches(cc.vaults)
-	return addresses, nil
+	return addresses, cc.eventErr
 }
 
 // GetAssetOwnerByAddress recognizes vaults before ordinary registered keys. In

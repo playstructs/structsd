@@ -33,6 +33,8 @@ func (k msgServer) SubstationAllocationDisconnect(goCtx context.Context, msg *ty
 
     allocation.SetDestination("")
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return emptyResponse, err
 }

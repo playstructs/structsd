@@ -45,16 +45,19 @@ func TestSignedRaidClockRefusesFutureAndContinuesAtRealAge(t *testing.T) {
 	planet, found := bApp.StructsKeeper.GetPlanet(ctx, target.ID())
 	require.True(t, found)
 	planet.LocationListStart, planet.LocationListLast, planet.LocationListCount = fleetID, fleetID, 1
+	planet.RaidOpening = &types.WorkOpening{StartHeight: 2, Header: make([]byte, 32)}
 	bApp.StructsKeeper.SetPlanet(ctx, planet)
 	clock := keeperlib.GetPlanetAttributeIDByObjectId(types.PlanetAttributeType_blockStartRaid, target.ID())
 	victimOre := keeperlib.GetGridAttributeIDByObjectId(types.GridAttributeType_ore, victimID)
 	attackerOre := keeperlib.GetGridAttributeIDByObjectId(types.GridAttributeType_ore, attackerID)
 	bApp.StructsKeeper.SetPlanetAttribute(ctx, clock, 2)
 	bApp.StructsKeeper.SetGridAttribute(ctx, victimOre, 50)
+	var buf [40]byte
+	copy(buf[:], planet.RaidChallenge(jailGateChainID, fleetID))
 	var nonce, proof string
 	for n := 0; ; n++ {
 		nonce = fmt.Sprint(n)
-		proof = types.HashBuild(fmt.Sprintf("%s@%sRAID2NONCE%s", fleetID, target.ID(), nonce))
+		proof = fmt.Sprintf("%x", types.WorkDigest(&buf, uint64(n)))
 		if strings.HasPrefix(proof, "0") && !strings.HasPrefix(proof, "00") {
 			break
 		}

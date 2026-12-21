@@ -19,7 +19,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	Msg_FleetDepotUpdateListing_FullMethodName                       = "/structs.structs.Msg/FleetDepotUpdateListing"
+	Msg_SubstationFleetDepotConnect_FullMethodName                   = "/structs.structs.Msg/SubstationFleetDepotConnect"
+	Msg_SubstationFleetDepotDisconnect_FullMethodName                = "/structs.structs.Msg/SubstationFleetDepotDisconnect"
+	Msg_FleetDepotBuy_FullMethodName                                 = "/structs.structs.Msg/FleetDepotBuy"
+	Msg_FleetDepotSell_FullMethodName                                = "/structs.structs.Msg/FleetDepotSell"
+	Msg_FleetDepotSabotage_FullMethodName                            = "/structs.structs.Msg/FleetDepotSabotage"
 	Msg_VaultSend_FullMethodName                                     = "/structs.structs.Msg/VaultSend"
+	Msg_VaultIBCTransfer_FullMethodName                              = "/structs.structs.Msg/VaultIBCTransfer"
 	Msg_GuildUpdateRankPurchase_FullMethodName                       = "/structs.structs.Msg/GuildUpdateRankPurchase"
 	Msg_GuildRankPurchase_FullMethodName                             = "/structs.structs.Msg/GuildRankPurchase"
 	Msg_GuildMembershipJoinByRankPurchase_FullMethodName             = "/structs.structs.Msg/GuildMembershipJoinByRankPurchase"
@@ -83,6 +90,7 @@ const (
 	Msg_PlayerUpdatePfpClientRenderAttributes_FullMethodName         = "/structs.structs.Msg/PlayerUpdatePfpClientRenderAttributes"
 	Msg_PlayerSend_FullMethodName                                    = "/structs.structs.Msg/PlayerSend"
 	Msg_ProviderCreate_FullMethodName                                = "/structs.structs.Msg/ProviderCreate"
+	Msg_ProviderRecoverBalance_FullMethodName                        = "/structs.structs.Msg/ProviderRecoverBalance"
 	Msg_ProviderWithdrawBalance_FullMethodName                       = "/structs.structs.Msg/ProviderWithdrawBalance"
 	Msg_ProviderUpdateCapacityMinimum_FullMethodName                 = "/structs.structs.Msg/ProviderUpdateCapacityMinimum"
 	Msg_ProviderUpdateCapacityMaximum_FullMethodName                 = "/structs.structs.Msg/ProviderUpdateCapacityMaximum"
@@ -129,7 +137,14 @@ const (
 //
 // Msg defines the Msg service.
 type MsgClient interface {
+	FleetDepotUpdateListing(ctx context.Context, in *MsgFleetDepotUpdateListing, opts ...grpc.CallOption) (*MsgFleetDepotUpdateListingResponse, error)
+	SubstationFleetDepotConnect(ctx context.Context, in *MsgSubstationFleetDepotConnect, opts ...grpc.CallOption) (*MsgSubstationFleetDepotConnectResponse, error)
+	SubstationFleetDepotDisconnect(ctx context.Context, in *MsgSubstationFleetDepotDisconnect, opts ...grpc.CallOption) (*MsgSubstationFleetDepotDisconnectResponse, error)
+	FleetDepotBuy(ctx context.Context, in *MsgFleetDepotBuy, opts ...grpc.CallOption) (*MsgFleetDepotBuyResponse, error)
+	FleetDepotSell(ctx context.Context, in *MsgFleetDepotSell, opts ...grpc.CallOption) (*MsgFleetDepotSellResponse, error)
+	FleetDepotSabotage(ctx context.Context, in *MsgFleetDepotSabotage, opts ...grpc.CallOption) (*MsgFleetDepotSabotageResponse, error)
 	VaultSend(ctx context.Context, in *MsgVaultSend, opts ...grpc.CallOption) (*MsgVaultSendResponse, error)
+	VaultIBCTransfer(ctx context.Context, in *MsgVaultIBCTransfer, opts ...grpc.CallOption) (*MsgVaultIBCTransferResponse, error)
 	GuildUpdateRankPurchase(ctx context.Context, in *MsgGuildUpdateRankPurchase, opts ...grpc.CallOption) (*MsgGuildUpdateResponse, error)
 	GuildRankPurchase(ctx context.Context, in *MsgGuildRankPurchase, opts ...grpc.CallOption) (*MsgGuildRankPurchaseResponse, error)
 	GuildMembershipJoinByRankPurchase(ctx context.Context, in *MsgGuildMembershipJoinByRankPurchase, opts ...grpc.CallOption) (*MsgGuildRankPurchaseResponse, error)
@@ -195,6 +210,7 @@ type MsgClient interface {
 	PlayerUpdatePfpClientRenderAttributes(ctx context.Context, in *MsgPlayerUpdatePfpClientRenderAttributes, opts ...grpc.CallOption) (*MsgPlayerUpdateResponse, error)
 	PlayerSend(ctx context.Context, in *MsgPlayerSend, opts ...grpc.CallOption) (*MsgPlayerSendResponse, error)
 	ProviderCreate(ctx context.Context, in *MsgProviderCreate, opts ...grpc.CallOption) (*MsgProviderResponse, error)
+	ProviderRecoverBalance(ctx context.Context, in *MsgProviderRecoverBalance, opts ...grpc.CallOption) (*MsgProviderRecoverBalanceResponse, error)
 	ProviderWithdrawBalance(ctx context.Context, in *MsgProviderWithdrawBalance, opts ...grpc.CallOption) (*MsgProviderResponse, error)
 	ProviderUpdateCapacityMinimum(ctx context.Context, in *MsgProviderUpdateCapacityMinimum, opts ...grpc.CallOption) (*MsgProviderResponse, error)
 	ProviderUpdateCapacityMaximum(ctx context.Context, in *MsgProviderUpdateCapacityMaximum, opts ...grpc.CallOption) (*MsgProviderResponse, error)
@@ -243,10 +259,80 @@ func NewMsgClient(cc grpc.ClientConnInterface) MsgClient {
 	return &msgClient{cc}
 }
 
+func (c *msgClient) FleetDepotUpdateListing(ctx context.Context, in *MsgFleetDepotUpdateListing, opts ...grpc.CallOption) (*MsgFleetDepotUpdateListingResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MsgFleetDepotUpdateListingResponse)
+	err := c.cc.Invoke(ctx, Msg_FleetDepotUpdateListing_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) SubstationFleetDepotConnect(ctx context.Context, in *MsgSubstationFleetDepotConnect, opts ...grpc.CallOption) (*MsgSubstationFleetDepotConnectResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MsgSubstationFleetDepotConnectResponse)
+	err := c.cc.Invoke(ctx, Msg_SubstationFleetDepotConnect_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) SubstationFleetDepotDisconnect(ctx context.Context, in *MsgSubstationFleetDepotDisconnect, opts ...grpc.CallOption) (*MsgSubstationFleetDepotDisconnectResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MsgSubstationFleetDepotDisconnectResponse)
+	err := c.cc.Invoke(ctx, Msg_SubstationFleetDepotDisconnect_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) FleetDepotBuy(ctx context.Context, in *MsgFleetDepotBuy, opts ...grpc.CallOption) (*MsgFleetDepotBuyResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MsgFleetDepotBuyResponse)
+	err := c.cc.Invoke(ctx, Msg_FleetDepotBuy_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) FleetDepotSell(ctx context.Context, in *MsgFleetDepotSell, opts ...grpc.CallOption) (*MsgFleetDepotSellResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MsgFleetDepotSellResponse)
+	err := c.cc.Invoke(ctx, Msg_FleetDepotSell_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) FleetDepotSabotage(ctx context.Context, in *MsgFleetDepotSabotage, opts ...grpc.CallOption) (*MsgFleetDepotSabotageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MsgFleetDepotSabotageResponse)
+	err := c.cc.Invoke(ctx, Msg_FleetDepotSabotage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *msgClient) VaultSend(ctx context.Context, in *MsgVaultSend, opts ...grpc.CallOption) (*MsgVaultSendResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(MsgVaultSendResponse)
 	err := c.cc.Invoke(ctx, Msg_VaultSend_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *msgClient) VaultIBCTransfer(ctx context.Context, in *MsgVaultIBCTransfer, opts ...grpc.CallOption) (*MsgVaultIBCTransferResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MsgVaultIBCTransferResponse)
+	err := c.cc.Invoke(ctx, Msg_VaultIBCTransfer_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -883,6 +969,16 @@ func (c *msgClient) ProviderCreate(ctx context.Context, in *MsgProviderCreate, o
 	return out, nil
 }
 
+func (c *msgClient) ProviderRecoverBalance(ctx context.Context, in *MsgProviderRecoverBalance, opts ...grpc.CallOption) (*MsgProviderRecoverBalanceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MsgProviderRecoverBalanceResponse)
+	err := c.cc.Invoke(ctx, Msg_ProviderRecoverBalance_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *msgClient) ProviderWithdrawBalance(ctx context.Context, in *MsgProviderWithdrawBalance, opts ...grpc.CallOption) (*MsgProviderResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(MsgProviderResponse)
@@ -1269,7 +1365,14 @@ func (c *msgClient) SubstationPlayerMigrate(ctx context.Context, in *MsgSubstati
 //
 // Msg defines the Msg service.
 type MsgServer interface {
+	FleetDepotUpdateListing(context.Context, *MsgFleetDepotUpdateListing) (*MsgFleetDepotUpdateListingResponse, error)
+	SubstationFleetDepotConnect(context.Context, *MsgSubstationFleetDepotConnect) (*MsgSubstationFleetDepotConnectResponse, error)
+	SubstationFleetDepotDisconnect(context.Context, *MsgSubstationFleetDepotDisconnect) (*MsgSubstationFleetDepotDisconnectResponse, error)
+	FleetDepotBuy(context.Context, *MsgFleetDepotBuy) (*MsgFleetDepotBuyResponse, error)
+	FleetDepotSell(context.Context, *MsgFleetDepotSell) (*MsgFleetDepotSellResponse, error)
+	FleetDepotSabotage(context.Context, *MsgFleetDepotSabotage) (*MsgFleetDepotSabotageResponse, error)
 	VaultSend(context.Context, *MsgVaultSend) (*MsgVaultSendResponse, error)
+	VaultIBCTransfer(context.Context, *MsgVaultIBCTransfer) (*MsgVaultIBCTransferResponse, error)
 	GuildUpdateRankPurchase(context.Context, *MsgGuildUpdateRankPurchase) (*MsgGuildUpdateResponse, error)
 	GuildRankPurchase(context.Context, *MsgGuildRankPurchase) (*MsgGuildRankPurchaseResponse, error)
 	GuildMembershipJoinByRankPurchase(context.Context, *MsgGuildMembershipJoinByRankPurchase) (*MsgGuildRankPurchaseResponse, error)
@@ -1335,6 +1438,7 @@ type MsgServer interface {
 	PlayerUpdatePfpClientRenderAttributes(context.Context, *MsgPlayerUpdatePfpClientRenderAttributes) (*MsgPlayerUpdateResponse, error)
 	PlayerSend(context.Context, *MsgPlayerSend) (*MsgPlayerSendResponse, error)
 	ProviderCreate(context.Context, *MsgProviderCreate) (*MsgProviderResponse, error)
+	ProviderRecoverBalance(context.Context, *MsgProviderRecoverBalance) (*MsgProviderRecoverBalanceResponse, error)
 	ProviderWithdrawBalance(context.Context, *MsgProviderWithdrawBalance) (*MsgProviderResponse, error)
 	ProviderUpdateCapacityMinimum(context.Context, *MsgProviderUpdateCapacityMinimum) (*MsgProviderResponse, error)
 	ProviderUpdateCapacityMaximum(context.Context, *MsgProviderUpdateCapacityMaximum) (*MsgProviderResponse, error)
@@ -1383,8 +1487,29 @@ type MsgServer interface {
 // pointer dereference when methods are called.
 type UnimplementedMsgServer struct{}
 
+func (UnimplementedMsgServer) FleetDepotUpdateListing(context.Context, *MsgFleetDepotUpdateListing) (*MsgFleetDepotUpdateListingResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FleetDepotUpdateListing not implemented")
+}
+func (UnimplementedMsgServer) SubstationFleetDepotConnect(context.Context, *MsgSubstationFleetDepotConnect) (*MsgSubstationFleetDepotConnectResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SubstationFleetDepotConnect not implemented")
+}
+func (UnimplementedMsgServer) SubstationFleetDepotDisconnect(context.Context, *MsgSubstationFleetDepotDisconnect) (*MsgSubstationFleetDepotDisconnectResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SubstationFleetDepotDisconnect not implemented")
+}
+func (UnimplementedMsgServer) FleetDepotBuy(context.Context, *MsgFleetDepotBuy) (*MsgFleetDepotBuyResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FleetDepotBuy not implemented")
+}
+func (UnimplementedMsgServer) FleetDepotSell(context.Context, *MsgFleetDepotSell) (*MsgFleetDepotSellResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FleetDepotSell not implemented")
+}
+func (UnimplementedMsgServer) FleetDepotSabotage(context.Context, *MsgFleetDepotSabotage) (*MsgFleetDepotSabotageResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FleetDepotSabotage not implemented")
+}
 func (UnimplementedMsgServer) VaultSend(context.Context, *MsgVaultSend) (*MsgVaultSendResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method VaultSend not implemented")
+}
+func (UnimplementedMsgServer) VaultIBCTransfer(context.Context, *MsgVaultIBCTransfer) (*MsgVaultIBCTransferResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method VaultIBCTransfer not implemented")
 }
 func (UnimplementedMsgServer) GuildUpdateRankPurchase(context.Context, *MsgGuildUpdateRankPurchase) (*MsgGuildUpdateResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GuildUpdateRankPurchase not implemented")
@@ -1575,6 +1700,9 @@ func (UnimplementedMsgServer) PlayerSend(context.Context, *MsgPlayerSend) (*MsgP
 func (UnimplementedMsgServer) ProviderCreate(context.Context, *MsgProviderCreate) (*MsgProviderResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ProviderCreate not implemented")
 }
+func (UnimplementedMsgServer) ProviderRecoverBalance(context.Context, *MsgProviderRecoverBalance) (*MsgProviderRecoverBalanceResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ProviderRecoverBalance not implemented")
+}
 func (UnimplementedMsgServer) ProviderWithdrawBalance(context.Context, *MsgProviderWithdrawBalance) (*MsgProviderResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ProviderWithdrawBalance not implemented")
 }
@@ -1710,6 +1838,114 @@ func RegisterMsgServer(s grpc.ServiceRegistrar, srv MsgServer) {
 	s.RegisterService(&Msg_ServiceDesc, srv)
 }
 
+func _Msg_FleetDepotUpdateListing_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgFleetDepotUpdateListing)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).FleetDepotUpdateListing(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Msg_FleetDepotUpdateListing_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).FleetDepotUpdateListing(ctx, req.(*MsgFleetDepotUpdateListing))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_SubstationFleetDepotConnect_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgSubstationFleetDepotConnect)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).SubstationFleetDepotConnect(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Msg_SubstationFleetDepotConnect_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).SubstationFleetDepotConnect(ctx, req.(*MsgSubstationFleetDepotConnect))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_SubstationFleetDepotDisconnect_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgSubstationFleetDepotDisconnect)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).SubstationFleetDepotDisconnect(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Msg_SubstationFleetDepotDisconnect_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).SubstationFleetDepotDisconnect(ctx, req.(*MsgSubstationFleetDepotDisconnect))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_FleetDepotBuy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgFleetDepotBuy)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).FleetDepotBuy(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Msg_FleetDepotBuy_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).FleetDepotBuy(ctx, req.(*MsgFleetDepotBuy))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_FleetDepotSell_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgFleetDepotSell)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).FleetDepotSell(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Msg_FleetDepotSell_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).FleetDepotSell(ctx, req.(*MsgFleetDepotSell))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_FleetDepotSabotage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgFleetDepotSabotage)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).FleetDepotSabotage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Msg_FleetDepotSabotage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).FleetDepotSabotage(ctx, req.(*MsgFleetDepotSabotage))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Msg_VaultSend_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(MsgVaultSend)
 	if err := dec(in); err != nil {
@@ -1724,6 +1960,24 @@ func _Msg_VaultSend_Handler(srv interface{}, ctx context.Context, dec func(inter
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(MsgServer).VaultSend(ctx, req.(*MsgVaultSend))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Msg_VaultIBCTransfer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgVaultIBCTransfer)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).VaultIBCTransfer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Msg_VaultIBCTransfer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).VaultIBCTransfer(ctx, req.(*MsgVaultIBCTransfer))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -2862,6 +3116,24 @@ func _Msg_ProviderCreate_Handler(srv interface{}, ctx context.Context, dec func(
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Msg_ProviderRecoverBalance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MsgProviderRecoverBalance)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MsgServer).ProviderRecoverBalance(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Msg_ProviderRecoverBalance_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MsgServer).ProviderRecoverBalance(ctx, req.(*MsgProviderRecoverBalance))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Msg_ProviderWithdrawBalance_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(MsgProviderWithdrawBalance)
 	if err := dec(in); err != nil {
@@ -3554,8 +3826,36 @@ var Msg_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*MsgServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
+			MethodName: "FleetDepotUpdateListing",
+			Handler:    _Msg_FleetDepotUpdateListing_Handler,
+		},
+		{
+			MethodName: "SubstationFleetDepotConnect",
+			Handler:    _Msg_SubstationFleetDepotConnect_Handler,
+		},
+		{
+			MethodName: "SubstationFleetDepotDisconnect",
+			Handler:    _Msg_SubstationFleetDepotDisconnect_Handler,
+		},
+		{
+			MethodName: "FleetDepotBuy",
+			Handler:    _Msg_FleetDepotBuy_Handler,
+		},
+		{
+			MethodName: "FleetDepotSell",
+			Handler:    _Msg_FleetDepotSell_Handler,
+		},
+		{
+			MethodName: "FleetDepotSabotage",
+			Handler:    _Msg_FleetDepotSabotage_Handler,
+		},
+		{
 			MethodName: "VaultSend",
 			Handler:    _Msg_VaultSend_Handler,
+		},
+		{
+			MethodName: "VaultIBCTransfer",
+			Handler:    _Msg_VaultIBCTransfer_Handler,
 		},
 		{
 			MethodName: "GuildUpdateRankPurchase",
@@ -3808,6 +4108,10 @@ var Msg_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ProviderCreate",
 			Handler:    _Msg_ProviderCreate_Handler,
+		},
+		{
+			MethodName: "ProviderRecoverBalance",
+			Handler:    _Msg_ProviderRecoverBalance_Handler,
 		},
 		{
 			MethodName: "ProviderWithdrawBalance",

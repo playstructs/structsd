@@ -35,7 +35,7 @@ def isolated_arguments(arguments, chain_home):
     return result
 
 
-def fixture_arguments(arguments, chain_home, chain_id):
+def fixture_arguments(arguments, chain_home, chain_id, *, rpc_port=26657):
     """Pin transaction signing to this chain, including legacy CLI paths.
 
     The release fixture puts global flags before the command. Do not mistake a
@@ -64,7 +64,7 @@ def fixture_arguments(arguments, chain_home, chain_id):
         # Home isolation does not guarantee endpoint isolation: environment or
         # CLI initialization can override client.toml. Pin every network path.
         if command in ("tx", "query", "status"):
-            result.extend(("--node", "tcp://127.0.0.1:26657"))
+            result.extend(("--node", f"tcp://127.0.0.1:{rpc_port}"))
     return result
 
 

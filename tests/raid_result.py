@@ -83,7 +83,7 @@ def before(document):
                             ('oreRefiningActiveQuantity', 'blockStartOreRefine')):
         if document['require_ore'] and attributes[quantity] == 0:
             raise ValueError('required ore system is inactive')
-        if attributes[clock] > row['height'] or (attributes[quantity] and attributes[clock] == 0):
+        if attributes[clock] > row['height'] or attributes[quantity] != int(attributes[clock] > 0):
             raise ValueError('invalid ore clock')
     if row['raider_ore'] + row['victim_ore'] > U64:
         raise ValueError('raid fixture would overflow stored ore')
@@ -111,8 +111,14 @@ def receipt(document, tx, txhash):
     same(number(thefts[0], 'amount'), row['victim_ore'], 'theft amount')
     # Typed SDK events use the original proto field name, not query JSON's camel case.
     same(number(raids[0], 'seized_ore'), row['victim_ore'], 'raid amount')
-    if not 1 <= number(hashes[0], 'difficulty') <= 64:
-        raise ValueError('invalid raid proof difficulty')
+    detail = hashes[0]
+    bits = detail.get('requiredBits')
+    if type(bits) is not int or not 4 <= bits <= 63:
+        raise ValueError('invalid required bits')
+    same(detail.get('proofVersion'), 1, 'proof version')
+    same(number(detail, 'difficulty'), bits // 4, 'legacy difficulty')
+    same(number(detail, 'work'), 1 << bits, 'exact work')
+    same(number(detail, 'limit'), U64 >> bits, 'inclusive limit')
     return height
 
 
@@ -138,12 +144,8 @@ def after(original, tx, txhash, current):
         same(new['attributes'][key], 0, key)
     for key in ('oreMiningActiveQuantity', 'oreRefiningActiveQuantity', 'planetaryShield'):
         same(new['attributes'][key], old['attributes'][key], key)
-    arrival = old['attributes']['blockRaiderArrived']
-    for quantity, clock in (('oreMiningActiveQuantity', 'blockStartOreMine'),
-                            ('oreRefiningActiveQuantity', 'blockStartOreRefine')):
-        previous = old['attributes'][clock]
-        expected = previous + height - max(previous, arrival) if old['attributes'][quantity] else previous
-        same(new['attributes'][clock], expected, clock + ' exact pause shift')
+    for clock in ('blockStartOreMine', 'blockStartOreRefine'):
+        same(new['attributes'][clock], old['attributes'][clock], clock + ' unchanged')
     return {'height': str(height), 'seized_ore': str(old['victim_ore'])}
 
 

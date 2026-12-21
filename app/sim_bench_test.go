@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
+	"github.com/cosmos/cosmos-sdk/baseapp"
 	"github.com/cosmos/cosmos-sdk/client/flags"
 	"github.com/cosmos/cosmos-sdk/server"
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"structs/app"
+	"structs/x/structs/keeper"
 )
 
 // Profile with:
@@ -43,7 +45,7 @@ func BenchmarkFullAppSimulation(b *testing.B) {
 	appOptions[flags.FlagHome] = app.DefaultNodeHome
 	appOptions[server.FlagInvCheckPeriod] = simcli.FlagPeriodValue
 
-	bApp, err := app.New(logger, db, nil, true, appOptions, interBlockCacheOpt())
+	bApp, err := app.New(logger, db, nil, true, appOptions, interBlockCacheOpt(), baseapp.SetChainID(config.ChainID))
 	require.NoError(b, err)
 	require.Equal(b, app.Name, bApp.Name())
 
@@ -54,7 +56,7 @@ func BenchmarkFullAppSimulation(b *testing.B) {
 		bApp.BaseApp,
 		simtestutil.AppStateFn(bApp.AppCodec(), bApp.SimulationManager(), bApp.DefaultGenesis()),
 		simtypes.RandomAccounts, // Replace with own random account function if using keys other than secp256k1
-		simtestutil.SimulationOperations(bApp, bApp.AppCodec(), config),
+		simulationOperations(bApp, config),
 		app.BlockedAddresses(),
 		config,
 		bApp.AppCodec(),
@@ -100,7 +102,7 @@ func BenchmarkInvariants(b *testing.B) {
 	appOptions[flags.FlagHome] = app.DefaultNodeHome
 	appOptions[server.FlagInvCheckPeriod] = simcli.FlagPeriodValue
 
-	bApp, err := app.New(logger, db, nil, true, appOptions, interBlockCacheOpt())
+	bApp, err := app.New(logger, db, nil, true, appOptions, interBlockCacheOpt(), baseapp.SetChainID(config.ChainID))
 	require.NoError(b, err)
 	require.Equal(b, app.Name, bApp.Name())
 
@@ -111,7 +113,7 @@ func BenchmarkInvariants(b *testing.B) {
 		bApp.BaseApp,
 		simtestutil.AppStateFn(bApp.AppCodec(), bApp.SimulationManager(), bApp.DefaultGenesis()),
 		simtypes.RandomAccounts, // Replace with own random account function if using keys other than secp256k1
-		simtestutil.SimulationOperations(bApp, bApp.AppCodec(), config),
+		simulationOperations(bApp, config),
 		app.BlockedAddresses(),
 		config,
 		bApp.AppCodec(),
@@ -130,20 +132,18 @@ func BenchmarkInvariants(b *testing.B) {
 		simtestutil.PrintStats(db)
 	}
 
-	ctx := bApp.NewContextLegacy(true, cmtproto.Header{Height: bApp.LastBlockHeight() + 1})
+	ctx := bApp.NewContextLegacy(true, cmtproto.Header{ChainID: config.ChainID, Height: bApp.LastBlockHeight() + 1})
 
-	// 3. Benchmark each invariant separately
-	//
-	// NOTE: We use the crisis keeper as it has all the invariants registered with
-	// their respective metadata which makes it useful for testing/benchmarking.
+	// SDK 0.53's module manager no longer populates this registry.
+	// Register only on the benchmark app, after all transactions are done.
+	keeper.RegisterInvariants(bApp.CrisisKeeper, bApp.StructsKeeper)
+	require.NotEmpty(b, bApp.CrisisKeeper.Routes())
 	for _, cr := range bApp.CrisisKeeper.Routes() {
-		cr := cr
 		b.Run(fmt.Sprintf("%s/%s", cr.ModuleName, cr.Route), func(b *testing.B) {
-			if res, stop := cr.Invar(ctx); stop {
-				b.Fatalf(
-					"broken invariant at block %d of %d\n%s",
-					ctx.BlockHeight()-1, config.NumBlocks, res,
-				)
+			for b.Loop() {
+				if res, stop := cr.Invar(ctx); stop {
+					b.Fatalf("broken invariant at block %d of %d\n%s", ctx.BlockHeight()-1, config.NumBlocks, res)
+				}
 			}
 		})
 	}

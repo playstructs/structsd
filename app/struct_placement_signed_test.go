@@ -73,7 +73,7 @@ func TestSignedStructPlacementRefusesInvalidSlotAndContinues(t *testing.T) {
 					require.NoError(t, err)
 					wire, err := config.TxEncoder()(tx)
 					require.NoError(t, err)
-					block, err := bApp.FinalizeBlock(&abci.RequestFinalizeBlock{Height: int64(index + 1), Time: ctx.BlockTime(), Txs: [][]byte{wire}})
+					block, err := bApp.FinalizeBlock(&abci.RequestFinalizeBlock{Hash: make([]byte,32), Height: int64(index + 1), Time: ctx.BlockTime(), Txs: [][]byte{wire}})
 					require.NoError(t, err)
 					require.Len(t, block.TxResults, 1)
 					result := block.TxResults[0]

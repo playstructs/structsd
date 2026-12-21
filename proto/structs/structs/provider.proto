@@ -46,10 +46,28 @@ message Provider {
 
   string creator  = 12;
   string owner    = 13;
+  // Milliwatts purchased by one rate payment per block. Omitted or zero defaults to 1.
+  uint64 rateCapacity = 14;
+  // Closing providers settle outstanding agreements in bounded batches.
+  bool closing = 15;
+  // Exact unearned principal plus accrued holdbacks at checkpoint (18 decimals).
+  // Empty means zero. The ceiling in base units is protected from revenue sweeps.
+  string collateralReserve = 16;
+  // Whole rate coins still owed to the earnings pool after a failed sweep.
+  string pendingEarnings = 17;
+  // Legacy pricing or backing is unresolved. Protect spendable collateral
+  // net of pending earnings. Keep revenue on hold and refuse new commitments
+  // until the last agreement is removed and settlement can complete safely.
+  bool reserveSetAside = 18;
 
 }
 
 message ProviderGuildAccessRecord {
   string providerId = 1;
   string guildId = 2;
+}
+message ProviderRecovery {
+  string providerId = 1;
+  string ownerId = 2;
+  string rateDenom = 3;
 }

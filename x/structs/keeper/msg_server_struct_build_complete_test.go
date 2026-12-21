@@ -36,9 +36,10 @@ func TestMsgStructBuildComplete(t *testing.T) {
 	k.SetStructType(sdkCtx, structType)
 
 	structObj := types.Struct{
-		Creator: player.Creator,
-		Owner:   player.Id,
-		Type:    structType.Id,
+		BuildOpening: &types.WorkOpening{StartHeight: 1, Header: sdkCtx.HeaderHash()},
+		Creator:      player.Creator,
+		Owner:        player.Id,
+		Type:         structType.Id,
 	}
 	structObj = testAppendStruct(k, sdkCtx, structObj)
 
@@ -46,8 +47,7 @@ func TestMsgStructBuildComplete(t *testing.T) {
 	k.SetStructAttribute(sdkCtx, blockStartAttrId, uint64(1))
 
 	t.Run("valid build complete", func(t *testing.T) {
-		hashTemplate := structObj.Id + "BUILD1NONCE%s"
-		nonce, proof := testFindProof(hashTemplate, 1)
+		nonce, proof := testTimedProof(t, structObj.BuildChallenge(sdkCtx.ChainID()))
 
 		resp, err := ms.StructBuildComplete(wctx, &types.MsgStructBuildComplete{
 			Creator:  player.Creator,
@@ -57,6 +57,19 @@ func TestMsgStructBuildComplete(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.NotNil(t, resp)
+		require.Nil(t, resp.Struct.BuildOpening)
+		require.Zero(t, k.GetStructAttribute(sdkCtx, blockStartAttrId))
+		require.Equal(t, "completed", workEvents(t, sdkCtx)[0].Action)
+		var detail *types.EventHashSuccessDetail
+		for _, event := range sdkCtx.EventManager().ABCIEvents() {
+			if event.Type == "structs.structs.EventHashSuccess" {
+				parsed, err := sdk.ParseTypedEvent(event)
+				require.NoError(t, err)
+				detail = parsed.(*types.EventHashSuccess).EventHashSuccessDetail
+			}
+		}
+		require.Equal(t, &types.EventHashSuccessDetail{CallerAddress: player.Creator, Category: "build", ObjectId: structObj.Id,
+			Difficulty: 1, ProofVersion: 1, RequiredBits: 4, Work: 16, Limit: ^uint64(0) >> 4}, detail)
 	})
 
 	t.Run("struct not found", func(t *testing.T) {

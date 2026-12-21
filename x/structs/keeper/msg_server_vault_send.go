@@ -9,10 +9,23 @@ import (
 
 func (k msgServer) VaultSend(goCtx context.Context, msg *types.MsgVaultSend) (*types.MsgVaultSendResponse, error) {
 	ctx := sdk.UnwrapSDKContext(goCtx)
+	var write func()
+	if types.IsDepot(msg.OwnerId) || types.IsDepot(msg.RecipientOwnerId) {
+		ctx, write = ctx.CacheContext()
+	}
 	cc := k.NewCurrentContext(ctx)
 	actor, err := cc.GetSigningPlayer(msg.Creator)
 	if err != nil {
 		return nil, err
+	}
+	if write != nil {
+		if err := cc.treasury(actor, msg); err != nil {
+			return nil, err
+		}
+		k.AddressEmitActivity(ctx, msg.Creator)
+		if err := cc.CommitAll(); err != nil { return nil, err }
+		write()
+		return &types.MsgVaultSendResponse{}, nil
 	}
 	source, err := cc.GetVault(msg.OwnerId)
 	if err != nil {
@@ -44,6 +57,5 @@ func (k msgServer) VaultSend(goCtx context.Context, msg *types.MsgVaultSend) (*t
 		return nil, err
 	}
 	k.AddressEmitActivity(ctx, msg.Creator)
-	cc.CommitAll()
-	return &types.MsgVaultSendResponse{}, nil
+	return &types.MsgVaultSendResponse{}, cc.CommitAll()
 }

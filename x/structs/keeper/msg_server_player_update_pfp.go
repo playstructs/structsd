@@ -37,6 +37,5 @@ func (k msgServer) PlayerUpdatePfp(goCtx context.Context, msg *types.MsgPlayerUp
 	player.SetPfp(msg.Pfp)
 	emitUGCModerationEventIfActorIsNotOwner(ctx, player, activePlayer, types.UGCFieldPfp, oldPfp, msg.Pfp)
 
-	cc.CommitAll()
-	return &types.MsgPlayerUpdateResponse{}, nil
+	return &types.MsgPlayerUpdateResponse{}, cc.CommitAll()
 }

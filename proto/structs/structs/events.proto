@@ -2,7 +2,10 @@ syntax = "proto3";
 
 
 package structs.structs;
+import "structs/structs/fleet_depot.proto";
+import "structs/structs/work.proto";
 
+import "structs/structs/production.proto";
 import "amino/amino.proto";
 import "gogoproto/gogo.proto";
 import "google/api/annotations.proto";
@@ -95,6 +98,14 @@ message EventGuildRankPurchase {
   message EventPlanetAttribute  { PlanetAttributeRecord planetAttributeRecord = 1; }
   message EventPlayer           { Player player = 1; }
   message EventProvider         { Provider provider = 1; }
+  // Emitted instead of EventProvider when only the collateral ledger changed,
+  // as on every checkpoint. Apply these fields to the stored provider.
+  message EventProviderLedger {
+    string providerId        = 1;
+    string collateralReserve = 2;
+    string pendingEarnings   = 3;
+    bool   reserveSetAside   = 4;
+  }
   message EventReactor          { Reactor reactor = 1; }
   message EventStruct           { Struct structure = 1; }
   message EventStructAttribute  { StructAttributeRecord structAttributeRecord = 1; }
@@ -218,7 +229,7 @@ message EventGuildRankPurchase {
   message EventOreMigrateDetail { string playerId = 1; string primaryAddress = 2; string oldPrimaryAddress = 3; uint64 amount = 4;}
 
   message EventStructDefenderClear   { EventStructDefenderClearDetail structDefenderClearDetail = 1; }
-  message EventStructDefenderClearDetail  { string defendingStructId = 1; }
+  message EventStructDefenderClearDetail  { string defendingStructId = 1; string protectedStructId = 2; }
 
   message EventAttack { EventAttackDetail eventAttackDetail = 1; }
 
@@ -353,11 +364,176 @@ message EventGuildRankPurchase {
     uint64 difficulty       = 3;
     string objectId         = 4;
     string planetId         = 5;
+    uint32 proofVersion     = 6;
+    uint32 requiredBits     = 7;
+    uint64 work             = 8;
+    uint64 limit            = 9;
   }
+
+message EventWork {
+  string action = 1;
+  WorkView job = 2;
+}
 
 // Current cap activation/configuration, replayed at genesis and upgrade.
 message EventReactorStakeCap {
   bool active = 1;
   uint64 capBps = 2;
   uint64 minValidators = 3;
+}
+
+message EventProduction { ProductionResult production = 1; }
+message EventProductionOwner { ProductionSnapshot snapshot = 1; }
+message EventProductionDay { ProductionClock clock = 1; }
+
+// A deterministic repair during settlement. No step or payout is granted.
+message EventProductionRepair {
+  string playerId = 1;
+  string structId = 2;
+  uint32 kind = 3;
+  string reason = 4;
+}
+
+message EventSweepIncomplete {
+  string operation = 1;
+  string source = 2;
+  string destination = 3;
+  string providerId = 4;
+}
+
+message EventFleetDepot {
+  FleetDepot depot = 1;
+  string guildId = 2;
+  string denom = 3;
+}
+
+
+message EventFleetDepotShipIn {
+  EventFleetDepotShipInDetail eventFleetDepotShipInDetail = 1;
+}
+message EventFleetDepotShipInDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  string depotId = 3;
+  string guildId = 4;
+  string structId = 5;
+  uint64 typeId = 6;
+  string fleetId = 7;
+  string planetId = 8;
+  ambit operatingAmbit = 9;
+  uint64 slot = 10;
+  uint64 quantity = 11;
+  FleetDepotStock stock = 12;
+  FleetDepotPayment payment = 13;
+  uint64 initialStatus = 14;
+}
+
+
+message EventFleetDepotShipOut {
+  EventFleetDepotShipOutDetail eventFleetDepotShipOutDetail = 1;
+}
+message EventFleetDepotShipOutDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  string depotId = 3;
+  string guildId = 4;
+  string structId = 5;
+  uint64 typeId = 6;
+  string fleetId = 7;
+  string planetId = 8;
+  ambit operatingAmbit = 9;
+  uint64 slot = 10;
+  uint64 quantity = 11;
+  FleetDepotStock stock = 12;
+  FleetDepotPayment payment = 13;
+  uint64 statusBefore = 14;
+  uint64 terminalStatus = 15;
+}
+
+
+message EventFleetDepotImport {
+  EventFleetDepotImportDetail eventFleetDepotImportDetail = 1;
+}
+message EventFleetDepotImportDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  uint64 typeId = 3;
+  uint64 quantity = 4;
+  FleetDepotStock source = 5;
+  FleetDepotStock receiver = 6;
+  FleetDepotPayment payment = 7;
+}
+
+
+message EventFleetDepotSabotage {
+  EventFleetDepotSabotageDetail eventFleetDepotSabotageDetail = 1;
+}
+message EventFleetDepotSabotageDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  uint64 typeId = 3;
+  uint64 quantity = 4;
+  FleetDepotStock stock = 5;
+  uint64 supply = 6;
+  uint64 shortageBefore = 7;
+  uint64 shortageAfter = 8;
+}
+
+
+message EventFleetDepotListing {
+  EventFleetDepotListingDetail eventFleetDepotListingDetail = 1;
+}
+message EventFleetDepotListingDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  string depotId = 3;
+  string guildId = 4;
+  string denom = 5;
+  FleetDepotListing listing = 6;
+}
+
+
+message EventFleetDepotConnection {
+  EventFleetDepotConnectionDetail eventFleetDepotConnectionDetail = 1;
+}
+message EventFleetDepotConnectionDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  string depotId = 3;
+  string guildId = 4;
+  string reason = 5;
+  string oldSubstationId = 6;
+  string newSubstationId = 7;
+  uint64 supplyBefore = 8;
+  uint64 supplyAfter = 9;
+}
+
+
+message EventFleetDepotTreasury {
+  EventFleetDepotTreasuryDetail eventFleetDepotTreasuryDetail = 1;
+}
+message EventFleetDepotTreasuryDetail {
+  string playerId = 1;
+  string callerAddress = 2;
+  string depotId = 3;
+  string guildId = 4;
+  string direction = 5;
+  string payerAddress = 6;
+  string payeeAddress = 7;
+  string amount = 8;
+}
+
+
+message EventStructDestroyed {
+  EventStructDestroyedDetail eventStructDestroyedDetail = 1;
+}
+message EventStructDestroyedDetail {
+  string structId = 1;
+  string ownerId = 2;
+  uint64 typeId = 3;
+  objectType locationType = 4;
+  string locationId = 5;
+  ambit operatingAmbit = 6;
+  uint64 slot = 7;
+  string cause = 8;
 }

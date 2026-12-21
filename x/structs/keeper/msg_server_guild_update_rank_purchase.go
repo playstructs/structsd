@@ -26,6 +26,5 @@ func (k msgServer) GuildUpdateRankPurchase(goCtx context.Context, msg *types.Msg
 		return nil, err
 	}
 	k.AddressEmitActivity(ctx, msg.Creator)
-	cc.CommitAll()
-	return &types.MsgGuildUpdateResponse{}, nil
+	return &types.MsgGuildUpdateResponse{}, cc.CommitAll()
 }

@@ -66,8 +66,10 @@ func TestMsgPlanetRaidComplete(t *testing.T) {
 	k.SetPlayer(sdkCtx, attacker)
 
 	t.Run("valid raid complete against non-existent command ship", func(t *testing.T) {
-		hashTemplate := fmt.Sprintf("%s@%sRAID1NONCE%%s", fleet.Id, targetPlanet.Id)
-		nonce, proof := testFindProof(hashTemplate, 1)
+		targetPlanet.RaidOpening = &types.WorkOpening{StartHeight: 1, Header: sdkCtx.HeaderHash()}
+        targetPlanet.LocationListStart, targetPlanet.LocationListLast, targetPlanet.LocationListCount = fleet.Id, fleet.Id, 1
+        k.SetPlanet(sdkCtx, targetPlanet)
+        nonce, proof := testTimedProof(t, targetPlanet.RaidChallenge(sdkCtx.ChainID(), fleet.Id))
 
 		resp, err := ms.PlanetRaidComplete(wctx, &types.MsgPlanetRaidComplete{
 			Creator: attacker.Creator,
@@ -192,8 +194,10 @@ func TestMsgPlanetRaidCompleteCommandShipGuards(t *testing.T) {
 		k.SetStructAttribute(sdkCtx, commandShipStatusAttrId, uint64(status))
 	}
 
-	hashTemplate := fmt.Sprintf("%s@%sRAID1NONCE%%s", attackerFleet.Id, targetPlanet.Id)
-	nonce, proof := testFindProof(hashTemplate, 1)
+	targetPlanet.RaidOpening = &types.WorkOpening{StartHeight: 1, Header: sdkCtx.HeaderHash()}
+    targetPlanet.LocationListStart, targetPlanet.LocationListLast, targetPlanet.LocationListCount = attackerFleet.Id, attackerFleet.Id, 1
+    k.SetPlanet(sdkCtx, targetPlanet)
+    nonce, proof := testTimedProof(t, targetPlanet.RaidChallenge(sdkCtx.ChainID(), attackerFleet.Id))
 
 	t.Run("rejected while defender command ship online", func(t *testing.T) {
 		setCommandShipStatus(types.StructStateMaterialized | types.StructStateBuilt | types.StructStateOnline)
@@ -246,6 +250,7 @@ func TestMsgPlanetRaidCompleteCommandShipGuards(t *testing.T) {
 
 	t.Run("valid raid while defender command ship destroyed", func(t *testing.T) {
 		resetAttackerFleet()
+		k.SetPlanet(sdkCtx, targetPlanet)
 		setCommandShipStatus(types.StructStateMaterialized | types.StructStateBuilt | types.StructStateDestroyed)
 		k.SetPlanetAttribute(sdkCtx, blockStartRaidAttrId, uint64(1))
 		k.SetGridAttribute(sdkCtx, targetOreAttrId, uint64(75))

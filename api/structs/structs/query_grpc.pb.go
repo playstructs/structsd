@@ -19,9 +19,21 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	Query_FleetDepotQuote_FullMethodName                     = "/structs.structs.Query/FleetDepotQuote"
+	Query_FleetDepotSellWork_FullMethodName                  = "/structs.structs.Query/FleetDepotSellWork"
+	Query_FleetDepotsBySubstation_FullMethodName             = "/structs.structs.Query/FleetDepotsBySubstation"
+	Query_FleetDepotAll_FullMethodName                       = "/structs.structs.Query/FleetDepotAll"
+	Query_FleetDepot_FullMethodName                          = "/structs.structs.Query/FleetDepot"
 	Query_OwnerReactorDiversity_FullMethodName               = "/structs.structs.Query/OwnerReactorDiversity"
 	Query_ReactorStakeShare_FullMethodName                   = "/structs.structs.Query/ReactorStakeShare"
+	Query_SweepPreview_FullMethodName                        = "/structs.structs.Query/SweepPreview"
+	Query_ProviderRecovery_FullMethodName                    = "/structs.structs.Query/ProviderRecovery"
 	Query_Vault_FullMethodName                               = "/structs.structs.Query/Vault"
+	Query_BuildWork_FullMethodName                           = "/structs.structs.Query/BuildWork"
+	Query_RaidWork_FullMethodName                            = "/structs.structs.Query/RaidWork"
+	Query_Production_FullMethodName                          = "/structs.structs.Query/Production"
+	Query_ProductionByPlayer_FullMethodName                  = "/structs.structs.Query/ProductionByPlayer"
+	Query_ProductionWindow_FullMethodName                    = "/structs.structs.Query/ProductionWindow"
 	Query_GetBlockHeight_FullMethodName                      = "/structs.structs.Query/GetBlockHeight"
 	Query_GuildCharter_FullMethodName                        = "/structs.structs.Query/GuildCharter"
 	Query_Params_FullMethodName                              = "/structs.structs.Query/Params"
@@ -87,9 +99,21 @@ const (
 //
 // Query defines the gRPC querier service.
 type QueryClient interface {
+	FleetDepotQuote(ctx context.Context, in *QueryFleetDepotQuoteRequest, opts ...grpc.CallOption) (*QueryFleetDepotQuoteResponse, error)
+	FleetDepotSellWork(ctx context.Context, in *QueryFleetDepotSellWorkRequest, opts ...grpc.CallOption) (*QueryFleetDepotSellWorkResponse, error)
+	FleetDepotsBySubstation(ctx context.Context, in *QueryFleetDepotsBySubstationRequest, opts ...grpc.CallOption) (*QueryFleetDepotsBySubstationResponse, error)
+	FleetDepotAll(ctx context.Context, in *QueryFleetDepotAllRequest, opts ...grpc.CallOption) (*QueryFleetDepotAllResponse, error)
+	FleetDepot(ctx context.Context, in *QueryFleetDepotRequest, opts ...grpc.CallOption) (*QueryFleetDepotResponse, error)
 	OwnerReactorDiversity(ctx context.Context, in *QueryOwnerReactorDiversityRequest, opts ...grpc.CallOption) (*QueryOwnerReactorDiversityResponse, error)
 	ReactorStakeShare(ctx context.Context, in *QueryReactorStakeShareRequest, opts ...grpc.CallOption) (*QueryReactorStakeShareResponse, error)
+	SweepPreview(ctx context.Context, in *QuerySweepPreviewRequest, opts ...grpc.CallOption) (*QuerySweepPreviewResponse, error)
+	ProviderRecovery(ctx context.Context, in *QueryProviderRecoveryRequest, opts ...grpc.CallOption) (*QueryProviderRecoveryResponse, error)
 	Vault(ctx context.Context, in *QueryVaultRequest, opts ...grpc.CallOption) (*QueryVaultResponse, error)
+	BuildWork(ctx context.Context, in *QueryBuildWorkRequest, opts ...grpc.CallOption) (*WorkView, error)
+	RaidWork(ctx context.Context, in *QueryRaidWorkRequest, opts ...grpc.CallOption) (*WorkView, error)
+	Production(ctx context.Context, in *QueryProductionRequest, opts ...grpc.CallOption) (*QueryProductionResponse, error)
+	ProductionByPlayer(ctx context.Context, in *QueryProductionByPlayerRequest, opts ...grpc.CallOption) (*QueryProductionByPlayerResponse, error)
+	ProductionWindow(ctx context.Context, in *QueryProductionWindowRequest, opts ...grpc.CallOption) (*QueryProductionWindowResponse, error)
 	GetBlockHeight(ctx context.Context, in *QueryBlockHeight, opts ...grpc.CallOption) (*QueryBlockHeightResponse, error)
 	// State of the global guild charter puzzle.
 	GuildCharter(ctx context.Context, in *QueryGuildCharter, opts ...grpc.CallOption) (*QueryGuildCharterResponse, error)
@@ -186,6 +210,56 @@ func NewQueryClient(cc grpc.ClientConnInterface) QueryClient {
 	return &queryClient{cc}
 }
 
+func (c *queryClient) FleetDepotQuote(ctx context.Context, in *QueryFleetDepotQuoteRequest, opts ...grpc.CallOption) (*QueryFleetDepotQuoteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryFleetDepotQuoteResponse)
+	err := c.cc.Invoke(ctx, Query_FleetDepotQuote_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) FleetDepotSellWork(ctx context.Context, in *QueryFleetDepotSellWorkRequest, opts ...grpc.CallOption) (*QueryFleetDepotSellWorkResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryFleetDepotSellWorkResponse)
+	err := c.cc.Invoke(ctx, Query_FleetDepotSellWork_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) FleetDepotsBySubstation(ctx context.Context, in *QueryFleetDepotsBySubstationRequest, opts ...grpc.CallOption) (*QueryFleetDepotsBySubstationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryFleetDepotsBySubstationResponse)
+	err := c.cc.Invoke(ctx, Query_FleetDepotsBySubstation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) FleetDepotAll(ctx context.Context, in *QueryFleetDepotAllRequest, opts ...grpc.CallOption) (*QueryFleetDepotAllResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryFleetDepotAllResponse)
+	err := c.cc.Invoke(ctx, Query_FleetDepotAll_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) FleetDepot(ctx context.Context, in *QueryFleetDepotRequest, opts ...grpc.CallOption) (*QueryFleetDepotResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryFleetDepotResponse)
+	err := c.cc.Invoke(ctx, Query_FleetDepot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *queryClient) OwnerReactorDiversity(ctx context.Context, in *QueryOwnerReactorDiversityRequest, opts ...grpc.CallOption) (*QueryOwnerReactorDiversityResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(QueryOwnerReactorDiversityResponse)
@@ -206,10 +280,80 @@ func (c *queryClient) ReactorStakeShare(ctx context.Context, in *QueryReactorSta
 	return out, nil
 }
 
+func (c *queryClient) SweepPreview(ctx context.Context, in *QuerySweepPreviewRequest, opts ...grpc.CallOption) (*QuerySweepPreviewResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QuerySweepPreviewResponse)
+	err := c.cc.Invoke(ctx, Query_SweepPreview_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) ProviderRecovery(ctx context.Context, in *QueryProviderRecoveryRequest, opts ...grpc.CallOption) (*QueryProviderRecoveryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryProviderRecoveryResponse)
+	err := c.cc.Invoke(ctx, Query_ProviderRecovery_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *queryClient) Vault(ctx context.Context, in *QueryVaultRequest, opts ...grpc.CallOption) (*QueryVaultResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(QueryVaultResponse)
 	err := c.cc.Invoke(ctx, Query_Vault_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) BuildWork(ctx context.Context, in *QueryBuildWorkRequest, opts ...grpc.CallOption) (*WorkView, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkView)
+	err := c.cc.Invoke(ctx, Query_BuildWork_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) RaidWork(ctx context.Context, in *QueryRaidWorkRequest, opts ...grpc.CallOption) (*WorkView, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkView)
+	err := c.cc.Invoke(ctx, Query_RaidWork_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) Production(ctx context.Context, in *QueryProductionRequest, opts ...grpc.CallOption) (*QueryProductionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryProductionResponse)
+	err := c.cc.Invoke(ctx, Query_Production_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) ProductionByPlayer(ctx context.Context, in *QueryProductionByPlayerRequest, opts ...grpc.CallOption) (*QueryProductionByPlayerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryProductionByPlayerResponse)
+	err := c.cc.Invoke(ctx, Query_ProductionByPlayer_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryClient) ProductionWindow(ctx context.Context, in *QueryProductionWindowRequest, opts ...grpc.CallOption) (*QueryProductionWindowResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryProductionWindowResponse)
+	err := c.cc.Invoke(ctx, Query_ProductionWindow_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -792,9 +936,21 @@ func (c *queryClient) ValidateSignature(ctx context.Context, in *QueryValidateSi
 //
 // Query defines the gRPC querier service.
 type QueryServer interface {
+	FleetDepotQuote(context.Context, *QueryFleetDepotQuoteRequest) (*QueryFleetDepotQuoteResponse, error)
+	FleetDepotSellWork(context.Context, *QueryFleetDepotSellWorkRequest) (*QueryFleetDepotSellWorkResponse, error)
+	FleetDepotsBySubstation(context.Context, *QueryFleetDepotsBySubstationRequest) (*QueryFleetDepotsBySubstationResponse, error)
+	FleetDepotAll(context.Context, *QueryFleetDepotAllRequest) (*QueryFleetDepotAllResponse, error)
+	FleetDepot(context.Context, *QueryFleetDepotRequest) (*QueryFleetDepotResponse, error)
 	OwnerReactorDiversity(context.Context, *QueryOwnerReactorDiversityRequest) (*QueryOwnerReactorDiversityResponse, error)
 	ReactorStakeShare(context.Context, *QueryReactorStakeShareRequest) (*QueryReactorStakeShareResponse, error)
+	SweepPreview(context.Context, *QuerySweepPreviewRequest) (*QuerySweepPreviewResponse, error)
+	ProviderRecovery(context.Context, *QueryProviderRecoveryRequest) (*QueryProviderRecoveryResponse, error)
 	Vault(context.Context, *QueryVaultRequest) (*QueryVaultResponse, error)
+	BuildWork(context.Context, *QueryBuildWorkRequest) (*WorkView, error)
+	RaidWork(context.Context, *QueryRaidWorkRequest) (*WorkView, error)
+	Production(context.Context, *QueryProductionRequest) (*QueryProductionResponse, error)
+	ProductionByPlayer(context.Context, *QueryProductionByPlayerRequest) (*QueryProductionByPlayerResponse, error)
+	ProductionWindow(context.Context, *QueryProductionWindowRequest) (*QueryProductionWindowResponse, error)
 	GetBlockHeight(context.Context, *QueryBlockHeight) (*QueryBlockHeightResponse, error)
 	// State of the global guild charter puzzle.
 	GuildCharter(context.Context, *QueryGuildCharter) (*QueryGuildCharterResponse, error)
@@ -891,14 +1047,50 @@ type QueryServer interface {
 // pointer dereference when methods are called.
 type UnimplementedQueryServer struct{}
 
+func (UnimplementedQueryServer) FleetDepotQuote(context.Context, *QueryFleetDepotQuoteRequest) (*QueryFleetDepotQuoteResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FleetDepotQuote not implemented")
+}
+func (UnimplementedQueryServer) FleetDepotSellWork(context.Context, *QueryFleetDepotSellWorkRequest) (*QueryFleetDepotSellWorkResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FleetDepotSellWork not implemented")
+}
+func (UnimplementedQueryServer) FleetDepotsBySubstation(context.Context, *QueryFleetDepotsBySubstationRequest) (*QueryFleetDepotsBySubstationResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FleetDepotsBySubstation not implemented")
+}
+func (UnimplementedQueryServer) FleetDepotAll(context.Context, *QueryFleetDepotAllRequest) (*QueryFleetDepotAllResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FleetDepotAll not implemented")
+}
+func (UnimplementedQueryServer) FleetDepot(context.Context, *QueryFleetDepotRequest) (*QueryFleetDepotResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method FleetDepot not implemented")
+}
 func (UnimplementedQueryServer) OwnerReactorDiversity(context.Context, *QueryOwnerReactorDiversityRequest) (*QueryOwnerReactorDiversityResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method OwnerReactorDiversity not implemented")
 }
 func (UnimplementedQueryServer) ReactorStakeShare(context.Context, *QueryReactorStakeShareRequest) (*QueryReactorStakeShareResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ReactorStakeShare not implemented")
 }
+func (UnimplementedQueryServer) SweepPreview(context.Context, *QuerySweepPreviewRequest) (*QuerySweepPreviewResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SweepPreview not implemented")
+}
+func (UnimplementedQueryServer) ProviderRecovery(context.Context, *QueryProviderRecoveryRequest) (*QueryProviderRecoveryResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ProviderRecovery not implemented")
+}
 func (UnimplementedQueryServer) Vault(context.Context, *QueryVaultRequest) (*QueryVaultResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Vault not implemented")
+}
+func (UnimplementedQueryServer) BuildWork(context.Context, *QueryBuildWorkRequest) (*WorkView, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method BuildWork not implemented")
+}
+func (UnimplementedQueryServer) RaidWork(context.Context, *QueryRaidWorkRequest) (*WorkView, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RaidWork not implemented")
+}
+func (UnimplementedQueryServer) Production(context.Context, *QueryProductionRequest) (*QueryProductionResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Production not implemented")
+}
+func (UnimplementedQueryServer) ProductionByPlayer(context.Context, *QueryProductionByPlayerRequest) (*QueryProductionByPlayerResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ProductionByPlayer not implemented")
+}
+func (UnimplementedQueryServer) ProductionWindow(context.Context, *QueryProductionWindowRequest) (*QueryProductionWindowResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ProductionWindow not implemented")
 }
 func (UnimplementedQueryServer) GetBlockHeight(context.Context, *QueryBlockHeight) (*QueryBlockHeightResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetBlockHeight not implemented")
@@ -1092,6 +1284,96 @@ func RegisterQueryServer(s grpc.ServiceRegistrar, srv QueryServer) {
 	s.RegisterService(&Query_ServiceDesc, srv)
 }
 
+func _Query_FleetDepotQuote_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryFleetDepotQuoteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).FleetDepotQuote(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_FleetDepotQuote_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).FleetDepotQuote(ctx, req.(*QueryFleetDepotQuoteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_FleetDepotSellWork_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryFleetDepotSellWorkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).FleetDepotSellWork(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_FleetDepotSellWork_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).FleetDepotSellWork(ctx, req.(*QueryFleetDepotSellWorkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_FleetDepotsBySubstation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryFleetDepotsBySubstationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).FleetDepotsBySubstation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_FleetDepotsBySubstation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).FleetDepotsBySubstation(ctx, req.(*QueryFleetDepotsBySubstationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_FleetDepotAll_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryFleetDepotAllRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).FleetDepotAll(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_FleetDepotAll_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).FleetDepotAll(ctx, req.(*QueryFleetDepotAllRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_FleetDepot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryFleetDepotRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).FleetDepot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_FleetDepot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).FleetDepot(ctx, req.(*QueryFleetDepotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Query_OwnerReactorDiversity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(QueryOwnerReactorDiversityRequest)
 	if err := dec(in); err != nil {
@@ -1128,6 +1410,42 @@ func _Query_ReactorStakeShare_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Query_SweepPreview_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QuerySweepPreviewRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).SweepPreview(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_SweepPreview_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).SweepPreview(ctx, req.(*QuerySweepPreviewRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_ProviderRecovery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryProviderRecoveryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).ProviderRecovery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_ProviderRecovery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).ProviderRecovery(ctx, req.(*QueryProviderRecoveryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Query_Vault_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(QueryVaultRequest)
 	if err := dec(in); err != nil {
@@ -1142,6 +1460,96 @@ func _Query_Vault_Handler(srv interface{}, ctx context.Context, dec func(interfa
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(QueryServer).Vault(ctx, req.(*QueryVaultRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_BuildWork_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryBuildWorkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).BuildWork(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_BuildWork_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).BuildWork(ctx, req.(*QueryBuildWorkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_RaidWork_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryRaidWorkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).RaidWork(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_RaidWork_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).RaidWork(ctx, req.(*QueryRaidWorkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_Production_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryProductionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).Production(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_Production_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).Production(ctx, req.(*QueryProductionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_ProductionByPlayer_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryProductionByPlayerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).ProductionByPlayer(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_ProductionByPlayer_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).ProductionByPlayer(ctx, req.(*QueryProductionByPlayerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Query_ProductionWindow_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryProductionWindowRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServer).ProductionWindow(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Query_ProductionWindow_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServer).ProductionWindow(ctx, req.(*QueryProductionWindowRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -2180,6 +2588,26 @@ var Query_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*QueryServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
+			MethodName: "FleetDepotQuote",
+			Handler:    _Query_FleetDepotQuote_Handler,
+		},
+		{
+			MethodName: "FleetDepotSellWork",
+			Handler:    _Query_FleetDepotSellWork_Handler,
+		},
+		{
+			MethodName: "FleetDepotsBySubstation",
+			Handler:    _Query_FleetDepotsBySubstation_Handler,
+		},
+		{
+			MethodName: "FleetDepotAll",
+			Handler:    _Query_FleetDepotAll_Handler,
+		},
+		{
+			MethodName: "FleetDepot",
+			Handler:    _Query_FleetDepot_Handler,
+		},
+		{
 			MethodName: "OwnerReactorDiversity",
 			Handler:    _Query_OwnerReactorDiversity_Handler,
 		},
@@ -2188,8 +2616,36 @@ var Query_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _Query_ReactorStakeShare_Handler,
 		},
 		{
+			MethodName: "SweepPreview",
+			Handler:    _Query_SweepPreview_Handler,
+		},
+		{
+			MethodName: "ProviderRecovery",
+			Handler:    _Query_ProviderRecovery_Handler,
+		},
+		{
 			MethodName: "Vault",
 			Handler:    _Query_Vault_Handler,
+		},
+		{
+			MethodName: "BuildWork",
+			Handler:    _Query_BuildWork_Handler,
+		},
+		{
+			MethodName: "RaidWork",
+			Handler:    _Query_RaidWork_Handler,
+		},
+		{
+			MethodName: "Production",
+			Handler:    _Query_Production_Handler,
+		},
+		{
+			MethodName: "ProductionByPlayer",
+			Handler:    _Query_ProductionByPlayer_Handler,
+		},
+		{
+			MethodName: "ProductionWindow",
+			Handler:    _Query_ProductionWindow_Handler,
 		},
 		{
 			MethodName: "GetBlockHeight",

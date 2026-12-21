@@ -30,7 +30,10 @@ func (k msgServer) AddressRegister(goCtx context.Context, msg *types.MsgAddressR
        return emptyResponse, err
     }
 
-	// Is the address associated with an account yet
+	if addr, err := sdk.AccAddressFromBech32(msg.Address); err == nil {
+        if _, found := k.GetVaultOwner(ctx, addr); found { return emptyResponse, types.NewAddressValidationError(msg.Address, "vault") }
+    }
+    // Is the address associated with an account yet
     playerFoundForAddress := cc.GetPlayerIndexFromAddress(msg.Address)
     if (playerFoundForAddress > 0) {
         return emptyResponse, types.NewAddressValidationError(msg.Address, "already_registered")
@@ -123,15 +126,12 @@ func (k msgServer) AddressRegister(goCtx context.Context, msg *types.MsgAddressR
         return emptyResponse, err
     }
 
-    // Get Balance
-    balances := k.bankKeeper.SpendableCoins(ctx, newAcc)
-
-    // Transfer
-    err = k.bankKeeper.SendCoins(ctx, newAcc, vaultAcc, balances)
+    // Transfer, bounded so that unsolicited IBC vouchers cannot price this out
+    // of the free gas cap. Anything past the bound stays at the address.
+    err = k.sweepAddress(ctx, newAcc, vaultAcc, "register", nil)
     if err != nil {
         return emptyResponse, err
     }
 
-	cc.CommitAll()
-	return &types.MsgAddressRegisterResponse{}, nil
+	return &types.MsgAddressRegisterResponse{}, cc.CommitAll()
 }

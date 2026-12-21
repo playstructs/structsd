@@ -8,9 +8,9 @@ In the distant future the species of the galaxy are embroiled in a race for Alph
 
 [Structs](https://playstructs.com) is a decentralized game in the Cosmos ecosystem, operated and governed by our community of players--ensuring Structs remains online as long as there are players to play it.
 
-## v0.23.0 development
+## v0.24.0 development
 
-Development takes place on `119b`. See the [v0.23.0 upgrade notes](docs/upgrades/v0.23.0.md) for the inherited dependency baseline, upgrade handler, and validation status. The upgrade height has not been selected.
+Development takes place on `120b`. See the [v0.24.0 upgrade notes](docs/upgrades/v0.24.0.md) for the v0.23.0 baseline, upgrade handler, and validation status. The upgrade height has not been selected.
 
 ## Get started
 **structsd** is a [Cosmos SDK docs](https://docs.cosmos.network) project being developed with the help of the [Ignite CLI](https://ignite.com/cli). To learn more, see the [Ignite CLI docs](https://docs.ignite.com).
@@ -25,7 +25,7 @@ ignite chain serve
 
 A `Makefile` is provided to wrap the most common build, test, lint, proto, dev, and release tasks. Run `make` (or `make help`) at the repo root to see every target with a short description.
 
-Requires Go `1.27.3+`. Install `buf`, `goreleaser`, and `ignite` separately for the targets that use them. Lint and format targets install `golangci-lint` and `gofumpt` on demand; their binaries must be on your `PATH`.
+Requires Go `1.27.5+`. Install `buf`, `goreleaser`, and `ignite` separately for the targets that use them. Lint and format targets install `golangci-lint` and `gofumpt` on demand; their binaries must be on your `PATH`.
 
 ### Build
 
@@ -50,7 +50,7 @@ Pass `LEDGER_ENABLED=false` to skip the Ledger build tag if you don't have `gcc`
 
 #### Unicode and consensus
 
-v0.22.0 requires Go `1.27.3` or newer for security fixes; release CI builds with Go `1.27.3`. Rebuild existing binaries to pick up the standard-library fixes. Operators using prebuilt binaries through Cosmovisor do not need Go installed on the node; the compiler requirement applies only to source builds. The character set the chain accepts for player, guild and planet names comes from Unicode 15.0.0 tables checked into `x/structs/types/unicode_tables.go`, not from the Unicode tables of the toolchain that compiled the binary, so changing the build toolchain does not change these name rules.
+v0.24.0 requires Go `1.27.5` or newer for security fixes; release CI builds with Go `1.27.5`. Rebuild existing binaries to pick up the standard-library fixes. Operators using prebuilt binaries through Cosmovisor do not need Go installed on the node; the compiler requirement applies only to source builds. The character set the chain accepts for player, guild and planet names comes from Unicode 15.0.0 tables checked into `x/structs/types/unicode_tables.go`, not from the Unicode tables of the toolchain that compiled the binary, so changing the build toolchain does not change these name rules.
 
 `golang.org/x/text` remains pinned to `v0.28.0` through a module replacement, even when networking dependencies request a newer version. Changing that replacement requires a separate consensus review and upgrade handler.
 

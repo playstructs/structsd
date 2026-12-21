@@ -1,0 +1,417 @@
+--- a/crates/relayer-cli/build.rs
++++ b/crates/relayer-cli/build.rs
+@@ -9,7 +9,7 @@
+     // https://github.com/informalsystems/hermes/issues/590
+     // Note: This can potentially break the normal cargo (or crates.io) workflow.
+     println!("cargo:rustc-env=CARGO_PKG_NAME=hermes");
+-    println!("cargo:rustc-env=CARGO_PKG_VERSION={}", version());
++    println!("cargo:rustc-env=CARGO_PKG_VERSION={}-structs.2", version());
+ }
+
+ // returns a valid semver string optionally suffixed with the current git branch and last commit
+--- a/crates/relayer/src/chain/cosmos/query.rs
++++ b/crates/relayer/src/chain/cosmos/query.rs
+@@ -16,6 +16,7 @@
+
+ pub mod account;
+ pub mod balance;
++mod committed_header;
+ pub mod connection;
+ pub mod consensus_state;
+ pub mod custom;
+--- a/crates/relayer/src/chain/cosmos/query/tx.rs
++++ b/crates/relayer/src/chain/cosmos/query/tx.rs
+@@ -69,7 +69,12 @@
+             );
+
+             let tx = response.txs.remove(0);
+-            let event = update_client_from_tx_search_response(chain_id, &request, tx)?;
++            let event = update_client_from_tx_search_response(
++                chain_id,
++                &request,
++                tx,
++                response.total_count == 1,
++            )?;
+
+             Ok(event.into_iter().collect())
+         }
+@@ -259,6 +264,7 @@
+     chain_id: &ChainId,
+     request: &QueryClientEventRequest,
+     response: TxResponse,
++    unique_tx: bool,
+ ) -> Result<Option<IbcEventWithHeight>, Error> {
+     let height = ICSHeight::new(chain_id.version(), u64::from(response.height))
+         .map_err(|_| Error::invalid_height_no_source())?;
+@@ -269,21 +275,36 @@
+         }
+     };
+
+-    Ok(response
+-        .tx_result
+-        .events
+-        .into_iter()
+-        .filter(|event| event.kind == request.event_id.as_str())
+-        .flat_map(|event| ibc_event_try_from_abci_event(&event).ok())
+-        .flat_map(|event| match event {
+-            IbcEvent::UpdateClient(update) => Some(update),
+-            _ => None,
+-        })
+-        .find(|update| {
+-            update.common.client_id == request.client_id
+-                && update.common.consensus_height == request.consensus_height
+-        })
+-        .map(|update| IbcEventWithHeight::new(IbcEvent::UpdateClient(update), height)))
++    let mut matching = response.tx_result.events.iter().filter_map(|event| {
++        if event.kind != request.event_id.as_str() {
++            return None;
++        }
++        let IbcEvent::UpdateClient(update) = ibc_event_try_from_abci_event(event).ok()? else {
++            return None;
++        };
++        (update.common.client_id == request.client_id
++            && update.common.consensus_height == request.consensus_height)
++            .then_some((event, update))
++    });
++    let Some((event, mut update)) = matching.next() else {
++        return Ok(None);
++    };
++    if update.header.is_none() {
++        match super::committed_header::recover(
++            &response.tx,
++            response.hash,
++            response.tx_result.code.is_ok(),
++            unique_tx && matching.next().is_none(),
++            event,
++            &update,
++        ) {
++            Ok(header) => update.header = Some(header),
++            // Height-only packet queries must still work. The detector refuses
++            // an unresolved header and retries it in the client worker.
++            Err(reason) => warn!(%chain_id, %height, %reason, "cannot recover committed IBC header"),
++        }
++    }
++    Ok(Some(IbcEventWithHeight::new(IbcEvent::UpdateClient(update), height)))
+ }
+
+ // Extract the packet events from the query_txs RPC response. For any given
+--- a/crates/relayer/src/foreign_client.rs
++++ b/crates/relayer/src/foreign_client.rs
+@@ -1447,6 +1447,9 @@
+                         MAX_RETRIES
+                     );
+
++                    if i + 1 == MAX_RETRIES {
++                        return Err(e);
++                    }
+                     continue;
+                 }
+                 Ok(result) => {
+@@ -1626,9 +1629,11 @@
+
+         let start_time = Instant::now();
+
+-        for target_height in consensus_state_heights {
++        let phase = if update.is_some() { "live" } else { "history" };
++        let mut heights = consensus_state_heights.into_iter().peekable();
++        while let Some(target_height) = heights.next() {
+             // Start with specified update event or the one for latest consensus height
+-            let update_event = if let Some(event) = update {
++            let mut update_event = if let Some(event) = update {
+                 // we are here only on the first iteration when called with `Some` update event
+                 event.clone()
+             } else if let Some(event) = self.fetch_update_client_event(target_height)? {
+@@ -1636,34 +1641,43 @@
+                 // subsequent iterations
+                 event
+             } else {
+-                // we are here if the consensus state was installed on-chain when client was
+-                // created, therefore there will be no update client event
++                // Creation and recovery anchors have no update transaction. A gap
++                // above another active state cannot be assumed to be an anchor.
++                if let Some(older) = heights.peek() {
++                    if matches!(
++                        self.check_consensus_state_trusting_period(&client_state, older)?,
++                        ConsensusStateTrusted::Trusted { .. }
++                    ) {
++                        return Err(ForeignClientError::misbehaviour_desc(format!(
++                            "missing transaction history at {target_height}"
++                        )));
++                    }
++                }
++                info!(host = %self.dst_chain.id(), peer = %self.src_chain.id(), client_id = %self.id(),
++                      trusted_height = %target_height, "ibc_history_boundary");
+                 break;
+             };
+
+-            // Skip over heights higher than the update event one.
+-            // This can happen if a client update happened with a lower height than latest.
+-            if target_height > update_event.consensus_height() {
+-                continue;
+-            }
+-
+-            // Ensure consensus height of the event is same as target height. This should be the
+-            // case as we either
+-            // - got the `update_event` from the `target_height` above, or
+-            // - an `update_event` was specified and we should eventually find a consensus state
+-            //   at that height
+-            // We break here in case we got a bogus event.
+-            if target_height < update_event.consensus_height() {
+-                break;
+-            }
+-
+-            // No header in events, cannot run misbehavior.
+-            // May happen on chains running older SDKs (e.g., Akash)
+-            if update_event.header.is_none() {
+-                return Err(ForeignClientError::misbehaviour_exit(format!(
+-                    "could not extract header from update client event {:?} emitted by chain {}",
+-                    update_event,
+-                    self.dst_chain.id()
++            // For IBC-Go v10, a live event omits the header. Resolve it
++            // through the same committed transaction lookup as startup.
++            if update_event.header.is_none() && update.is_some() {
++                update_event = self.fetch_update_client_event(target_height)?.ok_or_else(|| {
++                    ForeignClientError::misbehaviour_desc(format!("update transaction unavailable at {target_height}"))
++                })?;
++            }
++            let Some(AnyHeader::Tendermint(header)) = update_event.header.as_ref() else {
++                return Err(ForeignClientError::misbehaviour_desc(format!(
++                    "missing or ambiguous committed header at {target_height}"
++                )));
++            };
++            if update_event.client_id() != self.id()
++                || update_event.consensus_height() != target_height
++                || client_state.chain_id() != self.src_chain.id()
++                || header.height() != target_height
++                || header.signed_header.header.chain_id.as_str() != self.src_chain.id().as_str()
++            {
++                return Err(ForeignClientError::misbehaviour_desc(format!(
++                    "wrong client, source or height for {target_height}"
+                 )));
+             }
+
+@@ -1676,7 +1690,13 @@
+
+             let misbehavior = match result {
+                 // Misbehavior check passed.
+-                Ok(evidence_opt) => evidence_opt,
++                Ok(evidence_opt) => {
++                    if evidence_opt.is_none() {
++                        info!(host = %self.dst_chain.id(), peer = %self.src_chain.id(), client_id = %self.id(),
++                              trusted_height = %target_height, phase, "ibc_header_verified");
++                    }
++                    evidence_opt
++                },
+
+                 // Predictable error occurred which we'll wrap.
+                 // This error means we cannot check for misbehavior with the provided `target_height`
+@@ -1710,10 +1730,8 @@
+
+             // Exit the loop if more than MAX_MISBEHAVIOUR_CHECK_DURATION was spent here.
+             if start_time.elapsed() > MAX_MISBEHAVIOUR_CHECK_DURATION {
+-                trace!(
+-                    "finished misbehaviour verification after {:?}",
+-                    start_time.elapsed()
+-                );
++                warn!(host = %self.dst_chain.id(), peer = %self.src_chain.id(), client_id = %self.id(),
++                      trusted_height = %target_height, "ibc_history_time_limit");
+
+                 return Ok(None);
+             }
+@@ -1872,9 +1890,7 @@
+             }
+         };
+
+-        // Filter the errors if the detection was run for all consensus states.
+-        // Even if some states may have failed to verify, e.g. if they were expired, just
+-        // warn the user and continue.
++        // Keep unverifiable updates distinct from successful checks.
+         match result {
+             Ok(events) => {
+                 if !events.is_empty() {
+@@ -1901,19 +1917,10 @@
+                     MisbehaviourResults::CannotExecute
+                 }
+
+-                // FIXME: This is fishy
+-                e if update_event.is_some() => {
+-                    error!("encountered unexpected error while checking misbehaviour: {e}");
+-                    debug!("update event: {}", update_event.unwrap());
+-
+-                    MisbehaviourResults::CannotExecute
+-                }
+-
+-                // FIXME: This is fishy
+                 _ => {
+-                    warn!("misbehaviour checking result: {e}");
+-
+-                    MisbehaviourResults::ValidClient
++                    error!(host = %self.dst_chain.id(), peer = %self.src_chain.id(), client_id = %self.id(),
++                           reason = %e, "ibc_verification_error");
++                    MisbehaviourResults::VerificationError
+                 }
+             },
+         }
+--- a/crates/relayer/src/light_client/tendermint/detector.rs
++++ b/crates/relayer/src/light_client/tendermint/detector.rs
+@@ -41,11 +41,18 @@
+         options.trusting_period,
+     ));
+
++    finish_check(client_state.chain_id.as_str(), divergence)
++}
++
++fn finish_check(
++    chain_id: &str,
++    divergence: Result<Option<Divergence>, tendermint_light_client_detector::Error>,
++) -> Result<Option<Divergence>, Error> {
+     match divergence {
+         Ok(None) => {
+             info!(
+                 "No evidence of misbehavior detected for chain {}",
+-                client_state.chain_id
++                chain_id
+             );
+
+             Ok(None)
+@@ -53,7 +60,7 @@
+         Ok(Some(divergence)) => {
+             info!(
+                 "Evidence of misbehavior detected for chain {}",
+-                client_state.chain_id
++                chain_id
+             );
+
+             Ok(Some(divergence))
+@@ -61,12 +68,20 @@
+         Err(e) => {
+             error!(
+                 "Error while detecting misbehavior for chain {}: {}",
+-                client_state.chain_id, e
++                chain_id, e
+             );
+
+-            Ok(None)
++            Err(Error::misbehaviour(format!("witness check failed for {chain_id}: {e}")))
+         }
+     }
++}
++
++#[cfg(test)]
++#[test]
++fn unavailable_witness_is_not_a_verified_header() {
++    let unavailable = tendermint_light_client_detector::Error::bad_witness();
++    assert!(finish_check("peer-2", Err(unavailable)).is_err());
++    assert!(matches!(finish_check("peer-2", Ok(None)), Ok(None)));
+ }
+
+ fn make_provider(
+--- a/crates/relayer/src/worker/client.rs
++++ b/crates/relayer/src/worker/client.rs
+@@ -1,9 +1,11 @@
+ use core::convert::Infallible;
+ use core::time::Duration;
++use std::collections::VecDeque;
++use std::time::Instant;
+ use crossbeam_channel::Receiver;
+ use retry::delay::Fibonacci;
+ use retry::retry_with_index;
+-use tracing::{debug, debug_span, error_span, trace, warn};
++use tracing::{debug, debug_span, error_span, info, trace, warn};
+
+ use ibc_relayer_types::core::ics02_client::events::UpdateClient;
+ use ibc_relayer_types::events::IbcEvent;
+@@ -74,7 +76,12 @@
+         return None;
+     }
+
+-    let mut initial_check_done = false;
++    info!(host = %client.dst_chain.id(), peer = %client.src_chain.id(), client_id = %client.id(),
++          "ibc_detector_starting");
++    let mut scan_due = Some(Instant::now());
++    let mut overflow = false;
++    let mut heartbeat = Instant::now();
++    let mut pending = VecDeque::<(Instant, UpdateClient)>::new();
+
+     let handle = spawn_background_task(
+         error_span!(
+@@ -85,12 +92,28 @@
+         ),
+         Some(Duration::from_millis(600)),
+         move || -> Result<Next, TaskError<Infallible>> {
+-            if !initial_check_done {
+-                initial_check_done = true;
+-
+-                debug!("doing initial misbehavior check");
+-                let result = client.detect_misbehaviour_and_submit_evidence(None);
+-                debug!("misbehavior detection result: {:?}", result);
++            if scan_due.is_some_and(|due| Instant::now() >= due) {
++                match client.detect_misbehaviour_and_submit_evidence(None) {
++                    MisbehaviourResults::ValidClient => scan_due = None,
++                    MisbehaviourResults::VerificationError => {
++                        scan_due = Some(Instant::now() + Duration::from_secs(15));
++                    }
++                    _ => return Ok(Next::Abort),
++                }
++            }
++            // Retry the exact failed live update independently of the startup
++            // scan. A missing transaction must never become a creation anchor.
++            if pending.front().is_some_and(|(due, _)| Instant::now() >= *due) {
++                if let Some((_, update)) = pending.pop_front() {
++                    if let Next::Abort = on_client_update(&client, update, &mut pending, &mut overflow) {
++                        return Ok(Next::Abort);
++                    }
++                }
++            }
++            if Instant::now() >= heartbeat {
++                info!(host = %client.dst_chain.id(), peer = %client.src_chain.id(), client_id = %client.id(),
++                      retrying = overflow || scan_due.is_some() || !pending.is_empty(), "ibc_detector_heartbeat");
++                heartbeat = Instant::now() + Duration::from_secs(10);
+             }
+
+             if let Ok(WorkerCmd::IbcEvents { batch }) = receiver.try_recv() {
+@@ -98,7 +121,7 @@
+
+                 for event_with_height in batch.events {
+                     if let IbcEvent::UpdateClient(update) = event_with_height.event {
+-                        match on_client_update(&client, update) {
++                        match on_client_update(&client, update, &mut pending, &mut overflow) {
+                             Next::Continue => continue,
+                             Next::Abort => return Ok(Next::Abort),
+                         }
+@@ -116,6 +139,8 @@
+ fn on_client_update<ChainA: ChainHandle, ChainB: ChainHandle>(
+     client: &ForeignClient<ChainB, ChainA>,
+     update: UpdateClient,
++    pending: &mut VecDeque<(Instant, UpdateClient)>,
++    overflow: &mut bool,
+ ) -> Next {
+     let _span = debug_span!(
+         "on_client_update",
+@@ -126,7 +151,7 @@
+
+     debug!("checking misbehavior for updated client");
+
+-    let result = client.detect_misbehaviour_and_submit_evidence(Some(update));
++    let result = client.detect_misbehaviour_and_submit_evidence(Some(update.clone()));
+
+     trace!("misbehavior detection result: {:?}", result);
+
+@@ -137,8 +162,15 @@
+             Next::Continue
+         }
+         MisbehaviourResults::VerificationError => {
+-            // can retry in next call
+-            debug!("client verification error, will retry in next call");
++            // Bound memory during an RPC outage. A full backlog requires an
++            // operator restart with history available, never a healthy signal.
++            if pending.len() >= 32 {
++                warn!(host = %client.dst_chain.id(), peer = %client.src_chain.id(),
++                      client_id = %client.id(), "ibc_detector_backlog_full");
++                *overflow = true;
++                return Next::Continue;
++            }
++            pending.push_back((Instant::now() + Duration::from_secs(15), update));
+
+             Next::Continue
+         }

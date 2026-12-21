@@ -47,6 +47,19 @@ func (d ThrottleDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool,
 				return ctx, observeReject(ctx, "ThrottleDecorator",
 					errorsmod.Wrapf(ErrMissingCreator, "type assertion failed for %s (proof extractor returned empty)", typeURL))
 			}
+			// The proof slot is keyed by this string, so "5-01" and "5-1" would
+			// be two slots for one struct. Refuse anything but the canonical id.
+			valid := true // Guild charter proofs use a signer key.
+			switch msg.(type) {
+			case *types.MsgFleetDepotSell, *types.MsgStructBuildComplete, *types.MsgStructOreMinerComplete, *types.MsgStructOreRefineryComplete:
+				valid = types.IsCanonicalObjectID(objectId, types.ObjectType_struct)
+			case *types.MsgPlanetRaidComplete:
+				valid = types.IsCanonicalObjectID(objectId, types.ObjectType_fleet)
+			}
+			if !valid {
+				return ctx, observeReject(ctx, "ThrottleDecorator",
+					errorsmod.Wrapf(ErrMalformedProofTarget, "%s", typeURL))
+			}
 			throttleKey := "proof/" + objectId
 			if _, dup := seen[throttleKey]; dup {
 				return ctx, observeReject(ctx, "ThrottleDecorator",
@@ -57,6 +70,9 @@ func (d ThrottleDecorator) AnteHandle(ctx sdk.Context, tx sdk.Tx, simulate bool,
 				return ctx, observeReject(ctx, "ThrottleDecorator",
 					errorsmod.Wrapf(ErrProofAlreadyAttemptedThisBlock, "%s: %s", typeURL, objectId))
 			}
+			// An unauthorized target skips the reservation rather than rejecting:
+			// an earlier message in this transaction may grant what the handler
+			// needs, and the handler refuses the sale otherwise.
 			if hasStore && d.mayReserve(ctx, msg, typeURL) {
 				d.keeper.SetThrottleKey(ctx, throttleKey)
 			}

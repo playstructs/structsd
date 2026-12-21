@@ -36,6 +36,5 @@ func (k msgServer) AgreementClose(goCtx context.Context, msg *types.MsgAgreement
         return emptyResponse, errorParam
     }
 
-	cc.CommitAll()
-	return &types.MsgAgreementResponse{}, nil
+	return &types.MsgAgreementResponse{}, cc.CommitAll()
 }

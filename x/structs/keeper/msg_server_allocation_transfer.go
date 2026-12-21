@@ -60,7 +60,9 @@ func (k msgServer) AllocationTransfer(goCtx context.Context, msg *types.MsgAlloc
 
     allocation.SetController(msg.Controller)
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgAllocationTransferResponse{
 		AllocationId: msg.AllocationId,
 	}, nil

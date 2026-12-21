@@ -47,7 +47,8 @@ func TestGenesisVaultsRoundTripAndPreserveAuthAccountNumbers(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, k.AccountKeeper().GetAccount(ctx, inactive), "unprovisioned owners stay unprovisioned")
 	exported := structs.ExportGenesis(ctx, k)
-	require.Equal(t, []string{"0-1", "1-1"}, exported.VaultOwnerList)
+	require.Equal(t, []string{"0-1", "1-1", "12-1"}, exported.VaultOwnerList)
+	require.Equal(t, []types.FleetDepot{types.NewFleetDepot("0-1")}, exported.FleetDepotList)
 	k2, ctx2 := keepertest.StructsKeeper(t)
 	structs.InitGenesis(ctx2, k2, *exported)
 	again := structs.ExportGenesis(ctx2, k2)
@@ -81,5 +82,45 @@ func TestGenesisVaultProvisioningOrderDoesNotDependOnInputOrder(t *testing.T) {
 		guild, _ := types.VaultAddress("0-1")
 		player, _ := types.VaultAddress("1-1")
 		require.Less(t, k.AccountKeeper().GetAccount(ctx, guild).GetAccountNumber(), k.AccountKeeper().GetAccount(ctx, player).GetAccountNumber())
+	}
+}
+
+func TestFleetDepotExportResumesClosingStation(t *testing.T) {
+	state := vaultGenesisFixture()
+	state.SubstationList = []types.Substation{{Id: "4-1", Owner: "0-1", DeletionPending: true}}
+	state.PlayerList[0].SubstationId = "4-1"
+	d := types.NewFleetDepot("0-1")
+	d.Listings[7].Stock = 2
+	d.Listings[7].Maximum = 1
+	d.Listings[7].Ask = 100
+	d.SubstationId = "4-1"
+	state.FleetDepotList = []types.FleetDepot{d}
+	state.VaultOwnerList = append(state.VaultOwnerList, d.Id)
+	state.PermissionList = []*types.PermissionRecord{{PermissionId: "12-1@1-2", Value: 16}}
+	state.GuildRankPermissionList = []*types.GuildRankPermissionRecord{{ObjectId: "12-1", GuildId: "0-1", Permissions: 16, Rank: 5}}
+	for pass := 0; pass < 2; pass++ {
+		k, ctx := keepertest.StructsKeeper(t)
+		structs.InitGenesis(ctx, k, *state)
+		require.NoError(t, k.AuditFleetDepots(ctx))
+		require.Equal(t, uint64(2), k.NewCurrentContext(ctx).GetSubstation("4-1").GetConnectionCount())
+		view, err := k.FleetDepot(ctx, &types.QueryFleetDepotRequest{DepotId: d.Id})
+		require.NoError(t, err)
+		require.Equal(t, uint64(600000), view.View.Shortage)
+		require.Zero(t, view.View.Supply)
+		require.True(t, view.View.Closing)
+		state = structs.ExportGenesis(ctx, k)
+		require.Equal(t, []types.FleetDepot{d}, state.FleetDepotList)
+		require.NoError(t, state.ValidateDepots())
+		require.Len(t, state.GuildRankPermissionList, 1)
+		require.Equal(t, uint64(5), state.GuildRankPermissionList[0].Rank)
+		require.Equal(t, types.PermTokenTransfer, k.GetPermissionsByBytes(ctx, []byte("12-1@1-2")))
+		cc := k.NewCurrentContext(ctx)
+		cc.GridCascade()
+		cc.CommitAll()
+		view, err = k.FleetDepot(ctx, &types.QueryFleetDepotRequest{DepotId: d.Id})
+		require.NoError(t, err)
+		require.Empty(t, view.View.Depot.SubstationId)
+		require.Equal(t, uint64(600000), view.View.Draw)
+		require.NoError(t, k.AuditFleetDepots(ctx))
 	}
 }

@@ -1,6 +1,7 @@
 syntax = "proto3";
 
 package structs.structs;
+import "structs/structs/work.proto";
 
 option go_package = "structs/x/structs/types";
 import "structs/structs/keys.proto";
@@ -21,6 +22,7 @@ message Struct {
   string      locationId      = 7;
   ambit       operatingAmbit  = 8 [(amino.dont_omitempty) = true];
   uint64      slot            = 9;
+  WorkOpening buildOpening = 10;
 }
 
 message StructType {
@@ -177,6 +179,8 @@ message StructAttributes {
   bool isHidden                       = 11;
   bool isDestroyed                    = 12;
   bool isLocked                       = 13;
+  bool isShippedIn                    = 14;
+  bool isShippedOut                   = 15;
 
 }
 

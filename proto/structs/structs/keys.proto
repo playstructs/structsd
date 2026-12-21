@@ -22,6 +22,7 @@ enum objectType {
     fleet          = 9;
     provider       = 10;
     agreement      = 11;
+    fleetDepot     = 12;
 }
 
 enum gridAttributeType {

@@ -35,6 +35,5 @@ func (k msgServer) ProviderUpdateCapacityMinimum(goCtx context.Context, msg *typ
         return emptyResponse, paramErr
     }
 
-	cc.CommitAll()
-	return &types.MsgProviderResponse{}, nil
+	return &types.MsgProviderResponse{}, cc.CommitAll()
 }

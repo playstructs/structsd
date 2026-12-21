@@ -14,7 +14,11 @@ type ProviderCache struct {
 	CC         *CurrentContext
 
 	Changed bool
+	// LedgerChanged covers the collateral ledger fields alone, which every
+	// checkpoint moves. Committed with a compact EventProviderLedger.
+	LedgerChanged bool
 	Deleted bool
+    Recovery *types.ProviderRecovery
 	Ready bool
 
 	ProviderLoaded  bool
@@ -25,19 +29,26 @@ type ProviderCache struct {
 }
 
 func (cache *ProviderCache) Commit() {
+	if !cache.Changed && cache.LedgerChanged && !cache.Deleted {
+        cache.CC.k.SetProviderLedger(cache.CC.ctx, cache.Provider)
+	}
 	if cache.Changed {
         cache.CC.k.logger.Info("Updating Provider From Cache", "providerId", cache.ProviderId)
         if cache.Deleted {
             cache.CC.k.RemoveProvider(cache.CC.ctx, cache.ProviderId)
+            if cache.Recovery != nil {
+                cache.CC.k.SetProviderRecovery(cache.CC.ctx, *cache.Recovery)
+            }
         } else {
             cache.CC.k.SetProvider(cache.CC.ctx, cache.Provider)
         }
 	}
     cache.Changed = false
+    cache.LedgerChanged = false
 }
 
 func (cache *ProviderCache) IsChanged() bool {
-	return cache.Changed
+	return cache.Changed || cache.LedgerChanged
 }
 
 func (cache *ProviderCache) ID() string {
@@ -128,19 +139,69 @@ func GetProviderEarningsPoolLocation(providerId string) sdk.AccAddress { return 
 func (cache *ProviderCache) GetCollateralPoolLocation() sdk.AccAddress { return GetProviderCollateralPoolLocation(cache.GetProviderId()) }
 func (cache *ProviderCache) GetEarningsPoolLocation() sdk.AccAddress { return GetProviderEarningsPoolLocation(cache.GetProviderId()) }
 
+func (cache *ProviderCache) setReserve(value math.LegacyDec) {
+    encoded := types.ReserveString(value)
+    if cache.Provider.CollateralReserve != encoded {
+        cache.Provider.CollateralReserve = encoded
+        cache.LedgerChanged = true
+    }
+}
+
+// Protect new principal before any checkpoint can use the deposit.
+func (cache *ProviderCache) reserveDeposit(amount math.Int) error {
+    reserve, pending, err := cache.GetProvider().Accounting()
+    if err != nil { return err }
+    next, err := types.AddReserve(reserve, math.LegacyNewDecFromInt(amount))
+    if err != nil { return err }
+    if _, err := next.Ceil().TruncateInt().SafeAdd(pending); err != nil { return err }
+    cache.setReserve(next)
+    return nil
+}
+
+// The difference of ceilings telescopes across all checkpoints and holdback
+// releases. The last fraction clears on final settlement, without treating
+// donations as revenue. Keep the path constant-time even in the EndBlocker.
+func (cache *ProviderCache) releaseRevenue(value math.LegacyDec, agreementID string) {
+    // A legacy reserve is the whole pool. Only exact consumer payments may
+    // reduce it until the last agreement has been removed.
+    p := cache.GetProvider()
+    if p.ReserveSetAside { return }
+    reserve, _, err := p.Accounting()
+    if err != nil || value.IsNegative() || reserve.LT(value) {
+        cache.CC.k.logger.Error("Invalid provider reserve", "providerId", cache.ID(), "agreementId", agreementID)
+        return
+    }
+    next := reserve.Sub(value)
+    cache.setReserve(next)
+    released := reserve.Ceil().TruncateInt().Sub(next.Ceil().TruncateInt())
+    cache.SweepRevenue(cache.GetEarningsPoolLocation(), released, agreementID)
+}
+
 // SweepRevenue moves provider revenue out of the collateral pool, clamped to
-// what the pool actually holds.
+// what remains above the full reserve. Retry unpaid amounts even in the same block.
 //
 // Consumer collateral has first claim on the shared pool; provider revenue is
 // subordinate. A shortfall is reported rather than returned because block-hook
 // settlement must continue.
 func (cache *ProviderCache) SweepRevenue(destination sdk.AccAddress, amount math.Int, agreementId string) {
+    p := cache.GetProvider()
+    if p.ReserveSetAside { return }
+    reserve, pending, err := p.Accounting()
+    if err != nil {
+        cache.CC.k.logger.Error("Invalid provider ledger", "providerId", cache.ID(), "error", err)
+        return
+    }
+    amount = amount.Add(pending)
     if !amount.IsPositive() {
         return
     }
 
-    denom := cache.GetRate().Denom
+    denom := p.Rate.Denom
     available := cache.CC.k.bankKeeper.SpendableCoin(cache.CC.ctx, cache.GetCollateralPoolLocation(), denom).Amount
+    available = available.Sub(reserve.Ceil().TruncateInt())
+    if available.IsNegative() {
+        available = math.ZeroInt()
+    }
     paid := amount
     if available.LT(amount) {
         paid = available
@@ -161,6 +222,13 @@ func (cache *ProviderCache) SweepRevenue(destination sdk.AccAddress, amount math
     }
 
     shortfall := amount.Sub(paid)
+    if !shortfall.Equal(pending) {
+        cache.Provider.PendingEarnings = ""
+        if shortfall.IsPositive() {
+            cache.Provider.PendingEarnings = shortfall.String()
+        }
+        cache.LedgerChanged = true
+    }
     if shortfall.IsZero() {
         return
     }
@@ -191,7 +259,7 @@ func (cache *ProviderCache) AgreementVerify(capacity uint64, duration uint64) (e
     // Rows created before rate validation must be refused before collateral
     // arithmetic constructs an invalid SDK coin. Keep deletion available so
     // the owner can retire the offering and recover any prefunded pools.
-    if err := types.ValidateProviderRate(cache.GetRate()); err != nil {
+    if err := cache.GetProvider().ValidateTerms(); err != nil {
         return err
     }
     if err := cache.AgreementCapacityVerify(capacity); err != nil {
@@ -212,20 +280,35 @@ func (cache *ProviderCache) AgreementVerify(capacity uint64, duration uint64) (e
 
 }
 
+// Both published ranges gate new obligations. Keep an unresolved ledger
+// closed to deposits and resizes while existing consumers settle.
+func (cache *ProviderCache) checkAgreementChange() error {
+    p := cache.GetProvider()
+    if p.Closing {
+        return types.NewProviderAccessError(cache.ID(), "provider_closing")
+    }
+    if p.ReserveSetAside {
+        return types.NewProviderAccessError(cache.ID(), "reserve_set_aside")
+    }
+    return nil
+}
+
 // AgreementCapacityVerify holds the published capacity range. Opening an
 // agreement and later changing its capacity share this so a modification cannot
 // land outside the terms the provider advertised.
 func (cache *ProviderCache) AgreementCapacityVerify(capacity uint64) error {
+    if err := cache.checkAgreementChange(); err != nil { return err }
     if cache.GetCapacityMinimum() > capacity {
         return types.NewParameterValidationError("capacity", capacity, "below_minimum").WithRange(cache.GetCapacityMinimum(), cache.GetCapacityMaximum())
     }
     if capacity > cache.GetCapacityMaximum() {
         return types.NewParameterValidationError("capacity", capacity, "above_maximum").WithRange(cache.GetCapacityMinimum(), cache.GetCapacityMaximum())
     }
-    return nil
+    return cache.GetProvider().ValidateIncrement(capacity)
 }
 
 func (cache *ProviderCache) AgreementDurationVerify(duration uint64) error {
+    if err := cache.checkAgreementChange(); err != nil { return err }
     if cache.GetDurationMinimum() > duration {
         return types.NewParameterValidationError("duration", duration, "below_minimum").WithRange(cache.GetDurationMinimum(), cache.GetDurationMaximum())
     }
@@ -313,16 +396,19 @@ func (cache *ProviderCache) WithdrawBalanceAndCommit(destinationAddress string) 
     }
 
     // Now handle the value available in the Earnings pool
-    // Get Balance
-    earningsBalances := cache.CC.k.bankKeeper.SpendableCoins(cache.CC.ctx, cache.GetEarningsPoolLocation())
+    // Get Balance, bounded so that dust cannot make a withdrawal unaffordable.
+    plan, err := cache.CC.k.planSweep(cache.CC.ctx, cache.GetEarningsPoolLocation(), cache.GetRate().Denom, nil)
+    if err != nil {
+        return err
+    }
     // SendCoins does not enforce governance's per-denom send-enabled policy.
     // Check the complete payout, including non-rate assets donated to the pool.
     // An empty withdrawal remains a valid settlement-only operation.
-    if err := cache.CC.k.bankKeeper.IsSendEnabledCoins(cache.CC.ctx, earningsBalances...); err != nil {
+    if err := cache.CC.k.bankKeeper.IsSendEnabledCoins(cache.CC.ctx, plan.coins...); err != nil {
         return err
     }
     // Transfer
-    errSend := cache.CC.k.bankKeeper.SendCoins(cache.CC.ctx, cache.GetEarningsPoolLocation(), destinationAcc, earningsBalances)
+    errSend := cache.CC.k.paySweep(cache.CC.ctx, plan, cache.GetEarningsPoolLocation(), destinationAcc, "withdraw", cache.ID())
     if errSend != nil {
         return errSend
     }
@@ -335,23 +421,60 @@ func (cache *ProviderCache) WithdrawBalanceAndCommit(destinationAddress string) 
 
 
 
-func (cache *ProviderCache) Delete() (error) {
+const ProviderDeleteBatchMax = 32
 
-    // Get List of Agreements
-    // Each close checkpoints this provider before touching its own load, so the
-    // list is settled one agreement at a time rather than in bulk.
-    agreements := cache.CC.k.GetAllAgreementIdByProviderIndex(cache.CC.ctx, cache.GetProviderId())
+func (cache *ProviderCache) Delete() error {
+    return cache.DeleteBatch(0)
+}
+
+func (cache *ProviderCache) DeleteBatch(limit uint32) error {
+    if limit > ProviderDeleteBatchMax {
+        return types.NewParameterValidationError("batchSize", uint64(limit), "above_maximum").WithRange(1, ProviderDeleteBatchMax)
+    }
+    if limit == 0 {
+        limit = ProviderDeleteBatchMax
+    }
+    agreements, more := cache.CC.k.agreementBatch(cache.CC.ctx, cache.ID(), int(limit))
     for _, agreementId := range agreements {
-        agreement := cache.CC.GetAgreement(agreementId)
+        agreement, err := cache.CC.GetExistingAgreement(agreementId)
+        if err != nil { return err }
+        if agreement.GetProviderId() != cache.ID() {
+            return types.NewAgreementSettlementError(agreementId, "provider_index_mismatch")
+        }
         if err := agreement.PrematureCloseByProvider(); err != nil {
             return err
         }
     }
 
-    if err := cache.drainPoolsToOwner(); err != nil {
+    if more {
+        cache.Provider.Closing = true
+        cache.Changed = true
+        return nil
+    }
+    // The batch exhausted the provider index. A provider already idle at
+    // migration has no teardown to release its set-aside balance. Pay it
+    // directly with the other pool holdings, even if the old rate is unusable.
+    p := cache.GetProvider()
+    if cache.GetAgreementLoad() != 0 || (p.CollateralReserve != "" && !p.ReserveSetAside) {
+        return types.NewProviderAccessError(cache.ID(), "unsettled_collateral")
+    }
+    if p.ReserveSetAside {
+        if _, _, err := p.Accounting(); err != nil { return err }
+    }
+
+    recovery := types.ProviderRecovery{ProviderId: cache.ID(), OwnerId: p.Owner, RateDenom: p.Rate.Denom}
+    if sdk.ValidateDenom(recovery.RateDenom) != nil {
+        recovery.RateDenom = ""
+    }
+    incomplete, err := cache.CC.drainProviderPools(recovery, "delete")
+    if err != nil {
         return err
     }
-    cache.CC.k.RemoveProviderPoolAddresses(cache.CC.ctx, cache.GetProviderId())
+    if incomplete {
+        cache.Recovery = &recovery
+    } else {
+        cache.CC.k.RemoveProviderPoolAddresses(cache.CC.ctx, cache.ID())
+    }
 
     cache.CC.ClearGridAttribute(cache.CheckpointBlockAttributeId)
     cache.CC.ClearGridAttribute(cache.AgreementLoadAttributeId)
@@ -362,56 +485,6 @@ func (cache *ProviderCache) Delete() (error) {
     cache.Changed = true
     return nil
 }
-
-// drainPoolsToOwner empties the provider's collateral and earnings pools into
-// the owner's vault, for either a player or a guild.
-//
-// It runs only from Delete, after the loop above has settled every agreement, so
-// every consumer has already been made whole and what is left belongs to the
-// provider. It has to run there and nowhere else: both pool addresses are
-// derived from the provider id, and once the provider record is gone
-// WithdrawBalanceAndCommit can no longer load it to reach them, so anything left
-// behind is unreachable for good. There is normally something left — every
-// Checkpoint and every penalty payout truncates, and the remainder stays in the
-// collateral pool.
-//
-// The destination is resolved before any coins move, because a drain that failed
-// half way through would leave the rest stranded with no second attempt. It is
-// only demanded when there is something to send, so that an owner record that
-// cannot be paid does not make an already empty provider undeletable.
-func (cache *ProviderCache) drainPoolsToOwner() error {
-    collateralPool := cache.GetCollateralPoolLocation()
-    earningsPool := cache.GetEarningsPoolLocation()
-
-    collateral := cache.CC.k.bankKeeper.SpendableCoins(cache.CC.ctx, collateralPool)
-    earnings := cache.CC.k.bankKeeper.SpendableCoins(cache.CC.ctx, earningsPool)
-    if collateral.IsZero() && earnings.IsZero() {
-        return nil
-    }
-
-    // Deleting an offering must not bypass the withdrawal freeze by draining
-    // its pools. This is the owner's voluntary payout, after consumer reserves
-    // have been excluded; mandatory settlement uses its separate payment path.
-    payout := collateral.Add(earnings...)
-    if err := cache.CC.k.bankKeeper.IsSendEnabledCoins(cache.CC.ctx, payout...); err != nil {
-        return err
-    }
-
-    destinations, errParam := cache.CC.EnsureVaults(cache.GetOwnerId())
-    if errParam != nil {
-        return errParam
-    }
-
-    // Collateral first, so that whatever it still holds leaves with the earnings.
-    if !collateral.IsZero() {
-        if errSend := cache.CC.k.bankKeeper.SendCoins(cache.CC.ctx, collateralPool, earningsPool, collateral); errSend != nil {
-            return errSend
-        }
-    }
-
-    return cache.CC.k.bankKeeper.SendCoins(cache.CC.ctx, earningsPool, destinations[0], payout)
-}
-
 
 func (cache *ProviderCache) ResetCheckpointBlock() {
     uctx := sdk.UnwrapSDKContext(cache.CC.ctx)
@@ -428,6 +501,42 @@ func (cache *ProviderCache) AgreementLoadIncrease(amount uint64) {
 
 func (cache *ProviderCache) AgreementLoadDecrease(amount uint64) {
     cache.CC.SetGridAttributeDecrement(cache.AgreementLoadAttributeId, amount)
+}
+
+// A decrement saturates at zero and can be a resize. Only release a residual
+// reserve after removing the agreement from the index, or on idle deletion.
+func (cache *ProviderCache) releaseIdleReserve() {
+    p := cache.GetProvider()
+    if (!p.ReserveSetAside && p.CollateralReserve == "") || cache.GetAgreementLoad() != 0 {
+        return
+    }
+    // A zero-length batch checks the first key without walking the prefix.
+    if _, more := cache.CC.k.agreementBatch(cache.CC.ctx, cache.ID(), 0); more {
+        return
+    }
+    reserve, pending, err := p.Accounting()
+    if err != nil {
+        return
+    }
+    if p.ValidateTerms() != nil {
+        // Expiry must still remove the agreement. Keep the invalid offering
+        // set aside until its owner deletes it without using its terms.
+        return
+    }
+    if p.ReserveSetAside {
+        if _, err := cache.CC.GetExistingAssetOwner(p.Owner); err != nil {
+            return
+        }
+        cache.Provider.ReserveSetAside = false
+        cache.LedgerChanged = true
+        // A future or otherwise unusable legacy clock no longer applies.
+        cache.ResetCheckpointBlock()
+    } else if reserve.GTE(math.LegacyOneDec()) {
+        cache.CC.k.logger.Error("Provider reserve left after its last agreement", "providerId", cache.ID(), "reserve", reserve.String())
+    }
+    if reserve.IsPositive() || pending.IsPositive() {
+        cache.releaseRevenue(reserve, "")
+    }
 }
 
 func (cache *ProviderCache) SetAccessPolicy(accessPolicy types.ProviderAccessPolicy) error {
@@ -482,27 +591,31 @@ func (cache *ProviderCache) SetDurationMinimum(minimum uint64) (error){
 // It cannot currently fail: SweepRevenue clamps and reports shortfalls, then
 // the checkpoint advances. The error return is retained for caller stability.
 func (cache *ProviderCache) Checkpoint() (error) {
+    // Do not price unverified aggregate load, even to retry pending earnings.
+    p := cache.GetProvider()
+    if p.ReserveSetAside { return nil }
 
     // First handle the balances available via checkpoint
     uctx := sdk.UnwrapSDKContext(cache.CC.ctx)
     currentBlock := uint64(uctx.BlockHeight())
 
     checkpointBlock := cache.GetCheckpointBlock()
-    if checkpointBlock >= currentBlock {
+    if checkpointBlock >= currentBlock || cache.GetAgreementLoad() == 0 {
+        if p.PendingEarnings != "" {
+            cache.SweepRevenue(cache.GetEarningsPoolLocation(), math.ZeroInt(), "")
+        }
+        if checkpointBlock < currentBlock {
+            cache.SetCheckpointBlock(currentBlock)
+        }
         return nil
     }
     blockDifference := currentBlock - checkpointBlock
 
-    blocks := math.LegacyNewDecFromInt(math.NewIntFromUint64(blockDifference))
-    rate := math.LegacyNewDecFromInt(cache.GetRate().Amount)
-    load := math.LegacyNewDecFromInt(math.NewIntFromUint64(cache.GetAgreementLoad()))
+    gross := p.ServiceCost(cache.GetAgreementLoad(), blockDifference)
+    prePenaltyDeductionAmount := math.LegacyNewDecFromInt(gross)
+    penaltyDeductionAmount := prePenaltyDeductionAmount.Mul(p.ProviderCancellationPenalty)
 
-    prePenaltyDeductionAmount := blocks.Mul(rate).Mul(load)
-    penaltyDeductionAmount := prePenaltyDeductionAmount.Mul(cache.GetProviderCancellationPenalty())
-
-    checkpointBalance := prePenaltyDeductionAmount.Sub(penaltyDeductionAmount).TruncateInt()
-
-    cache.SweepRevenue(cache.GetEarningsPoolLocation(), checkpointBalance, "")
+    cache.releaseRevenue(prePenaltyDeductionAmount.Sub(penaltyDeductionAmount), "")
 
     cache.SetCheckpointBlock(currentBlock)
 

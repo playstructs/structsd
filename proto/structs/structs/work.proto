@@ -1,0 +1,28 @@
+syntax = "proto3";
+package structs.structs;
+option go_package = "structs/x/structs/types";
+
+message WorkOpening {
+  uint64 startHeight = 1;
+  bytes header = 2;
+}
+message QueryBuildWorkRequest { string structId = 1; }
+message QueryRaidWorkRequest { string fleetId = 1; }
+// Work and limit are zero while the opening gate is closed.
+message WorkView {
+  string category = 1;
+  string objectId = 2;
+  string planetId = 3;
+  string status = 4;
+  uint32 proofVersion = 5;
+  bytes challenge = 6;
+  uint64 height = 7;
+  uint64 startHeight = 8;
+  uint64 firstLegalHeight = 9;
+  uint64 workRange = 10;
+  uint64 displayedShield = 11;
+  uint32 openingBits = 12;
+  uint32 requiredBits = 13;
+  uint64 work = 14;
+  uint64 limit = 15;
+}

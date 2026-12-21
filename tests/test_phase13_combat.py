@@ -23,7 +23,7 @@ def evidence(mode):
     tx={'txhash':HASH,'height':'12','code':0,'codespace':'','raw_log':'','events':[]}
     if mode in ('unbuilt','range'):
         reason='unbuilt' if mode=='unbuilt' else 'out_of_range'
-        tx.update(code=1,codespace='undefined',raw_log=f'target struct (5-2) is {reason} from attacker struct (5-1)')
+        tx.update(code=1400,codespace='structs',raw_log=f'target struct (5-2) is {reason} from attacker struct (5-1)')
     else:
         defended=mode=='defended';ah='0' if defended else '3';th='6' if defended else '1'
         current['attacker']['structAttributes'].update(health=ah,isDestroyed=defended,isOnline=not defended)
@@ -79,9 +79,11 @@ class Phase13Tests(unittest.TestCase):
 
     def test_refusals_require_exact_reason_identity_delivered_height_and_unchanged_state(self):
         for mode in ('unbuilt','range'):
-            for fault in ('code','hash','height','reason','identity','state','event','built'):
+            for fault in ('code','codespace','legacy','hash','height','reason','identity','state','event','built'):
                 doc=evidence(mode)
-                if fault=='code':doc['tx']['code']=0
+                if fault=='code':doc['tx']['code']=1050
+                elif fault=='codespace':doc['tx']['codespace']='sdk'
+                elif fault=='legacy':doc['tx'].update(code=1,codespace='undefined')
                 elif fault=='hash':doc['tx']['txhash']='B'*64
                 elif fault=='height':doc['tx']['height']='0'
                 elif fault=='reason':doc['tx']['raw_log']='insufficient charge'

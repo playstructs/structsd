@@ -80,7 +80,9 @@ func (k msgServer) StructAttack(goCtx context.Context, msg *types.MsgStructAttac
 
 		evaded := ac.ResolveEvasion()
 
-		ac.ResolveDefenders(evaded)
+		if err := ac.ResolveDefenders(evaded); err != nil {
+			return emptyResponse, err
+		}
 		if !evaded {
 		    ac.ResolveAttackDamage()
 		}
@@ -107,6 +109,11 @@ func (k msgServer) StructAttack(goCtx context.Context, msg *types.MsgStructAttac
 	}
 	k.logger.Info("Attack Transaction Gas", "gasMeter", ctx.GasMeter().String(), "execMode", ctx.ExecMode())
 
-	cc.CommitAll()
+	if cc.productionErr != nil {
+		return emptyResponse, cc.productionErr
+	}
+	if err := cc.CommitAll(); err != nil {
+		return nil, err
+	}
 	return &types.MsgStructAttackResponse{}, nil
 }

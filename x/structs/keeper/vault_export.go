@@ -28,7 +28,9 @@ func (k Keeper) GetVaultOwnersForExport(ctx context.Context) ([]string, error) {
 		if !bytes.Equal(address, iterator.Key()) {
 			return nil, fmt.Errorf("vault owner index has an invalid address for %s", id)
 		}
-		if _, err := cc.GetExistingAssetOwner(id); err != nil {
+		if types.IsDepot(id) {
+			if _, err := cc.GetExistingFleetDepot(id); err != nil { return nil, err }
+		} else if _, err := cc.GetExistingAssetOwner(id); err != nil {
 			return nil, err
 		}
 		account := k.accountKeeper.GetAccount(ctx, address)

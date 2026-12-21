@@ -33,6 +33,7 @@ func ParamKeyTable() paramtypes.KeyTable {
 // NewParams creates a new Params instance
 func NewParams() Params {
 	return Params{
+		Production:                   DefaultProductionRules(),
 		ReactorStakeCapBps:           DefaultReactorStakeCapBps,
 		ReactorStakeCapMinValidators: DefaultReactorStakeCapMinValidators,
 		DiversityMaxBonusBps:         DefaultDiversityMaxBonusBps,
@@ -65,6 +66,9 @@ func (p Params) Validate() error {
 			WithRange(MinGuildCharterDifficultyRange, 0)
 	}
 
+	if err := p.Production.WithDefaults().Validate(); err != nil {
+		return err
+	}
 	return p.WithReactorDefaults().ValidateReactorParams()
 }
 

@@ -29,6 +29,11 @@ func (k msgServer) StructDeactivate(goCtx context.Context, msg *types.MsgStructD
 
     structure.GoOffline()
 
-	cc.CommitAll()
+	if cc.productionErr != nil {
+		return emptyResponse, cc.productionErr
+	}
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgStructStatusResponse{Struct: structure.GetStruct()}, nil
 }

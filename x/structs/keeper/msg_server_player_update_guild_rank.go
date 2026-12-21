@@ -58,6 +58,5 @@ func (k msgServer) PlayerUpdateGuildRank(goCtx context.Context, msg *types.MsgPl
 	}
 
 	targetPlayer.SetGuildRank(msg.GuildRank)
-	cc.CommitAll()
-	return &types.MsgPlayerUpdateGuildRankResponse{}, nil
+	return &types.MsgPlayerUpdateGuildRankResponse{}, cc.CommitAll()
 }

@@ -56,6 +56,7 @@ func TestPaidGuildCreationWithUncontrolledReactor(t *testing.T) {
 	require.Equal(t, guild.Id, player.GuildId)
 	moduleAddress := bApp.AccountKeeper.GetModuleAddress(types.ModuleName).String()
 	burns, mints, vaultEvents, bankAssociations := 0, 0, 0, 0
+	depotEvents := 0
 	vaultEventIndex, creditEventIndex := -1, -1
 	var transfers [][3]string
 	for index, event := range ctx.EventManager().Events() {
@@ -64,6 +65,15 @@ func TestPaidGuildCreationWithUncontrolledReactor(t *testing.T) {
 			decoded, decodeErr := sdk.ParseTypedEvent(abci.Event(event))
 			require.NoError(t, decodeErr)
 			detail := decoded.(*types.EventVaultAddress).EventVaultAddressDetail
+			if detail.OwnerId == types.DepotID(guild.Id) {
+				depot, err := types.VaultAddress(detail.OwnerId)
+				require.NoError(t, err)
+				require.Equal(t, depot.String(), detail.VaultAddress)
+				require.True(t, detail.AccountCreated)
+				require.Equal(t, bApp.AccountKeeper.GetAccount(ctx, depot).GetAccountNumber(), detail.AccountNumber)
+				depotEvents++
+				continue
+			}
 			require.Equal(t, guild.Id, detail.OwnerId)
 			require.Equal(t, address.String(), detail.VaultAddress)
 			require.True(t, detail.AccountCreated)
@@ -103,6 +113,7 @@ func TestPaidGuildCreationWithUncontrolledReactor(t *testing.T) {
 	require.Equal(t, 1, burns)
 	require.Equal(t, 1, mints)
 	require.Equal(t, 1, vaultEvents)
+	require.Equal(t, 1, depotEvents)
 	require.Equal(t, 1, bankAssociations)
 	require.ElementsMatch(t, [][3]string{
 		{addresses[0].String(), moduleAddress, "1000000ualpha"},

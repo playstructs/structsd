@@ -66,6 +66,5 @@ func (k msgServer) StructMove(goCtx context.Context, msg *types.MsgStructMove) (
 
     structure.GetOwner().Discharge()
 
-	cc.CommitAll()
-	return &types.MsgStructStatusResponse{}, nil
+	return &types.MsgStructStatusResponse{}, cc.CommitAll()
 }

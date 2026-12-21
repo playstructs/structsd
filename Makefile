@@ -13,9 +13,10 @@ endif
 LEDGER_ENABLED ?= true
 TM_VERSION := $(shell go list -m github.com/cometbft/cometbft | sed 's:.* ::')
 BUILDDIR ?= $(CURDIR)/build
+HERMES ?= $(CURDIR)/build/hermes/hermes
 
 GO_SYSTEM_VERSION = $(shell go env GOVERSION | sed 's/^go//')
-REQUIRE_GO_VERSION = 1.27.3
+REQUIRE_GO_VERSION = 1.27.5
 
 export GO111MODULE = on
 
@@ -114,6 +115,10 @@ help:
 	@echo "  test-race            Run tests with race detector"
 	@echo "  test-cover           Run tests with coverage report"
 	@echo "  test-integration     Run live-chain tests (optional TEST_CHAIN_FLAGS)"
+	@echo "  build-hermes         Build and test the pinned Hermes detector"
+	@echo "  build-cosmovisor     Build the isolated upgrade supervisor"
+	@echo "  test-cosmovisor      Verify the operator module and local switch fixtures"
+	@echo "  test-ibc-recovery    Run signed evidence tests and the two-node Hermes rehearsal"
 	@echo "  test-ante-regression Replay incident 2026-05 ante shape (needs PLAYER_KEY + struct IDs)"
 	@echo ""
 	@echo "Lint:"
@@ -266,6 +271,8 @@ proto-lint:
 
 TEST_PACKAGES := ./...
 TEST_CHAIN_FLAGS ?=
+# Real-app signed transactions and large state fixtures exceed 15m under -race.
+RACE_TIMEOUT ?= 45m
 
 test:
 	@echo "--> Running all tests"
@@ -277,7 +284,7 @@ test-unit:
 
 test-race:
 	@echo "--> Running tests with race detector"
-	go test -mod=readonly -timeout=5m -race $(TEST_PACKAGES)
+	go test -mod=readonly -timeout=$(RACE_TIMEOUT) -race $(TEST_PACKAGES)
 
 test-cover:
 	@echo "--> Running tests with coverage"
@@ -288,6 +295,25 @@ test-cover:
 test-integration:
 	@echo "--> Running integration tests"
 	bash tests/test_chain.sh $(TEST_CHAIN_FLAGS)
+
+build-cosmovisor: check_version
+	@mkdir -p "$(BUILDDIR)"
+	cd tools/cosmovisor && GOWORK=off go build -mod=readonly -trimpath -o "$(abspath $(BUILDDIR))/cosmovisor" cosmossdk.io/tools/cosmovisor/cmd/cosmovisor
+	@shasum -a 256 "$(BUILDDIR)/cosmovisor"
+
+test-cosmovisor: check_version
+	bash tests/test_cosmovisor.sh
+
+build-hermes:
+	bash tools/hermes/build.sh
+
+test-ibc-recovery:
+	@mkdir -p "$(BUILDDIR)/ibc-recovery"
+	go test -mod=readonly -count=1 ./tools/ibc_monitor
+	go test -mod=readonly -count=1 ./app -run '^TestIBCMisbehaviourEvidence$$'
+	python3 -B -m unittest discover -s tests -p test_hermes_recovery.py
+	python3 -B -m unittest discover -s tests -p test_operator_dependencies.py
+	python3 -B tests/run_hermes_recovery.py --hermes "$(HERMES)" --output-root "$(BUILDDIR)/ibc-recovery"
 
 # test-ante-regression: replays the 2026-05 ante incident shape (two
 # struct-defense-set msgs in a single tx) against a running chain. Verifies the
@@ -306,7 +332,7 @@ test-ante-regression:
 	@test -n "$$PLAYER_KEY" || (echo "ERROR: set PLAYER_KEY (and DEFENDER_STRUCT_ID, PROTECTED_STRUCT_ID_1, PROTECTED_STRUCT_ID_2); see tests/ante_regression.sh"; exit 2)
 	bash tests/ante_regression.sh
 
-.PHONY: test test-unit test-race test-cover test-integration test-ante-regression
+.PHONY: test test-unit test-race test-cover test-integration build-cosmovisor test-cosmovisor build-hermes test-ibc-recovery test-ante-regression
 
 ###############################################################################
 ###                            Linting & Format                             ###

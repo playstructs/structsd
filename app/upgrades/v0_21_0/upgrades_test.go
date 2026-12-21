@@ -1066,7 +1066,15 @@ func TestMigrateStructPhantomAggregates_LeavesHealthyStateAlone(t *testing.T) {
 
 	f.buildThroughRuntime(phantomBunkerType, true, true)  // built and online
 	f.buildThroughRuntime(phantomBunkerType, true, false) // built, then deactivated
-	f.buildThroughRuntime(phantomMinerType, true, true)
+	// v0.21.0 finished a miner online. Since v0.24.0 an explicit daily
+	// activation is required, so reproduce that historical booking directly.
+	miner := f.buildThroughRuntime(phantomMinerType, true, false)
+	cc := f.k.NewCurrentContext(f.ctx)
+	rig := cc.GetStruct(miner.Id)
+	rig.GetOwner().StructsLoadIncrement(phantomPassiveDraw)
+	rig.StatusAddOnline()
+	cc.SetPlanetAttributeIncrement(rig.GetPlanet().OreMiningActiveQuantityAttributeId, 1)
+	cc.CommitAll()
 	f.buildThroughRuntime(phantomGeneratorTyp, false, false) // still building
 
 	gridBefore := f.k.GetAllGridExport(f.ctx)

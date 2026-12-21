@@ -42,7 +42,8 @@ def fixture(ore='7', require_ore=True):
             'thiefPlayerId': '1-3', 'thiefPrimaryAddress': 'raider', 'amount': ore}),
         ('EventRaid', 'eventRaidDetail', {'fleetId': '9-3', 'planetId': '2-2', 'status': 'raidSuccessful', 'seized_ore': ore}),
         ('EventHashSuccess', 'eventHashSuccessDetail', {'callerAddress': 'raider', 'category': 'raid',
-            'objectId': '9-3', 'planetId': '2-2', 'difficulty': '2'}),
+            'objectId': '9-3', 'planetId': '2-2', 'difficulty': '2', 'proofVersion': 1,
+            'requiredBits': 9, 'work': '512', 'limit': str((2**64-1) >> 9)}),
     ):
         tx['events'].append({'type': 'structs.structs.' + kind,
                              'attributes': [{'key': field, 'value': json.dumps(value)}]})
@@ -53,12 +54,12 @@ def fixture(ore='7', require_ore=True):
     end['fleet']['Fleet'].update(locationId='2-3', status='onStation')
     end['planet']['Planet'].update(locationListStart='', locationListLast='', locationListCount='0')
     end['planet']['planetAttributes'].update(blockStartRaid='0', blockRaiderArrived='0',
-                                            blockStartOreMine='140', blockStartOreRefine='150')
+                                            blockStartOreMine='90', blockStartOreRefine='110')
     return start, tx, end
 
 
 class RaidResultTests(unittest.TestCase):
-    def test_exact_receipt_recall_and_both_pause_anchors(self):
+    def test_exact_receipt_recall_and_both_stable_anchors(self):
         for ore in ('0', '7', '9007199254740993'):
             start, tx, end = fixture(ore, require_ore=ore != '0')
             self.assertEqual(after(start, tx, HASH, end), {'height': '150', 'seized_ore': ore})
@@ -150,11 +151,11 @@ class RaidResultTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     after(start, tx, HASH, changed)
 
-    def test_inactive_systems_keep_their_old_clocks(self):
+    def test_inactive_systems_have_zero_starts(self):
         start, tx, end = fixture('0', False)
         for doc in (start, end):
             doc['planet']['planetAttributes'].update(oreMiningActiveQuantity='0', oreRefiningActiveQuantity='0',
-                blockStartOreMine='90', blockStartOreRefine='0')
+                blockStartOreMine='0', blockStartOreRefine='0')
         self.assertEqual(after(start, tx, HASH, end)['seized_ore'], '0')
         end['planet']['planetAttributes']['blockStartOreMine'] = '140'
         with self.assertRaises(ValueError):

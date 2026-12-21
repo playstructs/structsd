@@ -17,7 +17,8 @@
 #   - 'bob' key in keyring (faucet / bank sender)
 #
 # Flags:
-#   --skip-mining      Skip ore mining, refinery build/refine, and planet raid.
+#   --production-smoke Stop after one committed daily step and lock check.
+#   --skip-mining      Skip production and production-dependent raid checks.
 #                      Dramatically reduces runtime by avoiding the slowest
 #                      proof-of-work compute operations.
 #   --extended-battle  Run comprehensive combat tests after the standard phases.
@@ -33,7 +34,7 @@
 #   --resume-from N    Skip phases before N and resume execution from phase N.
 #                      Recovers all IDs by querying the running chain.
 #                      Phase names: 0 1 2 3 3b 4 4b 4c 4d 4e 4f 4g 5 5b 6
-#                        7 7b 7c 8 9 10 11 12 13 13b 14 15 15b 16
+#                        7 7b 7c 8 9 10 11 12 13 13b 14 15 15b 16 fd
 #                        17 17b 17c 18 eb1-eb6 ev1 ar1-ar4 rg1 rg2
 #
 
@@ -42,11 +43,13 @@ set -euo pipefail
 # ─── Flag Parsing ─────────────────────────────────────────────────────────────
 
 SKIP_MINING=false
+PRODUCTION_SMOKE=false
 EXTENDED_BATTLE=false
 LOG_BATTLE=false
 RESUME_FROM=""
 while [ $# -gt 0 ]; do
     case "$1" in
+        --production-smoke) PRODUCTION_SMOKE=true ;;
         --skip-mining)      SKIP_MINING=true ;;
         --extended-battle)  EXTENDED_BATTLE=true ;;
         --log-battle)       LOG_BATTLE=true ;;
@@ -55,6 +58,10 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+if [ "$PRODUCTION_SMOKE" = true ] && { [ "$SKIP_MINING" = true ] || [ -n "$RESUME_FROM" ]; }; then
+    echo "--production-smoke requires a fresh mining run" >&2
+    exit 1
+fi
 
 # ─── Configuration ────────────────────────────────────────────────────────────
 
@@ -1086,6 +1093,103 @@ wait_for_charge() {
     echo -e "  ${GREEN}Charge ready${NC}: ${player_id} charge=${charge}"
 }
 
+# Production time comes from committed blocks. Waiting for local midnight or
+# estimating a number of blocks cannot establish the next eligible window.
+production_config() {
+    local config
+    config=$(query query structs production-window | jq -er '
+        def valid($max): type=="number" and .>=1 and .<=$max and floor==.;
+        .window | select(.version==1 and .work==.rules.work and (.work|tonumber)>0) | .rules |
+        select((.windowSeconds|valid(4294967295)) and (.mineSteps|valid(255)) and (.refineSteps|valid(255))) |
+        [.windowSeconds,.mineSteps,.refineSteps] | @tsv') || return 1
+    read -r PRODUCTION_WINDOW MINE_STEPS REFINE_STEPS <<< "$config"
+    info "Production windows ${PRODUCTION_WINDOW}s, extraction $MINE_STEPS steps, refinement $REFINE_STEPS steps"
+}
+
+production_day() {
+    query query structs production-window | jq -er '
+        .window | select(.version == 1 and (.work | tonumber) > 0)
+        | .day | select(type == "string" and test("^[1-9][0-9]*$"))'
+}
+
+production_wait_day() {
+    local wanted="$1" current window="${PRODUCTION_WINDOW:-86400}" pause=30
+    local timeout=$((SECONDS + window + window / 24 + 60))
+    if [ "$window" -lt 600 ]; then pause=1; fi
+    if [ "$window" -lt 10 ]; then pause=0.1; fi
+    current=$(production_day) || return 1
+    if [ "$current" -lt "$wanted" ]; then info "Waiting for on-chain production window $wanted"; fi
+    while [ "$current" -lt "$wanted" ]; do
+        [ "$SECONDS" -lt "$timeout" ] || return 1
+        sleep "$pause"
+        current=$(production_day) || return 1
+    done
+    [ "$current" = "$wanted" ] || { echo "Missed production window $wanted" >&2; return 1; }
+}
+
+production_activate() {
+    local id="$1" expected="$2" snapshot
+    wait_for_charge "$PLAYER_2_ID" "$CHARGE_ACTIVATE"
+    run_tx "Start step $expected on $id" tx structs struct-activate "$id" --from player_2
+    snapshot=$(query query structs production "$id")
+    jq -e --arg id "$id" --arg day "$PRODUCTION_DAY" --argjson step "$expected" '
+        .window.day == $day and .production.structId == $id and .production.online and
+        .production.job.step == $step and .production.job.day == $day and
+        .production.job.work == .window.work and (.production.job.startHeight|tonumber) > 0 and
+        (.production.firstLegalHeight|tonumber) == ((.production.job.startHeight|tonumber)+1) and
+        (.production.job.challenge | length) > 0' <<< "$snapshot" >/dev/null
+}
+
+production_credit() {
+    local kind="$1" id="$2" step="$3" length="$4" ore buried alpha delta=0 minted=0 hash receipt payout=false
+    local failures=$FAIL_COUNT
+    ore=$(query query structs player "$PLAYER_2_ID" | jq -er '.gridAttributes.ore // "0"')
+    buried=$(query query structs planet "$PLAYER_2_PLANET_ID" | jq -er '.gridAttributes.ore // "0"')
+    alpha=$(get_balance "$PLAYER_2_VAULT" ualpha)
+    if [ "$step" = "$length" ]; then
+        payout=true
+        if [ "$kind" = mine ]; then delta=1; else delta=-1; minted=1000000; fi
+    fi
+    run_compute "$kind $step/$length" tx structs "struct-ore-${kind}-compute" "$id" --from player_2
+    hash=$(_tx_json "$LAST_TX_OUTPUT" | jq -er '.txhash | select(length == 64)')
+    receipt=$(query query tx "$hash")
+    jq -e --arg id "$id" --arg kind "$kind" --arg day "$PRODUCTION_DAY" --argjson step "$step" --argjson paid "$payout" '
+        def event($name): [.events[] | select(.type == ("structs.structs.Event" + $name))];
+        (.code|tonumber) == 0 and (.height|tonumber) > 0 and (event("HashSuccess")|length) == 1 and
+        (event("Production")|length) == 1 and
+        (event("OreMine")|length) == (if $paid and $kind=="mine" then 1 else 0 end) and
+        (event("AlphaRefine")|length) == (if $paid and $kind=="refine" then 1 else 0 end) and
+        ([event("Production")[].attributes[] | select(.key=="production") | .value | fromjson |
+          select(.action=="credited" and .production.structId==$id and .window.day==$day and .creditedStep==$step and
+          (.payout // false)==$paid)] | length)==1' <<< "$receipt" >/dev/null
+    query query structs production-by-player "$PLAYER_2_ID" | jq -e --arg kind "$kind" --arg day "$PRODUCTION_DAY" \
+        --argjson step "$step" --argjson length "$length" '
+        .window.day==$day and (.[$kind] | .solvedToday and (.online|not) and .job==null and
+        (.progress // 0)==($step % $length) and .activationBlocker=="solved_today")' >/dev/null
+    assert_eq "$kind stored ore" "$((ore + delta))" "$(query query structs player "$PLAYER_2_ID" | jq -er '.gridAttributes.ore // "0"')"
+    assert_eq "$kind buried ore" "$((buried - (delta > 0)))" "$(query query structs planet "$PLAYER_2_PLANET_ID" | jq -er '.gridAttributes.ore // "0"')"
+    assert_eq "$kind vault delta" "$((alpha + minted))" "$(get_balance "$PLAYER_2_VAULT" ualpha)"
+    [ "$FAIL_COUNT" -eq "$failures" ] || return 1
+}
+
+# Compare the exact jobs on each side of a successful raid. Inventory and
+# blockers change. Losing ore does not cancel or replace the refinery puzzle.
+production_raid_jobs() {
+    local height="$1" phase="$2"
+    query query structs production-by-player "$PLAYER_2_ID" --height "$height" |
+        jq -ceS --arg height "$height" --arg phase "$phase" --arg mine "$MINER_STRUCT_ID" --arg refine "$REFINERY_STRUCT_ID" '
+        select(.window.height==$height and .mine.structId==$mine and .refine.structId==$refine and
+            .mine.online and .refine.online and (.mine.job.challenge|length)>0 and
+            (.refine.job.challenge|length)>0) |
+        select(if $phase=="before" then
+            .mine.underRaid and .refine.underRaid and .refine.hasOre and
+            .mine.submissionBlocker=="under_raid" and .refine.submissionBlocker=="under_raid"
+        else
+            (.mine.underRaid|not) and (.refine.underRaid|not) and (.refine.hasOre|not) and
+            .refine.submissionBlocker=="no_ore"
+        end) | [.mine.job, .refine.job]'
+}
+
 # Charge constants (from genesis_struct_type.go)
 CHARGE_BUILD=1
 CHARGE_ATTACK_DEFAULT=3              # primary charge 3 (Tank/Starfighter/Pursuit/CmdShip)
@@ -1353,7 +1457,7 @@ get_provider_load() {
 }
 
 # Phase 16b uses rate 1 ualpha and consumer penalty 0.25 (verified on creation).
-# SDK settlement truncates the penalty, not the final refund.
+# A positive cancellation fee rounds up to the next whole rate coin.
 expected_settlement_consumer_vault() {
     local before="$1" end="$2" capacity="$3" txhash delivered height
     txhash=$(_tx_json "${LAST_TX_OUTPUT}" | jq -er '.txhash | select(type == "string" and test("^[0-9A-Fa-f]{64}$"))') || return 1
@@ -1363,7 +1467,7 @@ expected_settlement_consumer_vault() {
 before, end, capacity, height = map(int, sys.argv[1:])
 assert before >= 0 and 0 <= height <= end < 2**64 and 0 < capacity < 2**64
 remaining = (end-height)*capacity
-print(before+remaining-remaining//4)' "${before}" "${end}" "${capacity}" "${height}"
+print(before+remaining-(remaining+3)//4)' "${before}" "${end}" "${capacity}" "${height}"
 }
 
 # Cancellation/trash can be swept before a latest-state query returns. Pin the
@@ -1470,7 +1574,7 @@ phase_order() {
         9) echo 900;; 10) echo 1000;; 11) echo 1100;;
         12) echo 1200;; 13) echo 1300;; 13b) echo 1350;;
         14) echo 1400;; 15) echo 1500;; 15b) echo 1550;; 16) echo 1600;;
-        18) echo 1700;;
+        fd) echo 1610;; 18) echo 1700;;
         17) echo 2300;; 17b) echo 2350;; 17c) echo 2400;;
         eb1) echo 2500;; eb2) echo 2600;; eb3) echo 2700;;
         eb4) echo 2800;; eb5) echo 2900;; eb6) echo 3000;;
@@ -1650,7 +1754,7 @@ combat_fixture_state() {
 combat_require_struct() {
     local output="$1" player="$2" kind="$3" placement="$4" location="$5" ambit="$6" label="$7"
     local excluded="${8:-}" key="${9:-player_${2}}" preferred completion_mode="${10:-ready}"
-    case "${completion_mode}" in ready|prepare|pending) ;; *) return 1 ;; esac
+    case "${completion_mode}" in ready|built|prepare|pending) ;; *) return 1 ;; esac
     local owner inventory height candidates candidate stage id="" slot home return_planet=""
     [[ "${output}" =~ ^[A-Z][A-Z0-9_]*$ && "${player}" =~ ^[1-9][0-9]*$ ]] || return 1
     eval "owner=\${PLAYER_${player}_ID}"
@@ -1692,7 +1796,8 @@ combat_require_struct() {
         assert_new_struct "Combat fixture ${label}" "${id}" "${owner}" "${kind}" || return 1
     fi
     stage=$(combat_fixture_state "${id}" "${owner}" "${kind}" "${location}" "${ambit}") || return 1
-    if [ "${completion_mode}" = ready ] && [ "${stage}" = "build" ]; then
+    # Passive targets need construction only. Activating a rig starts a timed job.
+    if [[ "${completion_mode}" = ready || "${completion_mode}" = built ]] && [ "${stage}" = "build" ]; then
         run_compute "Combat fixture: Building ${label} ${id}" tx structs struct-build-compute "${id}" --from "${key}" || return 1
         stage=$(combat_fixture_state "${id}" "${owner}" "${kind}" "${location}" "${ambit}") || return 1
     fi
@@ -1702,6 +1807,7 @@ combat_require_struct() {
         stage=$(combat_fixture_state "${id}" "${owner}" "${kind}" "${location}" "${ambit}") || return 1
     fi
     if { [ "${completion_mode}" = ready ] && [ "${stage}" != ready ]; } ||
+       { [ "${completion_mode}" = built ] && [ "${stage}" = build ]; } ||
        { [ "${completion_mode}" = pending ] && [ "${stage}" != build ]; } ||
        { [ "${stage}" != build ] && [ "${stage}" != activate ] && [ "${stage}" != ready ]; }; then
         echo "FAIL: Combat fixture ${label} ${id} does not satisfy ${completion_mode} (${stage})" >&2
@@ -5428,23 +5534,8 @@ else
     MINER_ONLINE=$(jqr "${MINER_JSON}" '.structAttributes.isOnline' 'false')
     MINER_TYPE=$(jqr "${MINER_JSON}" '.Struct.type')
     assert_eq "Mine Shaft built" "true" "${MINER_BUILT}"
-    assert_eq "Mine Shaft online" "true" "${MINER_ONLINE}"
+    assert_eq "Mine Shaft starts offline" "false" "${MINER_ONLINE}"
     assert_eq "Mine Shaft type" "14" "${MINER_TYPE}"
-    # ─── Mine some ore (3 rounds) ───
-    # NOTE: old command was struct-mine-compute, now struct-ore-mine-compute
-    for ROUND in 1 2 3; do
-        run_compute "Mining ore round ${ROUND}" \
-            tx structs struct-ore-mine-compute "${MINER_STRUCT_ID}" --from player_2
-    done
-
-    # Check player 2 ore inventory. Stored ore is a grid attribute
-    # (GridAttributeType_ore) keyed by the player, surfaced at
-    # .gridAttributes.ore; PlayerInventory only carries spendable rocks.
-    P2_JSON=$(query query structs player "${PLAYER_2_ID}")
-    P2_ORE=$(jqr "${P2_JSON}" '.gridAttributes.ore' '0')
-    info "Player 2 ore after mining: ${P2_ORE}"
-    assert_gt "Player 2 ore after mining" 0 "${P2_ORE}"
-
     # ─── Build Refinery (struct type 15 = Ore Refinery, land, slot 2) ───
     wait_for_charge "${PLAYER_2_ID}" "${CHARGE_BUILD}"
     run_tx "Initiating Refinery build (type=15, ambit=land, slot=2)" \
@@ -5465,22 +5556,63 @@ else
     assert_eq "Refinery built" "true" "${REFINERY_BUILT}"
     assert_eq "Refinery type" "15" "${REFINERY_TYPE}"
 
-    # ─── Refine ore ───
-    # NOTE: old command was struct-refine-compute, now struct-ore-refine-compute
-    # Resolve here as well as in banking phases so --resume does not depend on
-    # an earlier phase having populated PLAYER_2_VAULT.
-    PLAYER_2_VAULT=$(get_vault_address "${PLAYER_2_ID}")
-    REFINE_VAULT_BEFORE=$(get_balance "${PLAYER_2_VAULT}" ualpha)
-    REFINE_ORE_BEFORE=$(query query structs player "${PLAYER_2_ID}" | jq -er '.gridAttributes.ore')
-    run_compute "Refining ore" \
-        tx structs struct-ore-refine-compute "${REFINERY_STRUCT_ID}" --from player_2
-    assert_eq "Refinement credits exactly one Alpha to player vault" \
-        "$((REFINE_VAULT_BEFORE + 1000000))" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
-    assert_eq "Refinement consumes exactly one stored ore" \
-        "$((REFINE_ORE_BEFORE - 1))" "$(query query structs player "${PLAYER_2_ID}" | jq -er '.gridAttributes.ore')"
+    assert_eq "Refinery starts offline" false "$(jqr "$REFINERY_JSON" '.structAttributes.isOnline' false)"
+    PLAYER_2_VAULT=$(get_vault_address "$PLAYER_2_ID")
+    wait_for_charge "$PLAYER_2_ID" "$CHARGE_ACTIVATE"
+    run_tx_expect_reject_matching "Refinery needs ore to activate" "requires ore" \
+        tx structs struct-activate "$REFINERY_STRUCT_ID" --from player_2
+    [ "$FAIL_COUNT" -eq 0 ] || exit 1
+    production_config
+    FIRST_DAY=$(production_day)
+    # Start short schedules at the next boundary to give round one a full window.
+    if [ "$PRODUCTION_WINDOW" -lt 3600 ]; then FIRST_DAY=$((FIRST_DAY + 1)); fi
+    # Two extraction payouts leave one ore for theft. Refining begins on
+    # the first payout and may finish before or after the second extraction.
+    MINE_END=$((2 * MINE_STEPS))
+    REFINE_END=$((MINE_STEPS + REFINE_STEPS - 1))
+    LAST_ROUND=$MINE_END
+    if [ "$REFINE_END" -gt "$LAST_ROUND" ]; then LAST_ROUND=$REFINE_END; fi
+    for ((ROUND=1; ROUND<=LAST_ROUND; ROUND++)); do
+        [ "$FAIL_COUNT" -eq 0 ] || exit 1
+        PRODUCTION_DAY=$((FIRST_DAY + ROUND - 1))
+        production_wait_day "$PRODUCTION_DAY"
+        MINE_STEP=$(((ROUND - 1) % MINE_STEPS + 1))
+        REFINE_STEP=$((ROUND - MINE_STEPS + 1))
+        if [ "$ROUND" -le "$MINE_END" ]; then production_activate "$MINER_STRUCT_ID" "$MINE_STEP"; fi
+        if [ "$ROUND" -eq 1 ]; then
+            OLD_CHALLENGE=$(query query structs production "$MINER_STRUCT_ID" | jq -er '.production.job.challenge')
+            run_tx "Cancel extractor puzzle" tx structs struct-deactivate "$MINER_STRUCT_ID" --from player_2
+            production_activate "$MINER_STRUCT_ID" 1
+            query query structs production "$MINER_STRUCT_ID" | jq -e --arg old "$OLD_CHALLENGE" '.production.job.challenge != $old' >/dev/null
+        fi
+        if (( REFINE_STEP > 1 && ROUND <= REFINE_END )); then
+            production_activate "$REFINERY_STRUCT_ID" "$REFINE_STEP"
+        fi
+        if (( REFINE_STEP > 1 && ROUND <= REFINE_END && ROUND <= MINE_END )); then
+            query query structs production-by-player "$PLAYER_2_ID" | jq -e '
+                .mine.online and .refine.online and .mine.job.work==.refine.job.work and
+                .mine.job.challenge != .refine.job.challenge' >/dev/null
+        fi
+        if [ "$ROUND" -le "$MINE_END" ]; then production_credit mine "$MINER_STRUCT_ID" "$MINE_STEP" "$MINE_STEPS"; fi
+        if [ "$ROUND" -eq 1 ]; then
+            wait_for_charge "$PLAYER_2_ID" "$CHARGE_ACTIVATE"
+            run_tx_expect_reject_matching "Same-window activation locked" "solved_today" tx structs struct-activate "$MINER_STRUCT_ID" --from player_2
+            if [ "$PRODUCTION_SMOKE" = true ]; then
+                info "Production smoke complete. Passed $PASS_COUNT, failed $FAIL_COUNT"
+                [ "$FAIL_COUNT" -eq 0 ] || exit 1
+                exit 0
+            fi
+        fi
+        if [ "$REFINE_STEP" -eq 1 ]; then production_activate "$REFINERY_STRUCT_ID" 1; fi
+        if (( REFINE_STEP > 0 && ROUND <= REFINE_END )); then
+            production_credit refine "$REFINERY_STRUCT_ID" "$REFINE_STEP" "$REFINE_STEPS"
+            if [ "$ROUND" -eq "$REFINE_END" ]; then
+                REFINE_TX_HASH=$(_tx_json "$LAST_TX_OUTPUT" | jq -er '.txhash | select(length == 64)')
+            fi
+        fi
+    done
     # The event's legacy primaryAddress remains signing identity metadata.
     # Indexers must use vaultAddress as the credited account; amount is Alpha.
-    REFINE_TX_HASH=$(_tx_json "${LAST_TX_OUTPUT}" | jq -r '.txhash // empty')
     REFINE_EVENT_MATCH=false
     if [ -n "${REFINE_TX_HASH}" ]; then
         REFINE_EVENT_MATCH=$(query query tx "${REFINE_TX_HASH}" | jq -r \
@@ -5495,6 +5627,8 @@ else
                .primaryAddress == $primary and (.amount | tostring) == "1")')
     fi
     assert_eq "Refinement event identifies the vault credit and player" "true" "${REFINE_EVENT_MATCH}"
+    [ "$FAIL_COUNT" -eq 0 ] || exit 1
+    production_wait_day "$((FIRST_DAY + LAST_ROUND))"
 fi
 
 fi # phase 7
@@ -5775,6 +5909,9 @@ if run_phase 1000; then
 # when it comes back online (or when the raid ends).
 
 section "PHASE 10: Planet Raid (SHIELDS_VULNERABLE)"
+if [ "$SKIP_MINING" != true ] && [ -z "${PRODUCTION_WINDOW:-}" ]; then
+    production_config
+fi
 
 # ─── Required raid command and fleet preparation ───
 combat_require_command PLAYER_2_CMD_SHIP_ID 2 "raid defender Command Ship" || exit 1
@@ -5801,6 +5938,15 @@ if [ "${SKIP_MINING}" = true ]; then
 else
     combat_require_struct MINER_STRUCT_ID 2 14 planet "${PLAYER_2_PLANET_ID}" land "raid-pause Ore Extractor" || exit 1
     combat_require_struct REFINERY_STRUCT_ID 2 15 planet "${PLAYER_2_PLANET_ID}" land "raid-pause Ore Refinery" || exit 1
+    # Combat recovery can span windows. Re-arm both in a fresh short window
+    # before testing shield changes, the raid proof and the retry path.
+    if [ "${PRODUCTION_WINDOW:-86400}" -lt 3600 ]; then
+        RAID_WINDOW=$(production_day)
+        PRODUCTION_DAY=$((RAID_WINDOW + 1))
+        production_wait_day "$PRODUCTION_DAY"
+        production_activate "$MINER_STRUCT_ID" 1
+        production_activate "$REFINERY_STRUCT_ID" 1
+    fi
     P2_PLANET_JSON=$(query query structs planet "${PLAYER_2_PLANET_ID}") || exit 1
     printf '%s' "${P2_PLANET_JSON}" | jq -e -s --arg planet "${PLAYER_2_PLANET_ID}" --arg owner "${PLAYER_2_ID}" --arg raider "${PLAYER_3_FLEET_ID}" '
         def positive: type == "string" and test("^[1-9][0-9]*$")
@@ -5819,12 +5965,24 @@ else
     P2_MINE_CLOCK_BEFORE=$(jqr "${P2_PLANET_JSON}" '.planetAttributes.blockStartOreMine')
     P2_REFINE_CLOCK_BEFORE=$(jqr "${P2_PLANET_JSON}" '.planetAttributes.blockStartOreRefine')
     info "Raid pause: required mining/refining systems online; arrival=${P2_RAIDER_ARRIVED}, mine=${P2_MINE_CLOCK_BEFORE}, refine=${P2_REFINE_CLOCK_BEFORE}"
-    run_tx_expect_reject_matching "Ore mine compute refuses because of the raid" "is under raid: mining is paused until the raid ends" \
+    run_tx_expect_reject_matching "Ore mine compute refuses because of the raid" "under_raid: mine submission blocked" \
         tx structs struct-ore-mine-compute "${MINER_STRUCT_ID}" --from player_2
-    run_tx_expect_reject_matching "Ore refine compute refuses because of the raid" "is under raid: refining is paused until the raid ends" \
+    run_tx_expect_reject_matching "Ore refine compute refuses because of the raid" "under_raid: refine submission blocked" \
         tx structs struct-ore-refine-compute "${REFINERY_STRUCT_ID}" --from player_2
 fi
 # ─── Required mining/refining pause coverage complete ───
+
+# Exercise the chain gates too. These are well-shaped, deliberately incorrect
+# proofs. Blockade must be reported before proof verification on both paths.
+if [ "$SKIP_MINING" != true ]; then
+    RAID_PROOF=$(printf '%064d' 0)
+    for KIND in mine refine; do
+        RIG="$MINER_STRUCT_ID"
+        if [ "$KIND" = refine ]; then RIG="$REFINERY_STRUCT_ID"; fi
+        run_tx_expect_reject_matching "Blockade prevents $KIND credit" "cannot submit production proof while under_raid" \
+            tx structs "struct-ore-${KIND}-complete" "$RIG" "$RAID_PROOF" 0 --from player_2
+    done
+fi
 
 # ─── Scenario A (expected bad): raid cannot be won while defender CMD online ───
 
@@ -5867,6 +6025,10 @@ P2_PLANET_JSON=$(query query structs planet "${PLAYER_2_PLANET_ID}")
 P2_RAID_CLOCK=$(jqr "${P2_PLANET_JSON}" '.planetAttributes.blockStartRaid' '0')
 assert_gt "blockStartRaid re-anchored for the raid attempt" "0" "${P2_RAID_CLOCK}"
 
+if [ "$SKIP_MINING" != true ]; then
+    RAID_JOBS_BEFORE=$(production_raid_jobs "$(get_block_height)" before)
+fi
+
 # ─── Confirmed raid outcome and exact ore accounting ───
 RAID_BEFORE=$(raid_state_at_height "$(get_block_height)") || exit 1
 printf '%s' "${RAID_BEFORE}" | python3 "${GENERATOR_TEST_DIR}/raid_result.py" before >/dev/null || exit 1
@@ -5879,12 +6041,18 @@ RAID_HEIGHT=$(printf '%s' "${RAID_RECEIPT}" | python3 "${GENERATOR_TEST_DIR}/rai
 RAID_AFTER=$(raid_state_at_height "${RAID_HEIGHT}") || exit 1
 RAID_VERIFIED=$(printf '%s' "${RAID_AFTER}" | python3 "${GENERATOR_TEST_DIR}/raid_result.py" after \
     --before <(printf '%s' "${RAID_BEFORE}") --receipt <(printf '%s' "${RAID_RECEIPT}") --txhash "${RAID_TX_HASH}") || exit 1
-assert_eq "Raid events, exact ore transfer, fleet recall and pause clocks verified" "${RAID_HEIGHT}" "$(jqr "${RAID_VERIFIED}" '.height')"
+assert_eq "Raid events, exact ore transfer, fleet recall and stable production starts verified" "${RAID_HEIGHT}" "$(jqr "${RAID_VERIFIED}" '.height')"
 info "Raid seized $(jqr "${RAID_VERIFIED}" '.seized_ore') ore at height ${RAID_HEIGHT}"
 P2_PLANET_JSON=$(jqr "${RAID_AFTER}" '.planet')
 # ─── Confirmed raid outcome and exact ore accounting complete ───
+if [ "$SKIP_MINING" != true ]; then
+    RAID_JOBS_AFTER=$(production_raid_jobs "$RAID_HEIGHT" after)
+    assert_eq "Theft preserves both production challenges" "$RAID_JOBS_BEFORE" "$RAID_JOBS_AFTER"
+    run_tx_expect_reject_matching "Refinery requires replacement ore after theft" "requires ore" \
+        tx structs struct-ore-refine-complete "$REFINERY_STRUCT_ID" "$RAID_PROOF" 0 --from player_2
+fi
 
-# ─── Post-raid: ore clocks shifted, raider-arrived cleared, mining works again ───
+# ─── Post-raid: ore clocks unchanged, raider-arrived cleared, mining works again ───
 if [ "${SKIP_MINING}" = true ]; then
     info "Skipping post-raid ore-clock assertions (--skip-mining)"
 else
@@ -5892,9 +6060,9 @@ else
     P2_MINE_CLOCK_AFTER=$(jqr "${P2_PLANET_JSON}" '.planetAttributes.blockStartOreMine' '0')
     P2_REFINE_CLOCK_AFTER=$(jqr "${P2_PLANET_JSON}" '.planetAttributes.blockStartOreRefine' '0')
     assert_eq "blockRaiderArrived cleared after raid ended" "0" "${P2_RAIDER_ARRIVED_AFTER}"
-    assert_gt "mine clock shifted forward by raid pause" "${P2_MINE_CLOCK_BEFORE}" "${P2_MINE_CLOCK_AFTER}"
-    assert_gt "refine clock shifted forward by raid pause" "${P2_REFINE_CLOCK_BEFORE}" "${P2_REFINE_CLOCK_AFTER}"
-    info "Ore clocks after raid pause: mine ${P2_MINE_CLOCK_BEFORE} -> ${P2_MINE_CLOCK_AFTER}, refine ${P2_REFINE_CLOCK_BEFORE} -> ${P2_REFINE_CLOCK_AFTER}"
+    assert_eq "mine start survives blockade" "${P2_MINE_CLOCK_BEFORE}" "${P2_MINE_CLOCK_AFTER}"
+    assert_eq "refine start survives blockade" "${P2_REFINE_CLOCK_BEFORE}" "${P2_REFINE_CLOCK_AFTER}"
+    info "Ore clocks after blockade: mine ${P2_MINE_CLOCK_BEFORE} -> ${P2_MINE_CLOCK_AFTER}, refine ${P2_REFINE_CLOCK_BEFORE} -> ${P2_REFINE_CLOCK_AFTER}"
 
     run_compute "Mining ore after raid ends (planet productive again)" \
         tx structs struct-ore-mine-compute "${MINER_STRUCT_ID}" --from player_2
@@ -6618,6 +6786,7 @@ if [ -n "${PROVIDER_ID}" ]; then
     PROV_RATE_DENOM=$(jqr "${PROV_JSON}" '.Provider.rate.denom' '')
     assert_eq "Provider rate amount" "1" "${PROV_RATE_AMOUNT}"
     assert_eq "Provider rate denom" "ualpha" "${PROV_RATE_DENOM}"
+    assert_eq "Omitted rate capacity defaults to one mW" 1 "$(echo "${PROV_JSON}" | jq -er '.Provider.rateCapacity')"
     info "Provider created: rate=${PROV_RATE_AMOUNT}${PROV_RATE_DENOM}"
 
     # ─── provider-update-access-policy ───
@@ -6640,9 +6809,9 @@ if [ -n "${PROVIDER_ID}" ]; then
     assert_eq "Provider accessPolicy update preserves other terms" "${PROV_EXPECTED}" "${PROV_ACTUAL}"
 
     # ─── provider-update-capacity-minimum / maximum ───
-    run_tx "Updating provider capacity minimum to 50000" \
-        tx structs provider-update-capacity-minimum "${PROVIDER_ID}" 50000 --from alice
-    PROV_EXPECTED=$(echo "${PROV_EXPECTED}" | jq -ceS --arg value "50000" '.capacityMinimum = $value')
+    run_tx "Updating provider capacity minimum to 10000" \
+        tx structs provider-update-capacity-minimum "${PROVIDER_ID}" 10000 --from alice
+    PROV_EXPECTED=$(echo "${PROV_EXPECTED}" | jq -ceS --arg value "10000" '.capacityMinimum = $value')
     PROV_ACTUAL=$(query query structs provider "${PROVIDER_ID}" | jq -ceS --arg id "${PROVIDER_ID}" "${PROV_RECORD_FILTER}")
     assert_eq "Provider capacityMinimum update preserves other terms" "${PROV_EXPECTED}" "${PROV_ACTUAL}"
 
@@ -6653,14 +6822,6 @@ if [ -n "${PROVIDER_ID}" ]; then
     assert_eq "Provider capacityMaximum update preserves other terms" "${PROV_EXPECTED}" "${PROV_ACTUAL}"
 
     # ─── provider-update-duration-minimum / maximum ───
-    # Kept at 1 deliberately. A capacity change re-prices the unearned span and
-    # now re-checks this minimum, so the capacity increase below (which computes
-    # two thirds of the remaining duration) would need eight blocks still on the
-    # clock against a minimum of 5. Blocks tick on wall time here, so that turns
-    # the rest of the phase into a race whose failure reads as "duration below
-    # minimum" rather than as the timeout it is. Nothing asserts a rejection
-    # against this minimum, so lowering it costs no coverage; the alternative is
-    # tripling the agreement collateral, which Player 2 needs for later phases.
     run_tx "Updating provider duration minimum to 1" \
         tx structs provider-update-duration-minimum "${PROVIDER_ID}" 1 --from alice
     PROV_EXPECTED=$(echo "${PROV_EXPECTED}" | jq -ceS --arg value "1" '.durationMinimum = $value')
@@ -6679,7 +6840,7 @@ if [ -n "${PROVIDER_ID}" ]; then
     AGREE_DURATION=$((40 * FIXTURE_DURATION_MULTIPLIER))
     AGREE_CAPACITY=50000
 
-    fund_vault_alpha "${PLAYER_2_ID}" $((AGREE_DURATION * AGREE_CAPACITY + 20 * (AGREE_CAPACITY + 25000)))
+    fund_vault_alpha "${PLAYER_2_ID}" $((AGREE_DURATION * AGREE_CAPACITY + 20 * (AGREE_CAPACITY / 4)))
     P2_ALPHA_BEFORE=$(get_balance "${PLAYER_2_VAULT}" "ualpha")
     info "Player 2 ualpha before agreement: ${P2_ALPHA_BEFORE}"
 
@@ -6768,30 +6929,43 @@ if [ -n "${PROVIDER_ID}" ]; then
             temp_substation_destroy "${AGREE_TEST_SUB_ID}" "agreement allocation connect test"
         fi
 
-        # ─── agreement-capacity-increase ───
-        run_tx "Increasing agreement capacity by 25000" \
-            tx structs agreement-capacity-increase "${AGREE_ID}" 25000 --from player_2
-        AGREE_SERVICE_TERMS=$(record_agreement_terms increase 25000 "${AGREE_SERVICE_TERMS}")
+        # The remaining term is shorter than either capacity, so each step owes a refund.
+        AGREE_RESIZE_VAULT_BEFORE=$(get_balance "${PLAYER_2_VAULT}" ualpha)
+        run_tx "Increase capacity by 1 and refund prepaid remainder" \
+            tx structs agreement-capacity-increase "${AGREE_ID}" 1 --from player_2
+        AGREE_SERVICE_TERMS=$(record_agreement_terms increase 1 "${AGREE_SERVICE_TERMS}")
+        run_tx "Restore capacity and refund prepaid remainder" \
+            tx structs agreement-capacity-decrease "${AGREE_ID}" 1 --from player_2
+        AGREE_SERVICE_TERMS=$(record_agreement_terms decrease 1 "${AGREE_SERVICE_TERMS}")
+        AGREE_RESIZE_REFUNDS=$(jqr "${AGREE_SERVICE_TERMS}" '.resize_refunds')
+        assert_gt "Inexact resizes return prepaid service" 0 "${AGREE_RESIZE_REFUNDS}"
+        assert_eq "Consumer receives both resize refunds before close" "$((AGREE_RESIZE_VAULT_BEFORE + AGREE_RESIZE_REFUNDS))" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
+        # Halving is exact regardless of how many blocks passed during the queries.
+        # ─── exact agreement resizes ───
+        # ─── agreement-capacity-decrease ───
+        run_tx "Decreasing agreement capacity by 25000" \
+            tx structs agreement-capacity-decrease "${AGREE_ID}" 25000 --from player_2
+        AGREE_SERVICE_TERMS=$(record_agreement_terms decrease 25000 "${AGREE_SERVICE_TERMS}")
 
         AGREE_JSON=$(query query structs agreement "${AGREE_ID}")
         AGREE_CAP_AFTER=$(jqr "${AGREE_JSON}" '.Agreement.capacity' '0')
-        info "Agreement capacity after increase: ${AGREE_CAP_AFTER}"
-        AGREE_EXPECTED_CAPACITY=$((AGREE_CAPACITY + 25000))
-        assert_eq "Agreement capacity increased by exact amount" "${AGREE_EXPECTED_CAPACITY}" "${AGREE_CAP_AFTER}"
+        info "Agreement capacity after decrease: ${AGREE_CAP_AFTER}"
+        AGREE_EXPECTED_CAPACITY=$((AGREE_CAPACITY - 25000))
+        assert_eq "Agreement capacity decreased by exact amount" "${AGREE_EXPECTED_CAPACITY}" "${AGREE_CAP_AFTER}"
         AGREE_RESIZE_POWER=$(query query structs allocation "${AGREE_ALLOC_ID}" | jq -er '.gridAttributes.power | select(type == "string")')
         AGREE_RESIZE_LOAD=$(query query structs provider "${PROVIDER_ID}" | jq -er '.gridAttributes.load | select(type == "string")')
         assert_eq "Resized agreement allocation power" "${AGREE_EXPECTED_CAPACITY}" "${AGREE_RESIZE_POWER}"
         assert_eq "Resized agreement provider load" "${AGREE_EXPECTED_CAPACITY}" "${AGREE_RESIZE_LOAD}"
 
         # ─── agreement-capacity-decrease ───
-        run_tx "Decreasing agreement capacity by 10000" \
-            tx structs agreement-capacity-decrease "${AGREE_ID}" 10000 --from player_2
-        AGREE_SERVICE_TERMS=$(record_agreement_terms decrease 10000 "${AGREE_SERVICE_TERMS}")
+        run_tx "Decreasing agreement capacity by 12500" \
+            tx structs agreement-capacity-decrease "${AGREE_ID}" 12500 --from player_2
+        AGREE_SERVICE_TERMS=$(record_agreement_terms decrease 12500 "${AGREE_SERVICE_TERMS}")
 
         AGREE_JSON=$(query query structs agreement "${AGREE_ID}")
         AGREE_CAP_AFTER_DEC=$(jqr "${AGREE_JSON}" '.Agreement.capacity' '0')
         info "Agreement capacity after decrease: ${AGREE_CAP_AFTER_DEC}"
-        AGREE_EXPECTED_CAPACITY=$((AGREE_CAPACITY + 25000 - 10000))
+        AGREE_EXPECTED_CAPACITY=$((AGREE_CAPACITY - 25000 - 12500))
         assert_eq "Agreement capacity decreased by exact amount" "${AGREE_EXPECTED_CAPACITY}" "${AGREE_CAP_AFTER_DEC}"
         AGREE_RESIZE_POWER=$(query query structs allocation "${AGREE_ALLOC_ID}" | jq -er '.gridAttributes.power | select(type == "string")')
         AGREE_RESIZE_LOAD=$(query query structs provider "${PROVIDER_ID}" | jq -er '.gridAttributes.load | select(type == "string")')
@@ -6822,8 +6996,7 @@ if [ -n "${PROVIDER_ID}" ]; then
 
         # ─── agreement-close ───
         # This healthy fixture has rate 1 and zero cancellation penalties. The
-        # transcript retains every capacity window and rounding credit; the
-        # provider checkpoint is not a pricing clock for captured agreements.
+        # transcript retains every capacity window and reconciles all deposits.
         AGREE_CLOSE_PROVIDER=$(query query structs provider "${PROVIDER_ID}")
         echo "${AGREE_CLOSE_PROVIDER}" | jq -e '.Provider | .rate.denom == "ualpha" and .rate.amount == "1" and (.providerCancellationPenalty | test("^0(\\.0+)?$")) and (.consumerCancellationPenalty | test("^0(\\.0+)?$"))' >/dev/null
         run_tx "Closing agreement" \
@@ -7326,7 +7499,96 @@ PENDING_VERIFIED=$(printf '%s' "${PENDING_BALANCES}" | python3 "${GENERATOR_TEST
 assert_eq "Pending withdrawal/deletion pays exact consumer and guild totals" true "$(printf '%s' "${PENDING_VERIFIED}" | jq -r '.verified')"
 # ─── pending provider lifecycle complete ───
 
+# ─── fixed capacity pricing ───
+section "PHASE 16d: Whole provider pricing increments"
+
+# Use the station just released by 16c. Price two 1,000 mW increments at
+# 3 ualpha each per block, with no cancellation penalties or other contracts.
+run_tx_expect_reject_matching "Refuse a provider with no purchasable increment" 'no_whole_increment_in_range' \
+    tx structs provider-create "${SUBSTATION_ID}" 3ualpha open-market 0 0 1001 1999 1 5000 --rate-capacity 1000 --from alice
+run_tx "Create provider offering 1000 mW per 3 ualpha per block" \
+    tx structs provider-create "${SUBSTATION_ID}" 3ualpha open-market 0 0 1 5000 1 5000 --rate-capacity 1000 --from alice
+UNIT_PROVIDER=$(get_created_provider_id "${PLAYER_1_ID}" "${SUBSTATION_ID}")
+UNIT_OFFER=$(query query structs provider "${UNIT_PROVIDER}")
+assert_eq "Provider publishes immutable pricing increment" "1000" "$(echo "${UNIT_OFFER}" | jq -er '.Provider.rateCapacity')"
+UNIT_POOL=$(query query structs provider-collateral-address "${UNIT_PROVIDER}" | jq -er '.internalAddressAssociation[0].address')
+UNIT_EARN=$(query query structs provider-earnings-address "${UNIT_PROVIDER}" | jq -er '.internalAddressAssociation[0].address')
+run_tx_expect_reject_matching "Refuse a maximum below one pricing increment" 'no_whole_increment_in_range' \
+    tx structs provider-update-capacity-maximum "${UNIT_PROVIDER}" 999 --from alice
+fund_vault_alpha "${PLAYER_2_ID}" 6060
+UNIT_BEFORE=$(get_balance "${PLAYER_2_VAULT}" ualpha)
+run_tx_expect_reject_matching "Refuse partial increments even when total cost would be integral" 'not_rate_capacity_multiple' \
+    tx structs agreement-open "${UNIT_PROVIDER}" 1000 1500 --from player_2
+assert_eq "Rejected open preserves vault" "${UNIT_BEFORE}" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
+run_tx "Open two pricing increments for 1000 blocks" \
+    tx structs agreement-open "${UNIT_PROVIDER}" 1000 2000 --from player_2
+UNIT_RECORD=$(get_opened_agreement_record "${UNIT_PROVIDER}" "${PLAYER_2_ID}" 2000)
+UNIT_AGREEMENT=$(echo "${UNIT_RECORD}" | jq -er '.id')
+UNIT_START=$(echo "${UNIT_RECORD}" | jq -er '.startBlock')
+assert_eq "Two increments reserve exactly 6000 ualpha" 6000 "$(get_balance "${UNIT_POOL}" ualpha)"
+assert_eq "Physical load remains in milliwatts" 2000 "$(query query structs provider "${UNIT_PROVIDER}" | jq -er '.gridAttributes.load')"
+run_tx_expect_reject_matching "Refuse a partial capacity increase" 'not_rate_capacity_multiple' \
+    tx structs agreement-capacity-increase "${UNIT_AGREEMENT}" 1 --from player_2
+run_tx_expect_reject_matching "Refuse a partial capacity decrease" 'not_rate_capacity_multiple' \
+    tx structs agreement-capacity-decrease "${UNIT_AGREEMENT}" 1 --from player_2
+run_tx "Extend two pricing increments by ten blocks" \
+    tx structs agreement-duration-increase "${UNIT_AGREEMENT}" 10 --from player_2
+assert_eq "Extension debits an additional 60 ualpha" "$((UNIT_BEFORE - 6060))" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
+assert_eq "Rejected resizes preserve physical capacity" 2000 "$(query query structs agreement "${UNIT_AGREEMENT}" | jq -er '.Agreement.capacity')"
+run_tx "Close whole-increment contract" tx structs agreement-close "${UNIT_AGREEMENT}" --from player_2
+UNIT_HASH=$(_tx_json "${LAST_TX_OUTPUT}" | jq -er '.txhash | select(test("^[0-9A-Fa-f]{64}$"))')
+UNIT_END=$(query query tx "${UNIT_HASH}" | jq -er --arg hash "${UNIT_HASH}" 'select((.code == 0 or .code == "0") and (.txhash | ascii_upcase) == ($hash | ascii_upcase)) | .height | select(test("^[0-9]+$"))')
+UNIT_COST=$(( (UNIT_END - UNIT_START) * 6 ))
+assert_eq "Consumer pays only for elapsed service" "$((UNIT_BEFORE - UNIT_COST))" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
+assert_eq "Checkpoint credits exactly six ualpha per served block" "${UNIT_COST}" "$(get_balance "${UNIT_EARN}" ualpha)"
+assert_eq "Closing releases all remaining collateral" 0 "$(get_balance "${UNIT_POOL}" ualpha)"
+run_tx "Delete whole-increment provider" tx structs provider-delete "${UNIT_PROVIDER}" --from alice
+assert_object_missing "Whole-increment provider deleted" provider "${UNIT_PROVIDER}"
+# ─── fixed capacity pricing complete ───
+
+section "PHASE 16e: Fractional reserve and batched provider closure"
+run_tx "Create provider with fractional holdback and a small positive cancellation fee" \
+    tx structs provider-create "${SUBSTATION_ID}" 1ualpha open-market 0.1 0.000001 1 5000 1 5000 --rate-capacity 1000 --from alice
+BATCH_PROVIDER=$(get_created_provider_id "${PLAYER_1_ID}" "${SUBSTATION_ID}")
+BATCH_POOL=$(query query structs provider-collateral-address "${BATCH_PROVIDER}" | jq -er '.internalAddressAssociation[0].address')
+BATCH_EARN=$(query query structs provider-earnings-address "${BATCH_PROVIDER}" | jq -er '.internalAddressAssociation[0].address')
+fund_vault_alpha "${PLAYER_2_ID}" 3000
+BATCH_BEFORE=$(get_balance "${PLAYER_2_VAULT}" ualpha)
+run_tx "Open one pricing increment" tx structs agreement-open "${BATCH_PROVIDER}" 1000 1000 --from player_2
+BATCH_RECORD=$(get_opened_agreement_record "${BATCH_PROVIDER}" "${PLAYER_2_ID}" 1000)
+BATCH_ID=$(echo "${BATCH_RECORD}" | jq -er '.id')
+BATCH_START=$(echo "${BATCH_RECORD}" | jq -er '.startBlock')
+run_tx "Close with a sub-unit consumer penalty" tx structs agreement-close "${BATCH_ID}" --from player_2
+BATCH_HASH=$(_tx_json "${LAST_TX_OUTPUT}" | jq -er '.txhash')
+BATCH_END=$(query query tx "${BATCH_HASH}" | jq -er '.height')
+BATCH_COST=$((BATCH_END - BATCH_START + 1))
+assert_eq "Small positive fee costs exactly one additional coin" "$((BATCH_BEFORE - BATCH_COST))" "$(get_balance "${PLAYER_2_VAULT}" ualpha)"
+assert_eq "All service and fee revenue reaches earnings" "${BATCH_COST}" "$(get_balance "${BATCH_EARN}" ualpha)"
+assert_eq "No fractional residue after settlement" 0 "$(get_balance "${BATCH_POOL}" ualpha)"
+run_tx "Open first retirement contract" tx structs agreement-open "${BATCH_PROVIDER}" 1000 1000 --from player_2
+BATCH_FIRST=$(get_opened_agreement_id "${BATCH_PROVIDER}" "${PLAYER_2_ID}" 1000)
+run_tx "Open second retirement contract" tx structs agreement-open "${BATCH_PROVIDER}" 1000 1000 --from player_2
+BATCH_SECOND=$(get_opened_agreement_id "${BATCH_PROVIDER}" "${PLAYER_2_ID}" 1000)
+run_tx "Settle only one contract" tx structs provider-delete "${BATCH_PROVIDER}" --batch-size 1 --from alice
+BATCH_STATE=$(query query structs provider "${BATCH_PROVIDER}")
+assert_eq "Closing flag visible to clients" true "$(echo "${BATCH_STATE}" | jq -er '.Provider.closing')"
+assert_eq "Exactly one contract remains" 1000 "$(echo "${BATCH_STATE}" | jq -er '.gridAttributes.load')"
+run_tx_expect_reject_matching "Closing provider refuses sales" 'provider_closing' \
+    tx structs agreement-open "${BATCH_PROVIDER}" 1000 1000 --from player_2
+run_tx "Finish bounded retirement" tx structs provider-delete "${BATCH_PROVIDER}" --from alice
+assert_object_missing "Batched provider removed" provider "${BATCH_PROVIDER}"
+assert_object_missing "First retirement contract settled" agreement "${BATCH_FIRST}"
+assert_object_missing "Second retirement contract settled" agreement "${BATCH_SECOND}"
+assert_eq "Final retirement releases collateral" 0 "$(get_balance "${BATCH_POOL}" ualpha)"
+assert_eq "Final retirement releases earnings" 0 "$(get_balance "${BATCH_EARN}" ualpha)"
+
+
 fi # phase 16
+
+if run_phase 1610; then
+    source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fleet_depot.sh"
+    fleet_depot_lifecycle || { echo "Fleet Depot lifecycle failed"; exit 1; }
+fi
 
 
 if run_phase 1700; then
@@ -8447,7 +8709,7 @@ PLAYER_3_CMD_SHIP_ID="${COMMAND_SHIP_ID}"
 combat_move_fleet 6 "${PLAYER_6_PLANET_ID}"
 combat_move_fleet 3 "${PLAYER_6_PLANET_ID}"
 combat_require_struct RG2_DEFENDER_ID 6 8 fleet "${PLAYER_6_FLEET_ID}" land "P6 Mobile Artillery defender"
-combat_require_struct RG2_TARGET_ID 6 14 planet "${PLAYER_6_PLANET_ID}" land "P6 Ore Extractor target"
+combat_require_struct RG2_TARGET_ID 6 14 planet "${PLAYER_6_PLANET_ID}" land "P6 Ore Extractor target" "" player_6 built
 combat_require_struct RG2_ATTACKER_ID 3 8 fleet "${PLAYER_3_FLEET_ID}" land "P3 Mobile Artillery attacker"
 
 wait_for_charge "${PLAYER_6_ID}" "${CHARGE_DEFEND}"

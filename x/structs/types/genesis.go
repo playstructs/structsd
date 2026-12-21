@@ -24,6 +24,10 @@ func DefaultGenesis() *GenesisState {
 // Validate performs basic genesis state validation returning an error upon any
 // failure.
 func (gs GenesisState) Validate() error {
+	if err := gs.ValidateDepots(); err != nil { return err }
+	if err := gs.ValidateReactors(); err != nil { return err }
+	if err := gs.ValidateIbcAlphaWindows(); err != nil { return err }
+	if err := gs.ValidateProduction(); err != nil { return err }
 	if err := gs.ValidateGeneratorPowerQueue(); err != nil { return err }
 	if err := gs.ValidatePermissionCleanupQueue(); err != nil { return err }
 	if err := gs.ValidateVaultOwners(); err != nil { return err }
@@ -31,6 +35,7 @@ func (gs GenesisState) Validate() error {
 		return err
 	}
 
+	if _, err := gs.ValidateWorkOpenings(); err != nil { return err }
 	for _, planet := range gs.PlanetList {
 		if planet.Sector != 0 && !IsPlanetSector(planet.Sector) {
 			return NewParameterValidationError("planet.sector", planet.Sector, "invalid_sector")
@@ -159,8 +164,11 @@ func (gs GenesisState) Validate() error {
 	 * one. rescaledDuration refuses zero on its own account now, which is what
 	 * covers records already on disk; this is what stops new ones.
 	 */
+	if err := gs.ValidateProviderPricing(); err != nil {
+		return err
+	}
 	for _, provider := range gs.ProviderList {
-		if err := ValidateProviderRate(provider.Rate); err != nil {
+		if err := ValidateProviderRate(provider.Rate); err != nil && !provider.ReserveSetAside {
 			return err
 		}
 		if provider.DurationMinimum == 0 {

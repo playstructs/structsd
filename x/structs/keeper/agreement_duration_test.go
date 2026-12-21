@@ -174,9 +174,11 @@ func TestEndBlockFor_RefusesAWrap(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, uint64(1_050), end, "an ordinary window must be untouched")
 
-	end, err = keeperlib.EndBlockForTest(start, math.MaxUint64-start)
-	require.NoError(t, err, "landing exactly on the top is not a wrap")
-	require.Equal(t, uint64(math.MaxUint64), end)
+	end, err = keeperlib.EndBlockForTest(start, math.MaxInt64-start)
+	require.NoError(t, err)
+	require.Equal(t, uint64(math.MaxInt64), end)
+	_, err = keeperlib.EndBlockForTest(start, math.MaxInt64-start+1)
+	require.Error(t, err, "SDK block heights are signed")
 
 	_, err = keeperlib.EndBlockForTest(start, math.MaxUint64-start+1)
 	require.Error(t, err, "one past the top must be refused, not rolled into the past")

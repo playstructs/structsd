@@ -41,6 +41,25 @@ func (k Keeper) RemoveAgreementProviderIndex(ctx context.Context, providerId str
 }
 
 
+func (k Keeper) hasAgreementExpiration(ctx context.Context, a types.Agreement) bool {
+	store := prefix.NewStore(runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx)), AgreementExpirationKeyPrefix(a.EndBlock))
+	return store.Has([]byte(a.Id))
+}
+
+// Close the iterator before settlement removes any rows. The remaining
+// provider index is the cursor, including when a consumer closes between calls.
+func (k Keeper) agreementBatch(ctx context.Context, providerID string, limit int) ([]string, bool) {
+	store := prefix.NewStore(runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx)), AgreementProviderKeyPrefix(providerID))
+	it := storetypes.KVStorePrefixIterator(store, nil)
+	defer it.Close()
+	ids := make([]string, 0, limit)
+	for it.Valid() && len(ids) < limit {
+		ids = append(ids, string(it.Key()))
+		it.Next()
+	}
+	return ids, it.Valid()
+}
+
 func (k Keeper) GetAllAgreementIdByProviderIndex(ctx context.Context, providerId string) (list []string) {
 	providerIndexStore := prefix.NewStore(runtime.KVStoreAdapter(k.storeService.OpenKVStore(ctx)), AgreementProviderKeyPrefix(providerId))
 	iterator := storetypes.KVStorePrefixIterator(providerIndexStore, []byte{})

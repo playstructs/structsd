@@ -74,6 +74,8 @@ func (k msgServer) GuildCreate(goCtx context.Context, msg *types.MsgGuildCreate)
 	guildCharterLeaveAndJoin(cc, founder, oldGuild, guild.Id, msg.EntrySubstationId)
 	// A guild's preference does not claim, control or consume its primary reactor.
 	k.AddressEmitActivity(ctx, msg.Creator)
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return nil, err
+	}
 	return &types.MsgGuildCreateResponse{GuildId: guild.Id}, nil
 }

@@ -86,14 +86,15 @@ def ending(start,outcome):
 class DeadBomberTests(unittest.TestCase):
     def test_delivered_command_range_refusal_requires_exact_reason_and_no_mutation(self):
         start=initial('command');start['attacker']['Struct']['operatingAmbit']='land'
-        tx={'txhash':HASH,'height':'42','code':1,'codespace':'undefined','events':[],
+        tx={'txhash':HASH,'height':'42','code':1400,'codespace':'structs','events':[],
             'raw_log':'target struct (5-2) is out_of_range from attacker struct (5-1)'}
         self.assertEqual(range_before(start,'5-1','5-2','1-3','1-6','9-3','9-6'),{'verified':True})
         self.assertTrue(range_refusal({'before':start,'after':copy.deepcopy(start),'tx':tx},HASH)['verified'])
-        for fault in ('code','codespace','height','hash','reason','panic','event','health','ambit','defender','attacker'):
+        for fault in ('code','codespace','legacy','height','hash','reason','panic','event','health','ambit','defender','attacker'):
             d={'before':copy.deepcopy(start),'after':copy.deepcopy(start),'tx':copy.deepcopy(tx)}
             if fault=='code':d['tx']['code']=0
             if fault=='codespace':d['tx']['codespace']='sdk'
+            if fault=='legacy':d['tx'].update(code=1,codespace='undefined')
             if fault=='height':d['tx']['height']='0'
             if fault=='hash':d['tx']['txhash']='B'*64
             if fault=='reason':d['tx']['raw_log']='insufficient charge'
@@ -109,7 +110,7 @@ class DeadBomberTests(unittest.TestCase):
 
     def test_command_range_executor_requires_delivered_refusal_and_canonical_state(self):
         start=initial('command');start['attacker']['Struct']['operatingAmbit']='land'
-        tx={'txhash':HASH,'height':'42','code':1,'codespace':'undefined','events':[],
+        tx={'txhash':HASH,'height':'42','code':1400,'codespace':'structs','events':[],
             'raw_log':'target struct (5-2) is out_of_range from attacker struct (5-1)'}
         setup='''set -euo pipefail
 GENERATOR_TEST_DIR="$1" fault="$2" fixture_before="$3" fixture_after="$4" fixture_tx="$5" fixture_catalog="$6"

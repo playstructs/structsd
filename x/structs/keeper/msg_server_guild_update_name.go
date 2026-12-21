@@ -47,6 +47,5 @@ func (k msgServer) GuildUpdateName(goCtx context.Context, msg *types.MsgGuildUpd
 	k.SetGuildNameIndex(ctx, msg.Name, msg.GuildId)
 	emitUGCModerationEventIfActorIsNotOwner(ctx, guild, player, types.UGCFieldName, oldName, msg.Name)
 
-	cc.CommitAll()
-	return &types.MsgGuildUpdateResponse{}, nil
+	return &types.MsgGuildUpdateResponse{}, cc.CommitAll()
 }

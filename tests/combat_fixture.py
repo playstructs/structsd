@@ -32,7 +32,7 @@ def attributes(document, sid, owner, kind, location, ambit):
     return attrs, health
 
 
-def fixture(document, sid, owner, kind, location, ambit):
+def fixture(document, sid, owner, kind, location, ambit, *, passive_target=False):
     attrs, health = attributes(document, sid, owner, kind, location, ambit)
     if attrs.get('isDestroyed', False):
         return 'destroyed'
@@ -40,14 +40,15 @@ def fixture(document, sid, owner, kind, location, ambit):
         return 'build'
     if health == '0':
         raise ValueError('built fixture has no health without destruction')
-    return 'ready' if attrs.get('isOnline', False) else 'activate'
+    # CanAttack accepts built targets even when their production window has ended.
+    return 'ready' if passive_target or attrs.get('isOnline', False) else 'activate'
 
 
-def state(document, sid, owner, kind, location, ambit, health, destroyed):
+def state(document, sid, owner, kind, location, ambit, health, destroyed, *, passive_target=False):
     attrs, actual = attributes(document, sid, owner, kind, location, ambit)
     if actual != health or attrs.get('isDestroyed', False) != destroyed:
         raise ValueError('canonical attack state disagrees with receipt')
-    if not destroyed and fixture(document, sid, owner, kind, location, ambit) != 'ready':
+    if not destroyed and fixture(document, sid, owner, kind, location, ambit, passive_target=passive_target) != 'ready':
         raise ValueError('surviving fixture is not ready')
     return {'verified': True}
 

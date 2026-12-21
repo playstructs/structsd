@@ -13,17 +13,27 @@ import (
 
 // InitGenesis initializes the module's state from a provided genesis state.
 func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) {
+	if err := genState.ValidateDepots(); err != nil { panic(err) }
+	structStatusMap, err := genState.ValidateWorkOpenings()
+	if err != nil { panic(err) }
+	if err := genState.ValidateReactors(); err != nil { panic(err) }
     k.SuspendReactorDiversity(ctx)
     genState.Params = genState.Params.WithReactorDefaults()
+    genState.Params.Production = genState.Params.Production.WithDefaults()
+    if err := genState.Params.Production.Validate(); err != nil { panic(err) }
     if err := genState.Params.ValidateReactorParams(); err != nil { panic(err) }
 	if err := genState.ValidatePermissionCleanupQueue(); err != nil { panic(err) }
 	if err := genState.ValidateGeneratorPowerQueue(); err != nil { panic(err) }
+	if err := genState.ValidateProviderPricing(); err != nil { panic(err) }
 	if err := genState.ValidateVaultOwners(); err != nil { panic(err) }
 	infusionOwners := map[string]string{}
 	for _, address := range genState.AddressList {
 		if address.PlayerIndex != 0 { infusionOwners[address.Address] = keeper.GetObjectID(types.ObjectType_player, address.PlayerIndex) }
 	}
+	var ordinaryVaults []string
 	for _, owner := range genState.VaultOwnerList {
+		if types.IsDepot(owner) { continue }
+		ordinaryVaults = append(ordinaryVaults, owner)
 		address, err := types.VaultAddress(owner)
 		if err != nil { panic(err) }
 		infusionOwners[address.String()] = owner
@@ -45,18 +55,6 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 	playerPlanetMap := make(map[string]string)
 	for _, player := range genState.PlayerList {
 		playerPlanetMap[player.Id] = player.PlanetId
-	}
-
-	structStatusMap := make(map[string]uint64)
-	for _, attr := range genState.StructAttributeList {
-		attrTypeId, ok := parseAttributeTypeId(attr.AttributeId)
-		if !ok {
-			continue
-		}
-		if types.StructAttributeType(attrTypeId) == types.StructAttributeType_status {
-			structId := objectIdFromAttributeId(attr.AttributeId)
-			structStatusMap[structId] = attr.Value
-		}
 	}
 
 	allocationPowerMap := make(map[string]uint64)
@@ -170,6 +168,11 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 		cc.GenesisImportPlayer(player)
 	}
 
+	for _, recovery := range genState.ProviderRecoveries {
+		k.SetProviderRecovery(ctx, recovery)
+		k.IndexProviderPoolAddresses(ctx, recovery.ProviderId)
+	}
+
 	// Providers
 	for _, provider := range genState.ProviderList {
 		cc.GenesisImportProvider(provider)
@@ -178,12 +181,13 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 
 	// Permissions
 	for _, elem := range genState.PermissionList {
+		if strings.HasPrefix(elem.PermissionId, "5-") { continue }
 		cc.GenesisImportPermission([]byte(elem.PermissionId), types.Permission(elem.Value))
 	}
 
 	// Guild rank permissions (store only, no events; EventAllGenesis will emit)
 	for _, rec := range genState.GuildRankPermissionList {
-		if rec == nil {
+		if rec == nil || strings.HasPrefix(rec.ObjectId, "5-") {
 			continue
 		}
 		k.SetGuildRankPermissionStoreOnly(ctx, rec.ObjectId, rec.GuildId, types.Permission(rec.Permissions), rec.Rank)
@@ -229,10 +233,15 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 	}
 
 	// Structs
+	var pendingBuilds []string
 	for _, s := range genState.StructList {
 		importedStatus := structStatusMap[s.Id]
-		cc.GenesisImportStruct(s, importedStatus)
-	}
+        cc.GenesisImportStruct(s, uint64(importedStatus))
+        if importedStatus.IsPendingBuild() {
+            pendingBuilds = append(pendingBuilds, s.Id)
+        }
+    }
+    k.QueueGenesisBuilds(ctx, pendingBuilds)
 
 	/* Pending struct sweeps.
 	 *
@@ -382,11 +391,20 @@ func InitGenesis(ctx sdk.Context, k keeper.Keeper, genState types.GenesisState) 
 	// =========================================================================
 
 	cc.CommitAll()
-	// Owners and addresses must be committed before resolving provisioned vaults.
-	// Existing auth accounts keep their exported account numbers.
-	if _, err := k.NewCurrentContext(ctx).EnsureVaults(genState.VaultOwnerList...); err != nil {
+	if err := k.AuditProviderReserves(ctx, true); err != nil { panic(err) }
+	if err := k.InitIbcAlphaWindows(ctx, genState); err != nil {
 		panic(err)
 	}
+	if err := k.InitProduction(ctx, genState); err != nil {
+		panic(err)
+	}
+	// Owners and addresses must be committed before resolving provisioned vaults.
+	// Existing auth accounts keep their exported account numbers.
+	if _, err := k.NewCurrentContext(ctx).EnsureVaults(ordinaryVaults...); err != nil {
+		panic(err)
+	}
+
+	if err := k.ImportFleetDepots(ctx, genState); err != nil { panic(err) }
 
 	// Guild names are stored on guild records, while the normalized lookup is
 	// derived state. Rebuild it on every import in list order; first wins is
@@ -466,6 +484,8 @@ func ExportGenesis(ctx sdk.Context, k keeper.Keeper) *types.GenesisState {
 	genesis.FleetList = k.GetAllFleet(ctx)
 
 	genesis.GuildList = k.GetAllGuild(ctx)
+	genesis.FleetDepotList = k.GetAllFleetDepots(ctx)
+	genesis.SkippedFleetDepotGuilds = k.GetSkippedFleetDepotGuilds(ctx)
 	genesis.GuildCount = k.GetGuildCount(ctx)
 	genesis.GuildMembershipApplicationList = k.GetAllGuildMembershipApplicationExport(ctx)
 	genesis.GuildCharterAnchor, _ = k.GetGuildCharterAnchor(ctx)
@@ -477,6 +497,7 @@ func ExportGenesis(ctx sdk.Context, k keeper.Keeper) *types.GenesisState {
 	genesis.PlayerList = k.GetAllPlayer(ctx)
 	genesis.PlayerCount = k.GetPlayerCount(ctx)
 
+	genesis.ProviderRecoveries = k.GetAllProviderRecoveries(ctx)
 	genesis.ProviderList = k.GetAllProvider(ctx)
 	genesis.ProviderCount = k.GetProviderCount(ctx)
 	genesis.ProviderGuildAccessList = k.GetAllProviderGuildAccessExport(ctx)
@@ -505,6 +526,8 @@ func ExportGenesis(ctx sdk.Context, k keeper.Keeper) *types.GenesisState {
 
 	// this line is used by starport scaffolding # genesis/module/export
 
+	k.ExportProduction(ctx, genesis)
+	k.ExportIbcAlphaWindows(ctx, genesis)
 	return genesis
 }
 

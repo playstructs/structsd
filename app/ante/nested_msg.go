@@ -19,7 +19,7 @@ type GroupProposalReader interface {
 // checks. Both authz and group route their inner messages directly to handlers.
 // Inspect submissions even without EXEC_TRY, and resolve execution references at
 // admission time rather than assuming all stored proposals were checked before.
-// Governance remains authority-gated and supports MsgUpdateParams as before.
+// The app checks governance proposals separately at submission and execution.
 // This decorator reads state and must run AFTER signature verification and fee
 // deduction, under the transaction gas meter.
 type NestedStructsMsgDecorator struct{ proposals GroupProposalReader }

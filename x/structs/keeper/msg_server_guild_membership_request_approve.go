@@ -52,6 +52,8 @@ func (k msgServer) GuildMembershipRequestApprove(goCtx context.Context, msg *typ
         return emptyResponse, guildMembershipApplicationError
     }
 
-	cc.CommitAll()
+	if err := cc.CommitAll(); err != nil {
+		return emptyResponse, err
+	}
 	return &types.MsgGuildMembershipResponse{GuildMembershipApplication: &guildMembershipApplication.GuildMembershipApplication}, nil
 }
